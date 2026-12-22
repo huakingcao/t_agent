@@ -15,7 +15,6 @@ if(options['--context'])config.codexAppContextThreadId=options['--context'];
 if(options['--pipe'])config.codexAppSocket=options['--pipe'];
 if(options['--codex'])config.codexExecutable=await fs.realpath(options['--codex']);
 if(process.platform==='win32'&&!config.codexExecutable){
- const npm=path.join(path.dirname(process.execPath),'npm.cmd');
  // Invoke the fixed npm command through cmd; no user content is inserted into shell code.
  const npmRoot=execFileSync(process.env.ComSpec||'cmd.exe',['/d','/s','/c','npm root -g'],{encoding:'utf8'}).trim();
  const candidates=[path.join(npmRoot,'@openai','codex-win32-x64','vendor','x86_64-pc-windows-msvc','codex','codex.exe'),path.join(npmRoot,'@openai','codex','vendor','x86_64-pc-windows-msvc','codex','codex.exe')];

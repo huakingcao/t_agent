@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {WindowsDesktopTools,validateWindowsInput} from '../src/windows-desktop.mjs';
+import {withinProject} from '../src/codex-app.mjs';
+import path from 'node:path';
+test('Windows project matching accepts child folders and rejects adjacent paths and other drives',()=>{
+ assert.equal(withinProject('C:\\work\\repo','C:\\work',path.win32),true);
+ assert.equal(withinProject('C:/Work/repo','c:\\work',path.win32),true);
+ assert.equal(withinProject('C:\\workspace','C:\\work',path.win32),false);
+ assert.equal(withinProject('D:\\work','C:\\work',path.win32),false);
+});
 test('Windows rejects out-of-bounds input, arbitrary keys and foreign window IDs',()=>{
  const size={width:1920,height:1080};
  assert.throws(()=>validateWindowsInput('click',{x:1920,y:1},size),/坐标/);

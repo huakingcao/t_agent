@@ -7,6 +7,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 
 const allowed=new Set(['list_threads','list_archived_threads','read_thread','wait_threads','list_projects','create_thread','send_message_to_thread','navigate_to_codex_page']);
+export function withinProject(directory,parent,pathApi=path){const relative=pathApi.relative(parent,directory);return !pathApi.isAbsolute(relative)&&relative!=='..'&&!relative.startsWith('..'+pathApi.sep);}
 export function pipeRequest(socketPath,method,params,timeout=25000){
   return new Promise((resolve,reject)=>{
     const socket=net.createConnection(socketPath);let buffer=Buffer.alloc(0),finished=false;
@@ -68,7 +69,7 @@ export class CodexApp {
     const ledger=path.join(this.config.state,'desktop-requests');await fs.mkdir(ledger,{recursive:true,mode:0o700});const record=path.join(ledger,requestId+'.json');
     try{const saved=JSON.parse(await fs.readFile(record,'utf8'));if(saved.result)return saved.result;throw new Error('任务已有未确认的创建请求，请检查桌面会话列表，勿重复创建');}catch(e){if(e.code!=='ENOENT')throw e;}
     const projects=await this.call('list_projects');
-    const project=(projects.projects||[]).filter(p=>p.projectKind==='local'&&p.hostId==='local'&&(directory===p.path||directory.startsWith(p.path+'/'))).sort((a,b)=>b.path.length-a.path.length)[0];
+    const project=(projects.projects||[]).filter(p=>p.projectKind==='local'&&p.hostId==='local'&&typeof p.path==='string'&&withinProject(directory,p.path)).sort((a,b)=>b.path.length-a.path.length)[0];
     if(!project)throw new Error('该目录不属于 Codex 的本机项目。请先在桌面 Codex 添加此项目。');
     const selected=await this.models.select(directory,selection.model,selection.effort);
     await fs.writeFile(record,JSON.stringify({phase:'creating',directory,time:Date.now()}),{flag:'wx',mode:0o600});
