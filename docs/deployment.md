@@ -4,7 +4,7 @@
 
 ## Linux
 
-准备 Node.js 24、Python 3、Git、Google Chrome、Tailscale、Codex 桌面应用及 Codex CLI。Ubuntu/Debian 的 X11 桌面另需 `xdotool wmctrl xclip python3-pil python3-tk`；办公文档转 PDF 另需 LibreOffice。Wayland 暂不支持现有 X11 控制，使用 Xorg 会话。
+准备 Node.js 24、Python 3、Git、Google Chrome、Tailscale、Codex 桌面应用及 Codex CLI。Ubuntu/Debian 的 X11 桌面另需 `x11vnc xdotool wmctrl xclip python3-pil python3-tk`；办公文档转 PDF 另需 LibreOffice。Wayland 暂不支持现有 X11 控制，使用 Xorg 会话。
 
 ```bash
 git clone https://github.com/huakingcao/t_agent.git
@@ -38,10 +38,24 @@ scripts/start.sh
 
 ## 构建 APK
 
-安装 JDK 17、Android SDK platform 37、build-tools 36.1.0。设置 `JAVA_HOME`、`ANDROID_HOME` 后执行 `node scripts/build-android.mjs`。Windows/Linux 均直接使用 Java Gradle Wrapper 和 apksigner JAR；首次允许下载 Gradle/依赖，离线缓存齐全时设置 `TARS_ANDROID_OFFLINE=1`。输出 `dist/Tars-Agent-0.1.2.apk`，安装包不内置模型密钥、配对密钥或 GitHub 凭据。
+安装 JDK 17、Android SDK platform 37、build-tools 36.1.0。设置 `JAVA_HOME`、`ANDROID_HOME` 后执行 `node scripts/build-android.mjs`。Windows/Linux 均直接使用 Java Gradle Wrapper 和 apksigner JAR；首次允许下载 Gradle/依赖，离线缓存齐全时设置 `TARS_ANDROID_OFFLINE=1`。输出 `dist/Tars-Agent-0.1.3.apk`，安装包不内置模型密钥、配对密钥或 GitHub 凭据。
 
 ## 验证
 
 `npm test` 检查路径限制、认证、历史、模型、桌面输入、IPC 和重复消息。GitHub CI 使用 Linux 和 Windows Runner，Windows 额外解析 PowerShell 并验证截图/窗口枚举。真实桌面 App Tools、模型、浏览器登录、手机 Tailscale 与后台桌面必须逐机验证。
 
 `npm run doctor` 查看状态。打开会话使用原桌面实例，不关闭原对话；执行中追加消息由桌面处理。复杂审批可操作远程桌面。锁屏/UAC 安全桌面不能通过普通 Win32 输入控制。
+
+
+## 原始桌面界面与统一 UI（0.1.3）
+
+打开会话会导航到同一电脑上的 Codex 原始聊天，并建立经过工作台认证的 noVNC/RFB 连接；模型、附件、审批、发送及停止按钮使用桌面真实控件。“只读记录”仅查看历史，不提供第二套发送输入框。手机填入文字前先点击桌面输入框，文字通过保留原剪贴板的本机粘贴通道填入；点击桌面原始 ↑ 发送。适应画面、实际大小和拖动画面用于大屏桌面。
+
+Linux 首次连接由当前用户启动 x11vnc，仅监听 loopback 5903，使用随机 VNC 密码；它由工作台服务管理退出。不要将 VNC 端口映射到公网。Tailscale Serve 只代理工作台 HTTP/WebSocket 端口。切换会话会关闭旧连接；迟到请求和旧输入租约被拒绝。手机和电脑共享当前物理桌面，电脑手动切换画面也会同步显示在手机上。锁屏属于操作系统界面，需要按电脑自身登录机制解锁。
+
+应用自绘窗口、设置字段、提示、JS alert/confirm/prompt、模型列表与 PDF 预览使用 AWR 浅灰蓝、圆角和弹入弹出；系统安装器、文件选择器和原始 Codex 桌面保留各自风格。网页过渡只动画一层 transform/opacity，不复制历史 DOM；Android 阴影按尺寸缓存，PDF 下载与渲染在工作线程。启用减少动画后关闭相关过渡。
+
+Android 验收需要专用测试聊天，不要把正在工作的聊天 ID 交给测试：`TARS_TEST_THREAD=DEDICATED_TEST_THREAD node scripts/test-android.mjs`。本机验证覆盖 Android 模拟器上的弹窗、取消、设置错误、模型选择、连续开关、实时桌面及 PDF；Xiaomi 实机的 HyperOS、120 Hz 和蜂窝网络性能仍需实机验收，不能用模拟器成绩承诺所有环境零卡顿。
+
+
+0.1.3 性能记录：本次 headless Android 模拟器因驱动警告自动切换到 Google SwiftShader 软件渲染。相同冒烟流程中优化前/后全窗口帧耗时中位数为 69/36 ms，掉帧计数比例约 62%/42%。这些是混合流程采样，含页面初始化、自动化与截图开销；不代表 Xiaomi 实机或 120 Hz 性能，也不足以判定“零卡顿”。当前已消除 28 份 DOM 克隆、大面积 backdrop blur 和重复阴影绘制，真实设备仍需采样确认。

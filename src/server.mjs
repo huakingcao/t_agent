@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {NativeRemote} from './native-remote.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -25,6 +26,7 @@ const send=(res,code,data)=>{res.writeHead(code,{'Content-Type':'application/jso
 export async function createApp(config) {
   const files=new Files(config),history=new History(config),browser=new BrowserTools(config),desktop=process.platform==='win32'?new WindowsDesktopTools(config):new DesktopTools(config),models=new Models(config),happy=new HappyBridge(config,files,models);
   const codexApp=new CodexApp(config,models);
+  const remote=new NativeRemote(config,codexApp,desktop);
   const sessionFile=path.join(config.state,'browser-sessions.json');
   const sessionHash=key=>createHash('sha256').update(key).digest('hex');
   let savedSessions=[];
@@ -41,6 +43,7 @@ export async function createApp(config) {
     });
     return savingSessions;
   };
+  const authorized=req=>{const bearer=req.headers.authorization?.replace(/^Bearer /,'');const cookie=req.headers.cookie?.match(/(?:^|;\s*)happy_core=([a-f0-9]{64})(?:;|$)/)?.[1];return same(bearer,config.token)||!!(cookie&&sessions.get(sessionHash(cookie))>Date.now());};
   const loginAttempts=new Map();
   const capabilities=async()=>({
     host:'本开发机',roots:config.roots,
@@ -88,6 +91,9 @@ export async function createApp(config) {
         const trusted=same(bearer,config.token);
         if(!trusted&&(!cookie||!(sessions.get(sessionHash(cookie))>Date.now())))return send(res,401,{error:'请先配对本开发机'});
         if(url.pathname==='/api/logout'&&req.method==='POST'){if(cookie)sessions.delete(sessionHash(cookie));await saveSessions();res.setHeader('Set-Cookie','happy_core=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(res,200,{ok:true});}
+        if(url.pathname==='/api/remote/open'&&req.method==='POST')return send(res,200,await remote.open(await body(req)));
+        if(url.pathname==='/api/remote/text'&&req.method==='POST')return send(res,200,await remote.text(await body(req)));
+        if(url.pathname==='/api/remote/close'&&req.method==='POST')return send(res,200,remote.cancel(await body(req)));
         if(url.pathname==='/api/status'&&req.method==='GET')return send(res,200,await capabilities());
         if(url.pathname==='/api/models'&&req.method==='GET'){const directory=url.searchParams.get('directory')||config.roots[0];await files.resolve(directory,true);return send(res,200,await models.catalog(directory));}
         if(url.pathname==='/api/sessions'&&req.method==='GET')return send(res,200,await happy.catalog());
@@ -122,14 +128,16 @@ export async function createApp(config) {
         }
         return send(res,404,{error:'接口不存在'});
       }
+      if(url.pathname.startsWith('/novnc/')){const relative=decodeURIComponent(url.pathname.slice(7));if(!/^(?:core|vendor)\/[a-zA-Z0-9_/.-]+\.js$/.test(relative)||relative.split('/').includes('..'))return send(res,404,{error:'文件不存在'});res.setHeader('Content-Type','text/javascript');return res.end(await fs.readFile(path.join(ROOT,'node_modules','@novnc','novnc',relative)));}
       const staticFiles={'/':'index.html','/app.js':'app.js','/styles.css':'styles.css','/motion.js':'motion.js','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/icon.svg':'icon.svg'};
       const target=staticFiles[url.pathname];if(!target)return send(res,404,{error:'页面不存在'});
       const mime=target.endsWith('.css')?'text/css':target.endsWith('.js')?'text/javascript':target.endsWith('.svg')?'image/svg+xml':target.endsWith('.webmanifest')?'application/manifest+json':'text/html';
       res.setHeader('Content-Type',mime+'; charset=utf-8');res.end(await fs.readFile(path.join(ROOT,'public',target)));
     } catch(e) { if(!res.headersSent)send(res,400,{error:e.message});else res.end(); }
   });
+  server.on('upgrade',(req,socket,head)=>{try{const url=new URL(req.url,'http://'+req.headers.host);const origin=new URL(req.headers.origin);if(origin.host!==req.headers.host||!['https:','http:'].includes(origin.protocol)||url.pathname!=='/api/remote/socket')throw new Error('跨站连接');remote.upgrade(req,socket,head,url.searchParams.get('lease'),()=>authorized(req));}catch{socket.destroy();}});
   server.requestTimeout=340000;
-  return {server,tools,browser,async close(){tools.close();await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}};
+  return {server,tools,browser,remote,async close(){remote.close();tools.close();await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}};
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)) {
   const config=await loadConfig();const app=await createApp(config);

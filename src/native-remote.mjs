@@ -1,0 +1,68 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import net from 'node:net';
+import {spawn,execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {randomBytes,randomUUID} from 'node:crypto';
+import {WebSocketServer,WebSocket} from 'ws';
+const run=promisify(execFile);
+export class NativeRemote {
+  constructor(config,codex,desktop){this.config=config;this.codex=codex;this.desktop=desktop;this.controllers=new Map();this.queue=Promise.resolve();this.generation=0;this.lease=null;this.child=null;this.wss=new WebSocketServer({noServer:true,maxPayload:4*1024*1024,perMessageDeflate:false});}
+  async start(){
+    if(this.ready)return this.ready;
+    this.ready=this.boot().catch(e=>{this.ready=null;throw e;});return this.ready;
+  }
+  async boot(){
+    this.port=this.config.vncPort??5903;
+    if(!Number.isInteger(this.port)||this.port<1||this.port>65535)throw new Error('VNC 端口无效');
+    if(process.platform==='win32'){
+      if(!this.config.vncPassword&&!process.env.TARS_VNC_PASSWORD)throw new Error('Windows 需要配置仅监听本机的 VNC 服务及 vncPassword');
+      this.password=this.config.vncPassword||process.env.TARS_VNC_PASSWORD;return;
+    }
+    if(!this.config.desktopDisplay)throw new Error('尚未配置图形桌面');
+    this.password=randomBytes(6).toString('base64');
+    const auth=path.join(this.config.state,'vnc-auth');
+    try{await run('x11vnc',['-storepasswd',this.password,auth]);}catch{throw new Error('无法创建本机 VNC 认证文件，请检查 x11vnc 是否已安装');}await fs.chmod(auth,0o600);
+    // Never expose RFB directly to the tailnet or public network.
+    const child=spawn('x11vnc',['-display',this.config.desktopDisplay,'-auth',this.config.desktopXauthority||process.env.XAUTHORITY||path.join(process.env.HOME,'.Xauthority'),'-forever','-shared','-localhost','-rfbport',String(this.port),'-rfbauth',auth,'-quiet','-wait','20','-defer','20'],{stdio:'ignore'});
+    this.child=child;let failure=null;child.on('error',e=>failure=e);child.on('exit',()=>{failure=new Error('本机 VNC 服务已停止');this.ready=null;this.invalidate();});
+    for(let n=0;n<60;n++){if(failure)throw failure;try{await new Promise((resolve,reject)=>{const socket=net.connect(this.port,'127.0.0.1');socket.once('connect',()=>{socket.destroy();resolve();});socket.once('error',reject);});return;}catch{await new Promise(r=>setTimeout(r,100));}}
+    child.kill();throw new Error('本机 VNC 服务启动超时');
+  }
+  invalidate(){if(this.lease){for(const socket of this.lease.sockets)socket.close(1000,'会话已切换');this.lease=null;}}
+  open({id,controllerId,seq}){
+    if(typeof controllerId!=='string'||!/^[\w-]{16,80}$/.test(controllerId)||!Number.isSafeInteger(seq)||seq<1||typeof id!=='string'||id.length>80)throw new Error('远程会话参数无效');
+    if(this.controllers.size>1000&&!this.controllers.has(controllerId))throw new Error('远程控制器过多');
+    if(seq<=(this.controllers.get(controllerId)||0))throw new Error('会话选择已过期');
+    this.controllers.set(controllerId,seq);const generation=++this.generation;this.invalidate();
+    const current=()=>this.controllers.get(controllerId)===seq&&this.generation===generation;
+    const operation=this.queue.then(async()=>{
+      if(!current())throw new Error('会话选择已过期');
+      await this.start();if(!current())throw new Error('会话选择已过期');
+      if(id!=='desktop'){await this.codex.read(id);if(!current())throw new Error('会话选择已过期');
+      await this.codex.call('navigate_to_codex_page',{threadId:id});if(!current())throw new Error('会话选择已过期');
+      const windows=await this.desktop.call('windows');const window=windows.find(w=>/^ChatGPT$|^Codex$/.test(w.title));
+      if(window)await this.desktop.call('focus',{window:window.id});}
+      if(!current())throw new Error('会话选择已过期');
+      const lease={id,controllerId,seq,key:randomUUID(),sockets:new Set(),expiry:Date.now()+12*3600000};this.invalidate();this.lease=lease;
+      return {threadId:id,lease:lease.key,password:this.password};
+    });this.queue=operation.catch(()=>{});return operation;
+  }
+  check(key){if(!this.lease||this.lease.key!==key||Date.now()>this.lease.expiry)throw new Error('桌面连接已过期，请重新打开所选会话');return this.lease;}
+  text({lease,text}){
+    if(typeof text!=='string'||!text.length||text.length>10000)throw new Error('输入文本无效');
+    const operation=this.queue.then(async()=>{const target=this.check(lease);await this.desktop.call(process.platform==='win32'?'type':'paste',{text});return {threadId:target.id,ok:true};});this.queue=operation.catch(()=>{});return operation;
+  }
+  cancel({controllerId,seq,lease}){if(this.controllers.get(controllerId)===seq){this.controllers.set(controllerId,seq+.5);if(this.lease?.controllerId===controllerId&&(!lease||this.lease.key===lease))this.invalidate();}return {ok:true};}
+  upgrade(req,socket,head,key,authorized){
+    let lease;try{lease=this.check(key);if(!authorized())throw new Error('未认证');}catch{socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');socket.destroy();return;}
+    this.wss.handleUpgrade(req,socket,head,ws=>{
+      lease.sockets.add(ws);const tcp=net.connect(this.port,'127.0.0.1');const active=()=>this.lease===lease&&authorized()&&Date.now()<lease.expiry;
+      const timer=setInterval(()=>{if(!active())ws.close(1008,'连接已过期');},15000);timer.unref();
+      ws.on('message',(data,binary)=>{if(!active()||!binary)return ws.close(1008,'连接已过期');if(tcp.writableLength>4*1024*1024)return ws.close(1009,'输入积压');tcp.write(data);});
+      tcp.on('data',data=>{if(!active())return ws.close(1008,'连接已过期');if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>8*1024*1024)return ws.close(1009,'画面积压');ws.send(data);}});
+      tcp.on('error',()=>ws.close(1011,'桌面不可用'));tcp.on('close',()=>ws.close());ws.on('error',()=>tcp.destroy());ws.on('close',()=>{clearInterval(timer);tcp.destroy();lease.sockets.delete(ws);});
+    });
+  }
+  close(){this.invalidate();this.child?.kill();this.wss.close();}
+}

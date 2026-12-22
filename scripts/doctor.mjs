@@ -10,7 +10,7 @@ import { DesktopTools } from '../src/desktop.mjs';
 import {CodexApp} from '../src/codex-app.mjs';
 const run=promisify(execFile),config=await loadConfig();
 const results={};
-for(const command of ['codex','node','python3','google-chrome','libreoffice','xdotool','wmctrl','xclip']) {
+for(const command of ['codex','node','python3','google-chrome','libreoffice','xdotool','wmctrl','xclip','x11vnc']) {
   try { const {stdout}=await run('which',[command]);results[command]=stdout.trim(); }
   catch { results[command]=null; }
 }

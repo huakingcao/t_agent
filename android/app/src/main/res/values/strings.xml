@@ -1,0 +1,6 @@
+<resources>
+    <string name="connection_failed">连接失败 · 检查 Tailscale VPN</string>
+    <string name="certificate_failed">HTTPS 证书验证失败</string>
+    <string name="pdf_unreadable">PDF 页面不可读取</string>
+    <string name="page_count">%1$d / %2$d</string>
+</resources>

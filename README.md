@@ -33,7 +33,7 @@ Linux 可用 `scripts/deploy-linux.sh` 与 `scripts/start.sh`，Windows 可用 `
 
 Linux 桌面控制当前支持 X11；Windows 使用 PowerShell/.NET/Win32，需当前用户登录。支持虚拟屏幕、窗口切换、鼠标、拖动、Unicode 输入、按键和滚动；锁屏/UAC 与更高权限窗口无法由普通输入接口控制。
 
-模型列表读取新电脑的 Codex 配置；列表可见不等于提供商授权可用。技能知识可迁移，工具登录需重新核验。复杂桌面审批通过远程画面操作，手机结构化界面未覆盖全部桌面控件。App Tools 为安装版本的本地接口，桌面升级后需复验。
+模型列表读取新电脑的 Codex 配置；列表可见不等于提供商授权可用。技能知识可迁移，工具登录需重新核验。会话页通过 noVNC 操作桌面真实输入区、附件、模型、权限和发送/停止按钮；历史页只读。Linux 需 x11vnc，Windows 需另配仅监听本机的兼容 VNC 服务。App Tools 为安装版本的本地接口，桌面升级后需复验。
 
 本机已验证 Linux + Android 同一聊天收发、执行中追加消息、桌面控制和原生 PDF。Windows Runner 检查不等于真实 Windows Codex + 手机全链路验收，部署时需按指南逐机核验。
 

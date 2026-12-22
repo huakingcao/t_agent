@@ -34,7 +34,13 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
-import android.widget.Toast;
+import android.webkit.JsResult;
+import android.webkit.JsPromptResult;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.graphics.drawable.ColorDrawable;
+import java.util.HashSet;
+import java.util.Set;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -48,7 +54,7 @@ public class MainActivity extends Activity {
     static final String DEFAULT_ENDPOINT = "https://tars-system-product-name.tail83106a.ts.net/";
     static final String HAPPY = "https://app.happy.engineering/";
     static String testEndpoint;
-    private final int bg = Color.rgb(237, 240, 245), ink = Color.rgb(52, 66, 79);
+    private final int bg = AwrPalette.BACKGROUND, ink = AwrPalette.INK;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private WebView workbench, happy, active;
     private Button workTab, happyTab;
@@ -57,13 +63,17 @@ public class MainActivity extends Activity {
     private ProgressBar progress;
     private String endpoint;
     private ValueCallback<Uri[]> fileChooser;
+    private final Set<Dialog> dialogs = new HashSet<>();
+    private LinearLayout root;
+    private TextView notification;
+    private final Runnable hideNotification = () -> { if(notification!=null)notification.setVisibility(View.GONE); };
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         endpoint = BuildConfig.DEBUG && testEndpoint != null ? testEndpoint : getPreferences(0).getString("endpoint", DEFAULT_ENDPOINT);
         if (!validEndpoint(endpoint)) endpoint = DEFAULT_ENDPOINT;
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(bg);
+        root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(bg);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
@@ -78,6 +88,7 @@ public class MainActivity extends Activity {
         Button settings = button("⚙", "连接设置"); settings.setTextSize(21);settings.setOnClickListener(v -> settings()); toolbar.addView(settings,new LinearLayout.LayoutParams(dp(56),dp(56)));
         root.addView(toolbar);
         status = text("", 11); status.setPadding(dp(16), 0, dp(16), dp(6)); root.addView(status);
+        notification=text("",14);notification.setPadding(dp(16),dp(12),dp(16),dp(12));notification.setBackground(surface(Color.rgb(224,233,237),16));notification.setVisibility(View.GONE);notification.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(notification);
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); progress.setMax(100); root.addView(progress, new LinearLayout.LayoutParams(-1, dp(2)));
         content = new FrameLayout(this); root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         workbench = webView(); happy = webView(); content.addView(workbench, new FrameLayout.LayoutParams(-1,-1)); content.addView(happy, new FrameLayout.LayoutParams(-1,-1));
@@ -124,10 +135,13 @@ public class MainActivity extends Activity {
             }
             @Override public void onPageStarted(WebView view,String url,Bitmap icon){if(view==active){status.setText("连接中…");progress.setVisibility(View.VISIBLE);}}
             @Override public void onPageFinished(WebView view,String url){CookieManager.getInstance().flush();if(sameOrigin(Uri.parse(HAPPY),Uri.parse(url)))view.evaluateJavascript(happyRoutingScript(),null);if(view==active){boolean sessions=view==happy||"sessions".equals(Uri.parse(url).getFragment());workTab.setSelected(!sessions);happyTab.setSelected(sessions);status.setText(Uri.parse(url).getHost());progress.setVisibility(View.GONE);}}
-            @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){if(request.isForMainFrame()&&view==active){status.setText("连接失败 · 检查 Tailscale VPN");progress.setVisibility(View.GONE);}}
-            @Override public void onReceivedSslError(WebView view,SslErrorHandler handler,SslError error){handler.cancel();if(view==active)status.setText("HTTPS 证书验证失败");}
+            @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){if(request.isForMainFrame()&&view==active){status.setText(R.string.connection_failed);progress.setVisibility(View.GONE);}}
+            @Override public void onReceivedSslError(WebView view,SslErrorHandler handler,SslError error){handler.cancel();if(view==active)status.setText(R.string.certificate_failed);}
         });
         web.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onJsAlert(WebView view,String url,String message,JsResult result){return jsDialog(view,url,message,null,result,null);}
+            @Override public boolean onJsConfirm(WebView view,String url,String message,JsResult result){return jsDialog(view,url,message,null,result,Boolean.TRUE);}
+            @Override public boolean onJsPrompt(WebView view,String url,String message,String initial,JsPromptResult result){return jsDialog(view,url,message,initial,result,Boolean.TRUE);}
             @Override public void onProgressChanged(WebView view,int value){if(view==active)progress.setProgress(value);}
             @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params){
                 if(view.getUrl()==null||!trusted(Uri.parse(view.getUrl())))return false;
@@ -142,10 +156,11 @@ public class MainActivity extends Activity {
     private void select(WebView web){active=web;workbench.setVisibility(web==workbench?View.VISIBLE:View.GONE);happy.setVisibility(web==happy?View.VISIBLE:View.GONE);if(workTab!=null)workTab.setSelected(web==workbench);if(happyTab!=null)happyTab.setSelected(web==happy);status.setText(web.getUrl()==null?"":Uri.parse(web.getUrl()).getHost());}
     private void settings(){
         LinearLayout panel=panel();TextView title=text("连接设置",20);panel.addView(title);
-        EditText address=new EditText(this);address.setText(endpoint);address.setTextSize(16);address.setSingleLine(true);address.setInputType(17);address.setHint("HTTPS 工作台地址");panel.addView(address,new LinearLayout.LayoutParams(-1,dp(64)));
+        EditText address=field();address.setText(endpoint);address.setTextSize(16);address.setSingleLine(true);address.setInputType(17);address.setHint("HTTPS 工作台地址");panel.addView(address,new LinearLayout.LayoutParams(-1,dp(64)));
+        TextView error=text("",13);error.setTextColor(Color.rgb(140,107,77));error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);panel.addView(error);
         Dialog dialog=sheet(panel);
         LinearLayout actions=new LinearLayout(this);Button cancel=button("取消","取消设置");cancel.setOnClickListener(v->dismiss(dialog,panel));actions.addView(cancel,new LinearLayout.LayoutParams(0,dp(48),1));
-        Button save=button("保存","保存连接地址");save.setOnClickListener(v->{String next=address.getText().toString().trim();if(!next.endsWith("/"))next+="/";if(!validEndpoint(next)){message("请输入有效的 Tailscale HTTPS 地址");return;}endpoint=next;getPreferences(0).edit().putString("endpoint",next).apply();select(workbench);workbench.loadUrl(endpoint);dismiss(dialog,panel);});actions.addView(save,new LinearLayout.LayoutParams(0,dp(48),1));panel.addView(actions);
+        Button save=button("保存","保存连接地址");save.setOnClickListener(v->{String next=address.getText().toString().trim();if(!next.endsWith("/"))next+="/";if(!validEndpoint(next)){error.setText("请输入有效的 Tailscale HTTPS 地址");return;}endpoint=next;getPreferences(0).edit().putString("endpoint",next).apply();select(workbench);workbench.loadUrl(endpoint);dismiss(dialog,panel);});actions.addView(save,new LinearLayout.LayoutParams(0,dp(48),1));panel.addView(actions);
         dialog.show();dialog.getWindow().setLayout(-1,-2);animate(panel,true);
     }
     private void previewPdf(Uri uri){
@@ -154,7 +169,7 @@ public class MainActivity extends Activity {
         LinearLayout panel=panel();TextView title=text("PDF 预览",20);panel.addView(title);
         TextView label=text("加载中…",12);panel.addView(label);ImageView image=new ImageView(this);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);panel.addView(image,new LinearLayout.LayoutParams(-1,Math.max(dp(120),Math.min(dp(400),getResources().getDisplayMetrics().heightPixels-dp(260)))));
         LinearLayout actions=new LinearLayout(this);Button previous=button("←","上一页"),next=button("→","下一页"),close=button("关闭","关闭预览");actions.addView(previous);actions.addView(next);actions.addView(close);panel.addView(actions);
-        Dialog dialog=sheet(panel);PdfState pdf=new PdfState();previous.setEnabled(false);next.setEnabled(false);close.setOnClickListener(v->dismiss(dialog,panel));dialog.setOnDismissListener(d->{pdf.closed=true;worker.execute(()->{synchronized(pdf){try{if(pdf.renderer!=null)pdf.renderer.close();if(pdf.descriptor!=null)pdf.descriptor.close();if(pdf.file!=null)pdf.file.delete();}catch(Exception ignored){}}});});
+        Dialog dialog=sheet(panel);PdfState pdf=new PdfState();previous.setEnabled(false);next.setEnabled(false);close.setOnClickListener(v->dismiss(dialog,panel));dialog.setOnDismissListener(d->{dialogs.remove(dialog);pdf.closed=true;worker.execute(()->{synchronized(pdf){try{if(pdf.renderer!=null)pdf.renderer.close();if(pdf.descriptor!=null)pdf.descriptor.close();if(pdf.file!=null)pdf.file.delete();}catch(Exception ignored){}}});});
         previous.setOnClickListener(v->{pdf.index--;renderPdf(pdf,image,label,previous,next);});next.setOnClickListener(v->{pdf.index++;renderPdf(pdf,image,label,previous,next);});dialog.show();dialog.getWindow().setLayout(-1,-2);animate(panel,true);
         worker.execute(()->{
             HttpURLConnection connection=null;
@@ -169,24 +184,45 @@ public class MainActivity extends Activity {
         });
     }
     private void renderPdf(PdfState pdf,ImageView image,TextView label,Button previous,Button next){
-        previous.setEnabled(false);next.setEnabled(false);worker.execute(()->{try{synchronized(pdf){if(pdf.closed||pdf.renderer==null)return;int count=pdf.renderer.getPageCount();pdf.index=Math.max(0,Math.min(pdf.index,count-1));int index=pdf.index;Bitmap bitmap;try(PdfRenderer.Page page=pdf.renderer.openPage(index)){int width=Math.min(1200,getResources().getDisplayMetrics().widthPixels),height=Math.min(2000,(int)((float)width/page.getWidth()*page.getHeight()));bitmap=Bitmap.createBitmap(width,Math.max(1,height),Bitmap.Config.ARGB_8888);bitmap.eraseColor(Color.WHITE);page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);}runOnUiThread(()->{if(pdf.closed)return;image.setImageBitmap(bitmap);label.setText((index+1)+" / "+count);previous.setEnabled(index>0);next.setEnabled(index<count-1);});}}catch(Exception e){runOnUiThread(()->label.setText("PDF 页面不可读取"));}});
+        previous.setEnabled(false);next.setEnabled(false);worker.execute(()->{try{synchronized(pdf){if(pdf.closed||pdf.renderer==null)return;int count=pdf.renderer.getPageCount();pdf.index=Math.max(0,Math.min(pdf.index,count-1));int index=pdf.index;Bitmap bitmap;try(PdfRenderer.Page page=pdf.renderer.openPage(index)){int width=Math.min(1200,getResources().getDisplayMetrics().widthPixels),height=Math.min(2000,(int)((float)width/page.getWidth()*page.getHeight()));bitmap=Bitmap.createBitmap(width,Math.max(1,height),Bitmap.Config.ARGB_8888);bitmap.eraseColor(Color.WHITE);page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);}runOnUiThread(()->{if(pdf.closed)return;image.setImageBitmap(bitmap);label.setText(getString(R.string.page_count,index+1,count));previous.setEnabled(index>0);next.setEnabled(index<count-1);});}}catch(Exception e){runOnUiThread(()->label.setText(R.string.pdf_unreadable));}});
     }
     private static class PdfState{File file;ParcelFileDescriptor descriptor;PdfRenderer renderer;volatile boolean closed;int index;}
-    private LinearLayout panel(){LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(22),dp(22),dp(22),dp(22));GradientDrawable shape=new GradientDrawable();shape.setColor(bg);shape.setCornerRadii(new float[]{dp(24),dp(24),dp(24),dp(24),0,0,0,0});panel.setBackground(shape);return panel;}
-    private Dialog sheet(View panel){Dialog dialog=new Dialog(this);dialog.setContentView(panel);if(dialog.getWindow()!=null){dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);dialog.getWindow().setLayout(-1,-2);dialog.getWindow().setGravity(Gravity.BOTTOM);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}return dialog;}
-    private void animate(View panel,boolean opening){panel.setTranslationY(opening?dp(70):0);panel.setAlpha(opening?0:1);panel.animate().translationY(opening?0:dp(70)).alpha(opening?1:0).setDuration(opening?250:300).setInterpolator(new OvershootInterpolator(opening?1.1f:0));}
-    private void dismiss(Dialog dialog,View panel){animate(panel,false);panel.postDelayed(dialog::dismiss,300);}
-    private Button button(String title,String description){Button button=new Button(this);button.setText(title);button.setTextSize(14);button.setTextColor(ink);button.setAllCaps(false);button.setMinWidth(dp(56));button.setMinimumHeight(dp(56));button.setPadding(dp(16),dp(8),dp(16),dp(8));button.setStateListAnimator(null);button.setElevation(0);button.setLayerType(View.LAYER_TYPE_SOFTWARE,null);android.graphics.drawable.StateListDrawable surface=new android.graphics.drawable.StateListDrawable();float density=getResources().getDisplayMetrics().density;surface.addState(new int[]{android.R.attr.state_pressed},new SoftSurface(density,true));surface.addState(new int[]{android.R.attr.state_selected},new SoftSurface(density,true));surface.addState(new int[]{},new SoftSurface(density,false));button.setBackground(surface);button.setContentDescription(description);return button;}
+    private GradientDrawable surface(int color,int radius){GradientDrawable shape=new GradientDrawable();shape.setColor(color);shape.setCornerRadius(dp(radius));shape.setStroke(dp(1),Color.rgb(216,224,232));return shape;}
+    private EditText field(){EditText field=new EditText(this);field.setTextColor(ink);field.setHintTextColor(Color.rgb(117,133,147));field.setTextSize(16);field.setPadding(dp(16),dp(12),dp(16),dp(12));field.setBackground(surface(Color.rgb(229,235,241),16));return field;}
+    private LinearLayout panel(){LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(22),dp(22),dp(22),dp(22));panel.setBackground(surface(bg,24));return panel;}
+    private Dialog sheet(View panel){
+        Dialog dialog=new Dialog(this,R.style.AwrDialog){@Override public void cancel(){MainActivity.this.dismiss(this,panel);}};dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        FrameLayout holder=new FrameLayout(this);holder.setPadding(dp(12),dp(12),dp(12),dp(12));holder.addView(panel,new FrameLayout.LayoutParams(-1,-2));dialog.setContentView(holder);
+        dialogs.add(dialog);dialog.setOnDismissListener(d->{panel.animate().cancel();dialogs.remove(dialog);});
+        dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));dialog.getWindow().setGravity(Gravity.BOTTOM);
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);dialog.getWindow().setDimAmount(.28f);
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        holder.setOnApplyWindowInsetsListener((v,insets)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());v.setPadding(dp(12)+bars.left,dp(12)+bars.top,dp(12)+bars.right,dp(12)+bars.bottom);}return insets;});
+        return dialog;
+    }
+    private boolean reducedMotion(){return android.provider.Settings.Global.getFloat(getContentResolver(),android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1f)==0f;}
+    private void animate(View panel,boolean opening){panel.animate().cancel();panel.setTranslationY(opening?dp(36):0);panel.setScaleX(opening?.94f:1);panel.setScaleY(opening?.94f:1);panel.setAlpha(opening?0:1);panel.animate().withLayer().translationY(opening?0:dp(36)).scaleX(opening?1:.94f).scaleY(opening?1:.94f).alpha(opening?1:0).setDuration(reducedMotion()?0:opening?260:200).setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).setListener(null).start();}
+    private void dismiss(Dialog dialog,View panel){if(Boolean.TRUE.equals(panel.getTag()))return;panel.setTag(Boolean.TRUE);animate(panel,false);panel.animate().setListener(new AnimatorListenerAdapter(){@Override public void onAnimationEnd(Animator animation){dialog.dismiss();dialogs.remove(dialog);}});}
+    private boolean jsDialog(WebView view,String url,String message,String initial,JsResult result,Boolean cancellable){
+        if(!trusted(Uri.parse(url))){result.cancel();return true;}
+        LinearLayout panel=panel();panel.addView(text("Tars Agent",20));TextView body=text(message,16);body.setPadding(0,dp(16),0,dp(16));panel.addView(body);
+        EditText input=initial!=null?field():null;if(input!=null){input.setText(initial);panel.addView(input,new LinearLayout.LayoutParams(-1,dp(60)));}
+        Dialog dialog=sheet(panel);boolean[] settled={false};LinearLayout actions=new LinearLayout(this);
+        if(cancellable!=null){Button cancel=button("取消","取消");cancel.setOnClickListener(v->{settled[0]=true;result.cancel();dismiss(dialog,panel);});actions.addView(cancel,new LinearLayout.LayoutParams(0,dp(56),1));}
+        Button accept=button("确定","确定");accept.setOnClickListener(v->{settled[0]=true;if(result instanceof JsPromptResult)((JsPromptResult)result).confirm(input==null?"":input.getText().toString());else result.confirm();dismiss(dialog,panel);});actions.addView(accept,new LinearLayout.LayoutParams(0,dp(56),1));panel.addView(actions);
+        dialog.setOnDismissListener(d->{dialogs.remove(dialog);if(!settled[0])result.cancel();});dialog.show();dialog.getWindow().setLayout(-1,-2);animate(panel,true);return true;
+    }
+    private Button button(String title,String description){Button button=new Button(this);button.setText(title);button.setTextSize(14);button.setTextColor(ink);button.setAllCaps(false);button.setMinWidth(dp(56));button.setMinimumHeight(dp(56));button.setPadding(dp(16),dp(8),dp(16),dp(8));button.setStateListAnimator(null);button.setElevation(0);android.graphics.drawable.StateListDrawable surface=new android.graphics.drawable.StateListDrawable();float density=getResources().getDisplayMetrics().density;surface.addState(new int[]{android.R.attr.state_pressed},new SoftSurface(density,true));surface.addState(new int[]{android.R.attr.state_selected},new SoftSurface(density,true));surface.addState(new int[]{},new SoftSurface(density,false));button.setBackground(surface);button.setContentDescription(description);return button;}
     private TextView text(String value,int size){TextView text=new TextView(this);text.setText(value);text.setTextColor(ink);text.setTextSize(size);text.setGravity(Gravity.CENTER_VERTICAL);return text;}
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
-    private void message(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
+    private void message(String text){if(isFinishing()||isDestroyed())return;notification.removeCallbacks(hideNotification);notification.setText(text);notification.setVisibility(View.VISIBLE);notification.postDelayed(hideNotification,5500);}
     private void navigateBack(){if(active==workbench&&active.getUrl()!=null&&sameOrigin(Uri.parse(endpoint),Uri.parse(active.getUrl())))active.evaluateJavascript("(()=>{const e=document.querySelector('#overlay');if(e&&!e.hidden){document.querySelector('#close-sheet').click();return true;}return false;})()",value->{if(!"true".equals(value)){if(active.canGoBack())active.goBack();else finish();}});else if(active.canGoBack())active.goBack();else {select(workbench);}}
     // API 33+ registers the platform predictive-back dispatcher in onCreate; older devices use this fallback.
     @SuppressLint("GestureBackNavigation") @SuppressWarnings("deprecation") @Override public void onBackPressed(){navigateBack();}
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==7&&fileChooser!=null){Uri[] values=null;if(result==RESULT_OK&&data!=null){if(data.getClipData()!=null){values=new Uri[data.getClipData().getItemCount()];for(int i=0;i<values.length;i++)values[i]=data.getClipData().getItemAt(i).getUri();}else if(data.getData()!=null)values=new Uri[]{data.getData()};}fileChooser.onReceiveValue(values);fileChooser=null;}}
     @Override protected void onPause(){super.onPause();workbench.onPause();happy.onPause();workbench.pauseTimers();CookieManager.getInstance().flush();}
     @Override protected void onResume(){super.onResume();if(workbench!=null){workbench.resumeTimers();workbench.onResume();happy.onResume();}}
-    @Override protected void onDestroy(){if(fileChooser!=null)fileChooser.onReceiveValue(null);workbench.destroy();happy.destroy();worker.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){for(Dialog dialog:new HashSet<>(dialogs))dialog.dismiss();dialogs.clear();notification.removeCallbacks(hideNotification);if(fileChooser!=null)fileChooser.onReceiveValue(null);workbench.destroy();happy.destroy();worker.shutdown();super.onDestroy();}
     WebView testWebView(){return workbench;}
     String happyRoutingScript(){return "(()=>{if(window.__tarsCodexRouting)return;window.__tarsCodexRouting=true;const route=()=>{if(/^\\/(?:new|new-session)\\/?$/.test(location.pathname))location.href="+org.json.JSONObject.quote(endpoint+"#new-task")+";};for(const method of ['pushState','replaceState']){const original=history[method];history[method]=function(...args){const result=original.apply(this,args);route();return result;};}addEventListener('popstate',route);route();})()";}
 }

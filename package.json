@@ -1,6 +1,6 @@
 {
   "name": "happy-local-core",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,5 +9,9 @@
     "patch:happy": "node scripts/patch-happy.mjs",
     "doctor": "node scripts/doctor.mjs"
   },
-  "dependencies": { "playwright": "1.58.2" }
+  "dependencies": {
+    "@novnc/novnc": "1.7.0",
+    "playwright": "1.58.2",
+    "ws": "8.23.4"
+  }
 }

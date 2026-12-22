@@ -35,3 +35,10 @@ cd t_agent
 Win32 支持虚拟屏幕截图、窗口枚举、鼠标、拖动、Unicode 文本、快捷键和滚动；坐标相对整个虚拟桌面，DPI 与负坐标显示器做转换，布局变化时拒绝旧截图输入。中文用 SendInput，不改剪贴板。普通权限无法控制管理员窗口、UAC 或锁屏；电脑必须登录并保持桌面可用。
 
 GitHub Windows Runner 可验证脚本解析、Win32 截图、命名管道和路径限制。真实 Windows Codex 双端交互、中文 IME、不同缩放和手机网络仍需目标机器验收。不能仅凭 CI 截图声称真实 Windows 全链路已验证。
+
+
+## 原始桌面远程画面
+
+0.1.3 的原始桌面输入界面使用 noVNC/RFB，因此 Windows 另需兼容的本机 VNC 服务（例如 UltraVNC）。使用它的设置将服务限制为 loopback、端口 5903，并配置随机强密码；用 `Get-NetTCPConnection -LocalPort 5903` 核实只监听 127.0.0.1/::1。不要开放公网或 tailnet 的 VNC 端口。设置运行工作台进程的环境变量 `TARS_VNC_PASSWORD`（或私有 config.json 的 vncPassword），重启工作台；vncPort 可调整本机端口。密码不得提交仓库。
+
+Windows CI 验证了认证代理、租约竞态及 Win32 适配，尚未验证真实 UltraVNC + Windows Codex + Android 的完整链路。普通 Win32 截图工具仍保留给 Agent；手机会话主界面使用 RFB。VNC 缺失时明确报错，不静默换为另一套 Agent 后端。

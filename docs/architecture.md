@@ -6,6 +6,16 @@ Android/PWA → Tailscale HTTPS Serve → loopback Node 服务 → 当前用户 
 
 工作台配对密钥首次部署生成，浏览器使用 HttpOnly Cookie，服务检查同源与请求大小。桌面工具接口为固定允许列表，没有开放任意 IPC 调用。创建与发送记录请求 ID，连接中断后不盲目重试。
 
-文件仅允许 roots 内的真实路径，拒绝私有配置与越界符号链接。Linux 桌面为 X11，Windows 使用 PowerShell/.NET/Win32。手机显式启用手动桌面控制；Agent 发起的工作台写操作仍需工作台确认，与 Codex 的命令审批配置分别管理。
+文件仅允许 roots 内的真实路径，拒绝私有配置与越界符号链接。Linux 桌面为 X11，Windows 使用 PowerShell/.NET/Win32。手机通过认证后的 WebSocket/RFB 操作当前物理桌面；Agent 发起的工作台写操作仍需工作台确认，与 Codex 的命令审批配置分别管理。
 
 Happy 1.2.9 的旧兼容代码与补丁保留，运行时不提交。Windows 快速部署使用原桌面路径，不依赖旧 Happy daemon。应用工具协议属于安装版本的接口，升级后必须复验。
+
+
+## 原始桌面与竞态约束
+
+会话打开 → 单调序号预占 → 串行读取/导航 → 生成租约 → 同源认证 WebSocket → loopback VNC。新请求在到达时撤销旧租约，旧请求每次异步返回后检查代际。输入粘贴与导航共用串行队列，旧租约不能输入到新选择的聊天。退出、切换、过期和登出均关闭或拒绝连接；流量积压有上限。
+
+Web UI 不重建 Codex 输入控件，也不借助第二套 CLI backend 接管会话。原始 Codex 按钮通过物理桌面操作，历史页只读。手机填入通道保留剪贴板并粘贴完整 Unicode 文本，避免中文 IME 改写标点和逐键换行导致提前发送。
+
+
+原始桌面连接依赖 [noVNC](https://github.com/novnc/noVNC)（MPL-2.0）和 ws，均锁定在 package-lock.json；未修改其上游源码。

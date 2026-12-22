@@ -61,6 +61,7 @@ export class DesktopTools {
   }
   async execute(action,args={}) {
     const options=this.options();
+    if(action==='paste'){if(typeof args.text!=='string'||args.text.length>10000)throw new Error('输入文本无效');return this.pasteUnicode(args.text,options);}
     if(action==='screenshot') {
       const code="from PIL import ImageGrab;import io,sys,os;i=ImageGrab.grab(xdisplay=os.environ['DISPLAY']);b=io.BytesIO();i.save(b,format='PNG');sys.stdout.buffer.write(b.getvalue())";
       const {stdout}=await run('python3',['-c',code],options);return {image:stdout,mime:'image/png'};

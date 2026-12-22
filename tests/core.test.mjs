@@ -1,4 +1,7 @@
 import test from 'node:test';
+import net from 'node:net';
+import {WebSocket} from 'ws';
+import {once} from 'node:events';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -78,4 +81,14 @@ test('browser pairing survives restart, stores only hashes and logout revokes ac
   assert.equal((await fetch(base+'/api/approvals',{headers:{Cookie:cookie}})).status,200);
   assert.equal((await fetch(base+'/api/logout',{method:'POST',headers:{Cookie:cookie}})).status,200);
   assert.equal((await fetch(base+'/api/approvals',{headers:{Cookie:cookie}})).status,401);
+});
+
+test('RFB tunnel requires pairing and origin and revokes live access on logout',async t=>{
+  const {config}=await fixture(t);const tcp=net.createServer(socket=>socket.on('data',data=>socket.write(data)));await new Promise(r=>tcp.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>tcp.close(r)));
+  const app=await createApp(config);await new Promise(r=>app.server.listen(0,'127.0.0.1',r));t.after(()=>app.close());const base='http://127.0.0.1:'+app.server.address().port;
+  app.remote.port=tcp.address().port;app.remote.lease={id:'B',key:'test-lease',expiry:Date.now()+60000,sockets:new Set()};
+  const rejected=()=>new Promise(resolve=>{const socket=new WebSocket(base.replace('http:','ws:')+'/api/remote/socket?lease=test-lease',{origin:base});socket.on('error',()=>resolve());socket.on('open',()=>{socket.close();resolve('unexpected');});});assert.equal(await rejected(),undefined);
+  const login=await fetch(base+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:config.token})});const cookie=login.headers.get('set-cookie').split(';')[0];
+  const socket=new WebSocket(base.replace('http:','ws:')+'/api/remote/socket?lease=test-lease',{origin:base,headers:{Cookie:cookie}});await once(socket,'open');const echoed=once(socket,'message');socket.send(Buffer.from('binary'));assert.equal((await echoed)[0].toString(),'binary');
+  await fetch(base+'/api/logout',{method:'POST',headers:{Cookie:cookie},body:'{}'});const closed=once(socket,'close');socket.send(Buffer.from('revoked'));assert.equal((await closed)[0],1008);
 });

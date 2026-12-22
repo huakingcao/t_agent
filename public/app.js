@@ -1,21 +1,26 @@
 import { genie } from './motion.js';
+import RFB from '/novnc/core/rfb.js';
 const $=selector=>document.querySelector(selector);
 const escape=text=>String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const state={page:'home',status:null,history:[],directory:null,authenticated:false,anchor:null,sheetVersion:0,toastTimer:null,desktopTimer:null,desktopBusy:false};
+const state={page:'home',status:null,history:[],directory:null,authenticated:false,anchor:null,sheetVersion:0,chatIntent:0,activeChat:null,toastTimer:null,desktopTimer:null,desktopBusy:false};
 const titles={home:'工作台',sessions:'本机会话',history:'已有工作',files:'文件预览',tools:'本机工具',settings:'连接设置'};
 async function api(url,options={}) {
   const response=await fetch(url,{...options,headers:{'Content-Type':'application/json',...options.headers}});
   const data=await response.json();if(!response.ok)throw new Error(data.error||'请求失败');return data;
 }
 function toast(text){const el=$('#toast');el.textContent=text;el.hidden=false;clearTimeout(state.toastTimer);state.toastTimer=setTimeout(()=>el.hidden=true,5500);}
-async function openSheet(title,html,anchor,kicker='HAPPY LOCAL') {
+async function openSheet(title,html,anchor,kicker='HAPPY LOCAL',chatIntent=null) {
+  if(chatIntent!==null&&chatIntent!==state.chatIntent)return null;
+  if(chatIntent===null)state.chatIntent++;
+  state.activeChat=null;
+  state.remoteCleanup?.();state.remoteCleanup=null;
   clearTimeout(state.chatTimer);
   clearTimeout(state.desktopTimer);
   state.sheetVersion++;const version=state.sheetVersion;state.anchor=anchor||document.activeElement;
   $('#sheet-title').textContent=title;$('#sheet-kicker').textContent=kicker;$('#sheet-body').innerHTML=html;$('#overlay').hidden=false;
-  $('.shell').inert=true;await genie($('#sheet'),state.anchor,true);if(version===state.sheetVersion)$('#close-sheet').focus();
+  $('.shell').inert=true;await genie($('#sheet'),state.anchor,true);if(version===state.sheetVersion)$('#close-sheet').focus();return version;
 }
-async function closeSheet(){clearTimeout(state.desktopTimer);clearTimeout(state.chatTimer);const version=++state.sheetVersion;await genie($('#sheet'),state.anchor,false);if(version!==state.sheetVersion)return;$('#overlay').hidden=true;$('.shell').inert=false;state.anchor?.focus?.();}
+async function closeSheet(){state.remoteCleanup?.();state.remoteCleanup=null;state.chatIntent++;state.activeChat=null;clearTimeout(state.desktopTimer);clearTimeout(state.chatTimer);const version=++state.sheetVersion;await genie($('#sheet'),state.anchor,false);if(version!==state.sheetVersion)return;$('#overlay').hidden=true;$('.shell').inert=false;state.anchor?.focus?.();}
 $('#close-sheet').onclick=closeSheet;
 $('#overlay').addEventListener('click',e=>{if(e.target===$('#overlay'))closeSheet();});
 document.addEventListener('keydown',e=>{
@@ -88,18 +93,13 @@ function turnRows(turns){return [...turns].reverse().map(t=>`<div class="row-met
   if(i.type==='reasoning')return '';
   return `<details class="message"><summary>${escape(i.type)} · ${escape(i.status||'')}</summary><pre>${escape(JSON.stringify(i,null,2))}</pre></details>`;
 }).join('')).join('');}
-async function showDesktopChat(id,anchor){
-  const data=await api('/api/codex/thread/'+encodeURIComponent(id));
-  await openSheet(data.thread.title,`<div class="notice">同一桌面会话 · 两端可同时打开</div><div class="actions wrap"><button id="chat-open-desktop" class="soft-button">在电脑打开</button><button id="chat-desktop" class="soft-button">桌面画面与审批</button><button id="chat-refresh" class="soft-button">刷新</button></div><div id="chat-status" class="row-meta"></div><button id="chat-older" class="soft-button">更早记录</button><div id="chat-messages"></div><form id="chat-form"><div class="fields"><label>追加到同一会话<textarea id="chat-text" required maxlength="50000" placeholder="发送给电脑上的 Codex"></textarea></label></div><button id="chat-send" class="primary" type="submit">发送</button><div id="chat-result" role="status"></div></form>`,anchor,'DESKTOP CODEX');
-  const version=state.sheetVersion,turns=new Map();let cursor=data.page?.nextCursor,requestId=crypto.randomUUID(),sending=false;
-  const paint=d=>{for(const t of d.turns||[])turns.set(t.id,t);$('#chat-messages').innerHTML=turnRows([...turns.values()].sort((a,b)=>(b.startedAt||0)-(a.startedAt||0)));$('#chat-status').textContent='桌面状态：'+(d.thread.status?.type||'未知')+' · '+id;};paint(data);$('#chat-older').hidden=!cursor;
-  const refresh=async()=>{if(version!==state.sheetVersion||$('#overlay').hidden)return;try{if(!document.hidden){const d=await api('/api/codex/thread/'+encodeURIComponent(id));if(version!==state.sheetVersion)return;paint(d);}}catch(e){if(version===state.sheetVersion)$('#chat-status').textContent=e.message;}finally{if(version===state.sheetVersion)state.chatTimer=setTimeout(refresh,4000);}};
-  $('#chat-refresh').onclick=()=>{clearTimeout(state.chatTimer);refresh();};
-  $('#chat-older').onclick=async()=>{try{const d=await api('/api/codex/thread/'+encodeURIComponent(id)+'?cursor='+encodeURIComponent(cursor));if(version!==state.sheetVersion)return;paint(d);cursor=d.page?.nextCursor;$('#chat-older').hidden=!cursor;}catch(e){toast(e.message);}};
-  $('#chat-open-desktop').onclick=async()=>{try{await api('/api/codex/open',{method:'POST',body:JSON.stringify({id})});toast('已在电脑打开同一会话');}catch(e){toast(e.message);}};
-  $('#chat-desktop').onclick=e=>showDesktop(e.currentTarget);
-  $('#chat-form').onsubmit=async e=>{e.preventDefault();if(sending)return;sending=true;$('#chat-send').disabled=true;try{await api('/api/codex/message',{method:'POST',body:JSON.stringify({id,text:$('#chat-text').value,requestId})});if(version!==state.sheetVersion)return;$('#chat-text').value='';$('#chat-result').textContent='桌面已接收；正在执行时会作为追加消息处理';requestId=crypto.randomUUID();clearTimeout(state.chatTimer);await refresh();}catch(e){if(version===state.sheetVersion)$('#chat-result').textContent=e.message;}finally{sending=false;if(version===state.sheetVersion)$('#chat-send').disabled=false;}};
-  state.chatTimer=setTimeout(refresh,4000);
+async function showDesktopHistory(id,anchor){
+  const intent=++state.chatIntent;const data=await api('/api/codex/thread/'+encodeURIComponent(id));
+  if(intent!==state.chatIntent)return;if(data.thread?.id!==id)throw new Error('会话记录不一致');
+  const version=await openSheet(data.thread.title,`<div class="notice">原始会话记录 · 操作请使用桌面原始输入框</div><button id="history-native" class="primary">操作原始会话</button><div id="chat-messages">${turnRows(data.turns||[])}</div><button id="chat-older" class="soft-button">更早记录</button>`,anchor,'READ ONLY',intent);
+  if(version!==state.sheetVersion||intent!==state.chatIntent)return;const view=$('#sheet-body'),older=view.querySelector('#chat-older');let cursor=data.page?.nextCursor;older.hidden=!cursor;
+  view.querySelector('#history-native').onclick=e=>showDesktopChat(id,e.currentTarget).catch(x=>toast(x.message));
+  older.onclick=async()=>{try{const next=await api('/api/codex/thread/'+encodeURIComponent(id)+'?cursor='+encodeURIComponent(cursor));if(version!==state.sheetVersion||intent!==state.chatIntent)return;if(next.thread?.id!==id)throw new Error('会话记录不一致');view.querySelector('#chat-messages').insertAdjacentHTML('beforeend',turnRows(next.turns||[]));cursor=next.page?.nextCursor;older.hidden=!cursor;}catch(e){toast(e.message);}};
 }
 async function newTask(anchor){
   if(!state.authenticated)return connect(anchor);
@@ -116,41 +116,30 @@ async function loadFiles(){const directory=$('#file-directory').value;const item
 async function previewFile(path,anchor){const url='/api/preview?path='+encodeURIComponent(path),response=await fetch(url);if(!response.ok){const data=await response.json();throw new Error(data.error);}const type=response.headers.get('Content-Type');let html;if(type.startsWith('image/'))html=`<img class="preview-image" src="${escape(url)}" alt="文件预览">`;else if(type.startsWith('application/pdf'))html=navigator.userAgent.includes('TarsAgentAndroid/')?`<p>使用安卓原生预览查看 PDF，文档仍由开发机提供。</p><a class="primary" href="${escape(url)}">打开 PDF 预览</a>`:`<iframe class="preview-pdf" title="PDF 预览" src="${escape(url)}"></iframe><p><a href="${escape(url)}" target="_blank" rel="noopener noreferrer">在浏览器中打开 PDF</a></p>`;else html=`<pre>${escape(await response.text())}</pre>`;await openSheet(path.split('/').at(-1),html,anchor,'FILE PREVIEW');}
 async function browserTabs(anchor){const data=await api('/api/tools',{method:'POST',body:JSON.stringify({name:'browser_tabs',arguments:{}})});const tabs=JSON.parse(data.content[0].text);await openSheet('开发机浏览器',tabs.map(t=>row(t.title||'新标签页',t.url,`data-tab="${t.id}"`,'查看画面')).join('')||'<div class="empty">暂无标签页。请通过 Agent 打开页面。</div>',anchor,'BROWSER');document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTool('browser_screenshot',{tab:Number(b.dataset.tab)},anchor,'浏览器画面').catch(e=>toast(e.message)));}
 async function showTool(name,args,anchor,title){const data=await api('/api/tools',{method:'POST',body:JSON.stringify({name,arguments:args})});const image=data.content.find(x=>x.type==='image');await openSheet(title,image?`<img class="preview-image" src="data:${escape(image.mimeType)};base64,${image.data}" alt="开发机画面">`:`<pre>${escape(data.content[0].text)}</pre>`,anchor,'LOCAL TOOL');}
-async function showDesktop(anchor){
-  await openSheet('开发机桌面',`<div class="desktop-toolbar"><label class="desktop-enable"><input id="desktop-enable" class="checkbox" type="checkbox">允许操作</label><select id="desktop-mode" aria-label="鼠标操作"><option value="click">单击</option><option value="double">双击</option><option value="right">右键</option><option value="drag">拖动</option></select><button id="desktop-refresh" class="soft-button" title="刷新画面">↻</button><span id="desktop-state" role="status">连接中…</span></div><div class="desktop-viewport"><img id="desktop-image" alt="开发机实时桌面" draggable="false"></div><label class="desktop-zoom">缩放<input id="desktop-zoom" type="range" min="100" max="350" value="100" step="25"></label><div class="desktop-toolbar"><button class="soft-button" data-desktop-key="Escape" title="Escape">Esc</button><button class="soft-button" data-desktop-key="Return" title="回车">↵</button><button class="soft-button" data-desktop-key="super_L" title="开始菜单">⊞</button><button class="soft-button" data-desktop-key="ctrl+c" title="复制">复制</button><button class="soft-button" data-desktop-key="ctrl+v" title="粘贴">粘贴</button><button class="soft-button" data-desktop-scroll="up" title="向上滚动">↑</button><button class="soft-button" data-desktop-scroll="down" title="向下滚动">↓</button></div><form id="desktop-type-form" class="desktop-input"><input id="desktop-text" aria-label="发送到电脑的文字" placeholder="发送到电脑的文字" maxlength="10000"><button class="primary" type="submit">输入</button></form>`,anchor,'REMOTE DESKTOP');
-  const version=state.sheetVersion;let frame=null,start=null;
-  const image=$('#desktop-image'),status=$('#desktop-state');
-  const windowSelector=document.createElement('select');windowSelector.id='desktop-window';windowSelector.setAttribute('aria-label','切换桌面窗口');windowSelector.innerHTML='<option value="">切换窗口</option>';
-  $('.desktop-toolbar').append(windowSelector);
-  api('/api/desktop/windows').then(windows=>{if(version!==state.sheetVersion)return;for(const window of windows){const option=document.createElement('option');option.value=window.id;option.textContent=window.title||window.id;windowSelector.append(option);}}).catch(error=>toast(error.message));
-  const refresh=async()=>{
-    if(version!==state.sheetVersion||$('#overlay').hidden)return;
-    try {
-      if(!state.desktopBusy&&!document.hidden){const next=await api('/api/desktop/frame');if(version!==state.sheetVersion)return;await new Promise((resolve,reject)=>{const preload=new Image();preload.onload=resolve;preload.onerror=reject;preload.src=`data:${next.mime};base64,${next.data}`;});if(version!==state.sheetVersion)return;frame=next;image.src=`data:${next.mime};base64,${next.data}`;status.textContent=`${next.width} × ${next.height}`;}
-    } catch(e){status.textContent=e.message;}
-    if(version===state.sheetVersion)state.desktopTimer=setTimeout(refresh,1800);
-  };
-  const point=e=>{const rect=image.getBoundingClientRect();return {x:Math.min(frame.width-1,Math.max(0,Math.floor((e.clientX-rect.left)/rect.width*frame.width))),y:Math.min(frame.height-1,Math.max(0,Math.floor((e.clientY-rect.top)/rect.height*frame.height)))};};
-  const input=async(action,args,frameId=frame?.id)=>{
-    if(!$('#desktop-enable').checked)return toast('请先开启允许操作');
-    if(!frameId||state.desktopBusy)return;
-    state.desktopBusy=true;status.textContent='执行中…';
-    try {await api('/api/desktop/input',{method:'POST',body:JSON.stringify({frameId,action,arguments:args})});}
-    catch(e){toast(e.message);}
-    finally {state.desktopBusy=false;clearTimeout(state.desktopTimer);if(version===state.sheetVersion)await refresh();}
-  };
-  windowSelector.onchange=()=>{if(windowSelector.value)input('focus',{window:windowSelector.value});};
-  image.onpointerdown=e=>{if(!frame||!$('#desktop-enable').checked)return;start={...point(e),clientX:e.clientX,clientY:e.clientY,id:frame.id};if($('#desktop-mode').value==='drag'){image.setPointerCapture(e.pointerId);e.preventDefault();}};
-  image.onpointercancel=()=>{start=null;};
-  image.onpointerup=e=>{if(!start||!frame)return;const from=start;start=null;const mode=$('#desktop-mode').value,to=point(e);if(mode==='drag')input('drag',{x:from.x,y:from.y,toX:to.x,toY:to.y},from.id);else if(Math.hypot(e.clientX-from.clientX,e.clientY-from.clientY)<8)input('click',{...to,button:mode==='right'?3:1,count:mode==='double'?2:1},from.id);};
-  const touchMode=()=>{image.style.touchAction=$('#desktop-enable').checked&&$('#desktop-mode').value==='drag'?'none':'pan-x pan-y';};
-  $('#desktop-enable').onchange=touchMode;$('#desktop-mode').onchange=touchMode;
-  $('#desktop-zoom').oninput=e=>{image.style.width=e.target.value+'%';};
-  $('#desktop-refresh').onclick=()=>{clearTimeout(state.desktopTimer);refresh();};
-  document.querySelectorAll('[data-desktop-key]').forEach(b=>b.onclick=()=>input('key',{key:b.dataset.desktopKey}));
-  document.querySelectorAll('[data-desktop-scroll]').forEach(b=>b.onclick=()=>input('scroll',{direction:b.dataset.desktopScroll,amount:3}));
-  $('#desktop-type-form').onsubmit=async e=>{e.preventDefault();if(!$('#desktop-enable').checked)return toast('请先开启允许操作');const text=$('#desktop-text').value;if(!text)return;await input('type',{text});};
-  await refresh();
+const remoteController=crypto.randomUUID();let remoteSequence=0;
+async function showDesktopChat(id,anchor){return showDesktop(anchor,{threadId:id});}
+async function showDesktop(anchor,{threadId}={}){
+  threadId=threadId||'desktop';
+  const seq=++remoteSequence;
+  const version=await openSheet(threadId==='desktop'?'开发机实时桌面':'桌面原始会话',`<div class="notice">直接操作电脑上的 Codex。附件、模型、权限和发送按钮均来自桌面。</div><div class="desktop-toolbar"><button id="remote-fit" class="soft-button">实际大小</button><button id="remote-pan" class="soft-button">拖动画面</button><button id="remote-history" class="soft-button" ${threadId==='desktop'?'hidden':''}>只读记录</button><span id="remote-status" role="status">连接中…</span></div><div id="remote-screen" class="remote-screen" aria-label="开发机 Codex 实时画面"></div><p class="row-meta">放大后点击原始输入框。手机文字只填入已聚焦的电脑输入框，发送请点桌面原始 ↑。</p><form id="remote-text-form" class="desktop-input"><textarea id="remote-text" maxlength="10000" aria-label="填入原始输入框" placeholder="在手机输入文字"></textarea><button id="remote-fill" class="primary" type="submit" disabled>填入</button></form>`,anchor,'NATIVE CODEX');
+  if(version!==state.sheetVersion)return;
+  const view=$('#sheet-body'),screen=view.querySelector('#remote-screen'),status=view.querySelector('#remote-status'),fill=view.querySelector('#remote-fill');let rfb=null,lease=null,closed=false;
+  const current=()=>!closed&&version===state.sheetVersion&&!$('#overlay').hidden;
+  const cleanup=()=>{if(closed)return;closed=true;rfb?.disconnect();api('/api/remote/close',{method:'POST',body:JSON.stringify({controllerId:remoteController,seq,lease})}).catch(()=>{});};state.remoteCleanup=cleanup;
+  view.querySelector('#remote-history').onclick=e=>{if(current())showDesktopHistory(threadId,e.currentTarget).catch(x=>toast(x.message));};
+  try{
+    const connection=await api('/api/remote/open',{method:'POST',body:JSON.stringify({id:threadId,controllerId:remoteController,seq})});lease=connection.lease;
+    if(!current()){cleanup();return;}
+    if(connection.threadId!==threadId)throw new Error('桌面连接的会话不一致');
+    const url=new URL('/api/remote/socket',location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';url.searchParams.set('lease',lease);
+    rfb=new RFB(screen,url.href,{credentials:{password:connection.password}});rfb.scaleViewport=true;rfb.resizeSession=false;rfb.background='#edf0f5';rfb.qualityLevel=6;rfb.compressionLevel=2;
+    rfb.addEventListener('connect',()=>{if(current()){status.textContent='实时连接 · '+threadId.slice(0,8);fill.disabled=false;}});
+    rfb.addEventListener('disconnect',()=>{if(current()){status.textContent='连接已断开，请重新打开会话';fill.disabled=true;}});
+    let fit=true,pan=false;
+    view.querySelector('#remote-fit').onclick=e=>{if(!current())return;fit=!fit;rfb.scaleViewport=fit;rfb.clipViewport=!fit;e.currentTarget.textContent=fit?'实际大小':'适应屏幕';};
+    view.querySelector('#remote-pan').onclick=e=>{if(!current())return;pan=!pan;rfb.dragViewport=pan;e.currentTarget.classList.toggle('primary',pan);};
+    view.querySelector('#remote-text-form').onsubmit=async e=>{e.preventDefault();if(!current()||fill.disabled)return;const input=view.querySelector('#remote-text'),text=input.value;if(!text)return;fill.disabled=true;try{const receipt=await api('/api/remote/text',{method:'POST',body:JSON.stringify({lease,text})});if(receipt.threadId!==threadId)throw new Error('输入目标不一致');if(current()){input.value='';status.textContent='文字已填入；点击桌面原始发送按钮';}}catch(error){if(current())toast(error.message);}finally{if(current())fill.disabled=false;}};
+  }catch(e){if(current()){status.textContent=e.message;fill.disabled=true;}cleanup();throw e;}
 }
 async function loadApprovals(){const items=await api('/api/approvals');$('#approval-list').innerHTML='<div class="section-head"><h3>待确认操作</h3></div>'+items.map(x=>`<div class="card"><h3>${escape(x.name)}</h3><pre class="tool-output">${escape(JSON.stringify(x.args,null,2))}</pre><div class="actions"><button class="soft-button" data-decision="false" data-id="${x.id}">拒绝</button><button class="primary" data-decision="true" data-id="${x.id}">批准执行</button></div></div>`).join('')+(items.length?'':'<div class="empty">当前没有待确认操作。</div>');document.querySelectorAll('[data-decision]').forEach(b=>b.onclick=async()=>{try{await api('/api/approvals',{method:'POST',body:JSON.stringify({id:b.dataset.id,allow:b.dataset.decision==='true'})});await loadApprovals();}catch(e){toast(e.message);}});}
 async function refresh(){try{state.status=await api('/api/status');state.authenticated=true;state.history=await api('/api/history');}catch{state.authenticated=false;}$('#connection-label').textContent=state.authenticated?(state.status?.codexApp?.connected?'开发机在线':'工作台已连接'):'等待配对';$('.connection-pill .live-dot').classList.toggle('pending',!state.authenticated);await render();}
@@ -160,3 +149,17 @@ async function followFragment(){const page=location.hash.slice(1);if(page==='new
 await followFragment();window.addEventListener('hashchange',()=>followFragment().catch(error=>toast(error.message)));
 if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 setInterval(()=>{if(state.authenticated&&state.page==='tools'&&$('#overlay').hidden)loadApprovals().catch(()=>{});},5000);
+
+// All application-owned choices use the same surface, including Android WebView selects.
+let choiceClose=null;
+function choose(select){
+  if(select.disabled)return;choiceClose?.();
+  const overlay=document.createElement('div');overlay.className='choice-overlay';
+  const card=document.createElement('div');card.className='choice-card';card.setAttribute('role','dialog');card.setAttribute('aria-modal','true');card.setAttribute('aria-label',select.getAttribute('aria-label')||select.closest('label')?.childNodes[0]?.textContent||'选择');
+  const previous=document.activeElement;let closing=false;const dismiss=()=>{if(closing)return;closing=true;choiceClose=null;const done=()=>{overlay.remove();previous?.focus();};if(matchMedia('(prefers-reduced-motion:reduce)').matches)done();else card.animate([{opacity:1,transform:'scale(1)'},{opacity:0,transform:'translateY(20px) scale(.94)'}],{duration:160,fill:'forwards'}).finished.catch(()=>{}).then(done);};choiceClose=dismiss;
+  for(const option of select.options){if(option.hidden)continue;const button=document.createElement('button');button.type='button';button.className=option.selected?'primary':'soft-button';button.textContent=option.textContent;button.disabled=option.disabled;button.onclick=()=>{if(!select.isConnected)return dismiss();select.value=option.value;select.dispatchEvent(new Event('input',{bubbles:true}));select.dispatchEvent(new Event('change',{bubbles:true}));dismiss();};card.append(button);}
+  const cancel=document.createElement('button');cancel.className='soft-button';cancel.textContent='取消';cancel.onclick=dismiss;card.append(cancel);overlay.append(card);overlay.onclick=e=>{if(e.target===overlay)dismiss();};overlay.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();dismiss();}if(e.key==='Tab'){const buttons=[...card.querySelectorAll('button:not(:disabled)')],index=buttons.indexOf(document.activeElement);e.preventDefault();buttons[(index+(e.shiftKey?-1:1)+buttons.length)%buttons.length]?.focus();}};
+  document.body.append(overlay);card.querySelector('button:not(:disabled)')?.focus();
+}
+document.addEventListener('pointerdown',e=>{if(e.target instanceof HTMLSelectElement){e.preventDefault();choose(e.target);}},true);
+document.addEventListener('keydown',e=>{if(e.target instanceof HTMLSelectElement&&['Enter',' '].includes(e.key)){e.preventDefault();choose(e.target);}},true);
