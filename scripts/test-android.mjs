@@ -1,0 +1,16 @@
+import fs from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {loadConfig,ROOT,APP_VERSION} from '../src/config.mjs';
+import path from 'node:path';
+import os from 'node:os';
+const config=await loadConfig(),adb=path.join(process.env.ANDROID_HOME||path.join(os.homedir(),'Android','Sdk'),'platform-tools',process.platform==='win32'?'adb.exe':'adb');
+const device=process.env.TARS_TEST_ANDROID_DEVICE||'emulator-5556';
+const run=args=>execFileSync(adb,['-s',device,...args],{encoding:'utf8'});
+for(const apk of ['android/app/build/outputs/apk/debug/app-debug.apk','android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'])console.log(run(['install','-r',path.join(ROOT,apk)]));
+run(['reverse','tcp:3088','tcp:3088']);
+const response=await fetch(`http://127.0.0.1:${config.port}/api/login`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:config.token})});
+if(!response.ok)throw new Error('测试工作台认证失败');
+const cookie=response.headers.get('set-cookie').split(';')[0];
+const output=run(['shell','am','instrument','-w','-e','pairCookie',cookie,'-e','activeThread',config.codexAppContextThreadId,'-e','workDirectory',ROOT,'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner']);
+await fs.writeFile(path.join(ROOT,'docs',`android-${APP_VERSION.replaceAll('.','')}-instrumentation.txt`),output);
+console.log(output);if(!output.includes('OK (1 test)'))process.exitCode=1;

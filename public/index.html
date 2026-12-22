@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="theme-color" content="#edf0f5"><title>Tars · Happy 本机工作台</title><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/styles.css"><script type="module" src="/app.js"></script></head>
+<body><div class="shell">
+  <aside class="rail"><a class="brand" href="/" aria-label="Tars 工作台"><span class="brand-mark">T</span><span>TARS<span class="brand-sub">Happy 工作台</span></span></a>
+    <nav aria-label="工作台导航">
+      <button data-page="home" class="nav-item selected"><span>⌂</span><span>工作台</span></button>
+      <button data-page="sessions" class="nav-item"><span>◷</span><span>会话</span></button>
+      <button data-page="files" class="nav-item"><span>▤</span><span>文件预览</span></button>
+      <button data-page="tools" class="nav-item"><span>◈</span><span>本机工具</span></button>
+      <button data-page="settings" class="nav-item"><span>⚙</span><span>连接设置</span></button>
+    </nav><div class="rail-note"><span class="live-dot"></span>本机执行 · 手机接入</div>
+  </aside>
+  <main><header class="topbar"><div><span class="eyebrow">REMOTE WORKSPACE</span><h1 id="page-title">工作台</h1></div><button class="connection-pill" id="connection-button"><span class="live-dot pending"></span><span id="connection-label">等待配对</span></button></header>
+    <div id="content" aria-live="polite"></div>
+  </main>
+</div>
+<div id="overlay" class="overlay" hidden><section id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title"><header><div><span class="eyebrow" id="sheet-kicker">HAPPY LOCAL</span><h2 id="sheet-title"></h2></div><button id="close-sheet" class="icon-button" aria-label="关闭弹窗">×</button></header><div id="sheet-body"></div></section></div>
+<div id="toast" role="status" hidden></div>
+</body></html>

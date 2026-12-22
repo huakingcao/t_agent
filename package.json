@@ -1,0 +1,13 @@
+{
+  "name": "happy-local-core",
+  "version": "0.1.2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "patch:happy": "node scripts/patch-happy.mjs",
+    "doctor": "node scripts/doctor.mjs"
+  },
+  "dependencies": { "playwright": "1.58.2" }
+}

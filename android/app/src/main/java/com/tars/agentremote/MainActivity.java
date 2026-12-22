@@ -1,0 +1,192 @@
+package com.tars.agentremote;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.pdf.PdfRenderer;
+import android.net.Uri;
+import android.net.http.SslError;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.animation.OvershootInterpolator;
+import android.webkit.CookieManager;
+import android.webkit.SslErrorHandler;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceError;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity {
+    static final String DEFAULT_ENDPOINT = "https://tars-system-product-name.tail83106a.ts.net/";
+    static final String HAPPY = "https://app.happy.engineering/";
+    static String testEndpoint;
+    private final int bg = Color.rgb(237, 240, 245), ink = Color.rgb(52, 66, 79);
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private WebView workbench, happy, active;
+    private Button workTab, happyTab;
+    private FrameLayout content;
+    private TextView status;
+    private ProgressBar progress;
+    private String endpoint;
+    private ValueCallback<Uri[]> fileChooser;
+
+    @Override public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        endpoint = BuildConfig.DEBUG && testEndpoint != null ? testEndpoint : getPreferences(0).getString("endpoint", DEFAULT_ENDPOINT);
+        if (!validEndpoint(endpoint)) endpoint = DEFAULT_ENDPOINT;
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(bg);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            } else view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+        LinearLayout toolbar = new LinearLayout(this); toolbar.setGravity(Gravity.CENTER_VERTICAL); toolbar.setPadding(dp(12), dp(6), dp(8), dp(6));
+        TextView title = text("Tars Agent", 19); title.setTypeface(null, android.graphics.Typeface.BOLD);
+        toolbar.addView(title, new LinearLayout.LayoutParams(0, dp(48), 1));
+        Button reload = button("↻", "刷新当前页面"); reload.setTextSize(21);reload.setOnClickListener(v -> active.reload()); toolbar.addView(reload,new LinearLayout.LayoutParams(dp(56),dp(56)));
+        Button settings = button("⚙", "连接设置"); settings.setTextSize(21);settings.setOnClickListener(v -> settings()); toolbar.addView(settings,new LinearLayout.LayoutParams(dp(56),dp(56)));
+        root.addView(toolbar);
+        status = text("", 11); status.setPadding(dp(16), 0, dp(16), dp(6)); root.addView(status);
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); progress.setMax(100); root.addView(progress, new LinearLayout.LayoutParams(-1, dp(2)));
+        content = new FrameLayout(this); root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        workbench = webView(); happy = webView(); content.addView(workbench, new FrameLayout.LayoutParams(-1,-1)); content.addView(happy, new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout tabs = new LinearLayout(this); tabs.setPadding(dp(12), dp(6), dp(12), dp(8));
+        workTab = button("工作台", "任务、历史、桌面与文件"); workTab.setOnClickListener(v -> select(workbench)); tabs.addView(workTab, new LinearLayout.LayoutParams(0, dp(58), 1));
+        happyTab = button("会话", "本机 Codex 会话与新任务"); happyTab.setOnClickListener(v -> {select(workbench);workbench.loadUrl(endpoint+"#sessions");}); tabs.addView(happyTab, new LinearLayout.LayoutParams(0, dp(58), 1));
+        root.addView(tabs); setContentView(root); select(workbench); workbench.loadUrl(endpoint);
+        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::navigateBack);
+    }
+
+    private boolean validEndpoint(String value) {
+        Uri uri = Uri.parse(value);
+        String host = uri.getHost();
+        if(host==null || uri.getUserInfo()!=null || uri.getFragment()!=null || uri.getQuery()!=null)return false;
+        if(BuildConfig.DEBUG && "http".equals(uri.getScheme()) && (host.equals("127.0.0.1")||host.equals("localhost")))return true;
+        return "https".equals(uri.getScheme()) && (host.endsWith(".ts.net") || DEFAULT_ENDPOINT.equals(value));
+    }
+    private boolean trusted(Uri uri) {
+        Uri base=Uri.parse(endpoint);
+        return (sameOrigin(base,uri)||sameOrigin(Uri.parse(HAPPY),uri)) && uri.getUserInfo()==null;
+    }
+    private boolean sameOrigin(Uri a,Uri b){return java.util.Objects.equals(a.getScheme(),b.getScheme()) && java.util.Objects.equals(a.getHost(),b.getHost()) && a.getPort()==b.getPort();}
+
+    @SuppressLint("SetJavaScriptEnabled") private WebView webView() {
+        WebView web = new WebView(this); web.setBackgroundColor(bg);
+        WebSettings settings=web.getSettings(); settings.setJavaScriptEnabled(true); settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false); settings.setAllowContentAccess(false); settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false); settings.setSupportMultipleWindows(false);
+        settings.setUserAgentString(settings.getUserAgentString()+" TarsAgentAndroid/0.1");
+        CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request) {
+                Uri uri=request.getUrl();
+                if(!request.isForMainFrame())return !trusted(uri) && !"about".equals(uri.getScheme());
+                if(trusted(uri)) {
+                    if(sameOrigin(Uri.parse(endpoint),uri)&&view==happy){select(workbench);workbench.loadUrl(uri.toString());return true;}
+                    if(sameOrigin(Uri.parse(HAPPY),uri) && ("/new".equals(uri.getPath())||"/new/".equals(uri.getPath())||"/new-session".equals(uri.getPath()))) {select(workbench);workbench.loadUrl(endpoint+"#new-task");message("新任务使用本机 Codex 与开发机模型列表");return true;}
+                    if(sameOrigin(Uri.parse(endpoint),uri) && "/api/preview".equals(uri.getPath())) {previewPdf(uri);return true;}
+                    if(sameOrigin(Uri.parse(HAPPY),uri) && view!=happy){select(happy);happy.loadUrl(uri.toString());return true;}
+                    return false;
+                }
+                if("https".equals(uri.getScheme())){try{startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception ignored){message("无法打开外部浏览器");}}
+                return true;
+            }
+            @Override public void onPageStarted(WebView view,String url,Bitmap icon){if(view==active){status.setText("连接中…");progress.setVisibility(View.VISIBLE);}}
+            @Override public void onPageFinished(WebView view,String url){CookieManager.getInstance().flush();if(sameOrigin(Uri.parse(HAPPY),Uri.parse(url)))view.evaluateJavascript(happyRoutingScript(),null);if(view==active){boolean sessions=view==happy||"sessions".equals(Uri.parse(url).getFragment());workTab.setSelected(!sessions);happyTab.setSelected(sessions);status.setText(Uri.parse(url).getHost());progress.setVisibility(View.GONE);}}
+            @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){if(request.isForMainFrame()&&view==active){status.setText("连接失败 · 检查 Tailscale VPN");progress.setVisibility(View.GONE);}}
+            @Override public void onReceivedSslError(WebView view,SslErrorHandler handler,SslError error){handler.cancel();if(view==active)status.setText("HTTPS 证书验证失败");}
+        });
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public void onProgressChanged(WebView view,int value){if(view==active)progress.setProgress(value);}
+            @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params){
+                if(view.getUrl()==null||!trusted(Uri.parse(view.getUrl())))return false;
+                if(fileChooser!=null)fileChooser.onReceiveValue(null);fileChooser=callback;
+                Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("*/*");intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE);
+                try{startActivityForResult(intent,7);}catch(Exception e){fileChooser.onReceiveValue(null);fileChooser=null;}return true;
+            }
+        });
+        web.setDownloadListener((url,agent,disposition,mime,length)->{Uri uri=Uri.parse(url);if(trusted(uri)&&"application/pdf".equals(mime))previewPdf(uri);else message("请在文件预览中打开此文件");});
+        return web;
+    }
+    private void select(WebView web){active=web;workbench.setVisibility(web==workbench?View.VISIBLE:View.GONE);happy.setVisibility(web==happy?View.VISIBLE:View.GONE);if(workTab!=null)workTab.setSelected(web==workbench);if(happyTab!=null)happyTab.setSelected(web==happy);status.setText(web.getUrl()==null?"":Uri.parse(web.getUrl()).getHost());}
+    private void settings(){
+        LinearLayout panel=panel();TextView title=text("连接设置",20);panel.addView(title);
+        EditText address=new EditText(this);address.setText(endpoint);address.setTextSize(16);address.setSingleLine(true);address.setInputType(17);address.setHint("HTTPS 工作台地址");panel.addView(address,new LinearLayout.LayoutParams(-1,dp(64)));
+        Dialog dialog=sheet(panel);
+        LinearLayout actions=new LinearLayout(this);Button cancel=button("取消","取消设置");cancel.setOnClickListener(v->dismiss(dialog,panel));actions.addView(cancel,new LinearLayout.LayoutParams(0,dp(48),1));
+        Button save=button("保存","保存连接地址");save.setOnClickListener(v->{String next=address.getText().toString().trim();if(!next.endsWith("/"))next+="/";if(!validEndpoint(next)){message("请输入有效的 Tailscale HTTPS 地址");return;}endpoint=next;getPreferences(0).edit().putString("endpoint",next).apply();select(workbench);workbench.loadUrl(endpoint);dismiss(dialog,panel);});actions.addView(save,new LinearLayout.LayoutParams(0,dp(48),1));panel.addView(actions);
+        dialog.show();dialog.getWindow().setLayout(-1,-2);animate(panel,true);
+    }
+    private void previewPdf(Uri uri){
+        if(!sameOrigin(Uri.parse(endpoint),uri))return;
+        String cookie=CookieManager.getInstance().getCookie(uri.toString());
+        LinearLayout panel=panel();TextView title=text("PDF 预览",20);panel.addView(title);
+        TextView label=text("加载中…",12);panel.addView(label);ImageView image=new ImageView(this);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);panel.addView(image,new LinearLayout.LayoutParams(-1,Math.max(dp(120),Math.min(dp(400),getResources().getDisplayMetrics().heightPixels-dp(260)))));
+        LinearLayout actions=new LinearLayout(this);Button previous=button("←","上一页"),next=button("→","下一页"),close=button("关闭","关闭预览");actions.addView(previous);actions.addView(next);actions.addView(close);panel.addView(actions);
+        Dialog dialog=sheet(panel);PdfState pdf=new PdfState();previous.setEnabled(false);next.setEnabled(false);close.setOnClickListener(v->dismiss(dialog,panel));dialog.setOnDismissListener(d->{pdf.closed=true;worker.execute(()->{synchronized(pdf){try{if(pdf.renderer!=null)pdf.renderer.close();if(pdf.descriptor!=null)pdf.descriptor.close();if(pdf.file!=null)pdf.file.delete();}catch(Exception ignored){}}});});
+        previous.setOnClickListener(v->{pdf.index--;renderPdf(pdf,image,label,previous,next);});next.setOnClickListener(v->{pdf.index++;renderPdf(pdf,image,label,previous,next);});dialog.show();dialog.getWindow().setLayout(-1,-2);animate(panel,true);
+        worker.execute(()->{
+            HttpURLConnection connection=null;
+            try{
+                connection=(HttpURLConnection)new URL(uri.toString()).openConnection();connection.setInstanceFollowRedirects(false);connection.setConnectTimeout(15000);connection.setReadTimeout(60000);if(cookie!=null)connection.setRequestProperty("Cookie",cookie);
+                if(connection.getResponseCode()!=200 || connection.getContentType()==null || !connection.getContentType().startsWith("application/pdf"))throw new Exception("PDF 加载失败，请先配对工作台");
+                File file=File.createTempFile("preview-",".pdf",getCacheDir());pdf.file=file;
+                try(InputStream input=connection.getInputStream();FileOutputStream output=new FileOutputStream(file)){byte[] buffer=new byte[16384];long size=0;int read;while((read=input.read(buffer))!=-1){size+=read;if(size>32L*1024*1024)throw new Exception("PDF 超过 32 MB");output.write(buffer,0,read);}}
+                synchronized(pdf){if(pdf.closed)return;pdf.descriptor=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY);pdf.renderer=new PdfRenderer(pdf.descriptor);}
+                runOnUiThread(()->{if(!pdf.closed)renderPdf(pdf,image,label,previous,next);});
+            }catch(Exception e){runOnUiThread(()->{if(!pdf.closed)label.setText(e.getMessage());});}finally{if(connection!=null)connection.disconnect();}
+        });
+    }
+    private void renderPdf(PdfState pdf,ImageView image,TextView label,Button previous,Button next){
+        previous.setEnabled(false);next.setEnabled(false);worker.execute(()->{try{synchronized(pdf){if(pdf.closed||pdf.renderer==null)return;int count=pdf.renderer.getPageCount();pdf.index=Math.max(0,Math.min(pdf.index,count-1));int index=pdf.index;Bitmap bitmap;try(PdfRenderer.Page page=pdf.renderer.openPage(index)){int width=Math.min(1200,getResources().getDisplayMetrics().widthPixels),height=Math.min(2000,(int)((float)width/page.getWidth()*page.getHeight()));bitmap=Bitmap.createBitmap(width,Math.max(1,height),Bitmap.Config.ARGB_8888);bitmap.eraseColor(Color.WHITE);page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);}runOnUiThread(()->{if(pdf.closed)return;image.setImageBitmap(bitmap);label.setText((index+1)+" / "+count);previous.setEnabled(index>0);next.setEnabled(index<count-1);});}}catch(Exception e){runOnUiThread(()->label.setText("PDF 页面不可读取"));}});
+    }
+    private static class PdfState{File file;ParcelFileDescriptor descriptor;PdfRenderer renderer;volatile boolean closed;int index;}
+    private LinearLayout panel(){LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(22),dp(22),dp(22),dp(22));GradientDrawable shape=new GradientDrawable();shape.setColor(bg);shape.setCornerRadii(new float[]{dp(24),dp(24),dp(24),dp(24),0,0,0,0});panel.setBackground(shape);return panel;}
+    private Dialog sheet(View panel){Dialog dialog=new Dialog(this);dialog.setContentView(panel);if(dialog.getWindow()!=null){dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);dialog.getWindow().setLayout(-1,-2);dialog.getWindow().setGravity(Gravity.BOTTOM);dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}return dialog;}
+    private void animate(View panel,boolean opening){panel.setTranslationY(opening?dp(70):0);panel.setAlpha(opening?0:1);panel.animate().translationY(opening?0:dp(70)).alpha(opening?1:0).setDuration(opening?250:300).setInterpolator(new OvershootInterpolator(opening?1.1f:0));}
+    private void dismiss(Dialog dialog,View panel){animate(panel,false);panel.postDelayed(dialog::dismiss,300);}
+    private Button button(String title,String description){Button button=new Button(this);button.setText(title);button.setTextSize(14);button.setTextColor(ink);button.setAllCaps(false);button.setMinWidth(dp(56));button.setMinimumHeight(dp(56));button.setPadding(dp(16),dp(8),dp(16),dp(8));button.setStateListAnimator(null);button.setElevation(0);button.setLayerType(View.LAYER_TYPE_SOFTWARE,null);android.graphics.drawable.StateListDrawable surface=new android.graphics.drawable.StateListDrawable();float density=getResources().getDisplayMetrics().density;surface.addState(new int[]{android.R.attr.state_pressed},new SoftSurface(density,true));surface.addState(new int[]{android.R.attr.state_selected},new SoftSurface(density,true));surface.addState(new int[]{},new SoftSurface(density,false));button.setBackground(surface);button.setContentDescription(description);return button;}
+    private TextView text(String value,int size){TextView text=new TextView(this);text.setText(value);text.setTextColor(ink);text.setTextSize(size);text.setGravity(Gravity.CENTER_VERTICAL);return text;}
+    private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
+    private void message(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
+    private void navigateBack(){if(active==workbench&&active.getUrl()!=null&&sameOrigin(Uri.parse(endpoint),Uri.parse(active.getUrl())))active.evaluateJavascript("(()=>{const e=document.querySelector('#overlay');if(e&&!e.hidden){document.querySelector('#close-sheet').click();return true;}return false;})()",value->{if(!"true".equals(value)){if(active.canGoBack())active.goBack();else finish();}});else if(active.canGoBack())active.goBack();else {select(workbench);}}
+    // API 33+ registers the platform predictive-back dispatcher in onCreate; older devices use this fallback.
+    @SuppressLint("GestureBackNavigation") @SuppressWarnings("deprecation") @Override public void onBackPressed(){navigateBack();}
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==7&&fileChooser!=null){Uri[] values=null;if(result==RESULT_OK&&data!=null){if(data.getClipData()!=null){values=new Uri[data.getClipData().getItemCount()];for(int i=0;i<values.length;i++)values[i]=data.getClipData().getItemAt(i).getUri();}else if(data.getData()!=null)values=new Uri[]{data.getData()};}fileChooser.onReceiveValue(values);fileChooser=null;}}
+    @Override protected void onPause(){super.onPause();workbench.onPause();happy.onPause();workbench.pauseTimers();CookieManager.getInstance().flush();}
+    @Override protected void onResume(){super.onResume();if(workbench!=null){workbench.resumeTimers();workbench.onResume();happy.onResume();}}
+    @Override protected void onDestroy(){if(fileChooser!=null)fileChooser.onReceiveValue(null);workbench.destroy();happy.destroy();worker.shutdown();super.onDestroy();}
+    WebView testWebView(){return workbench;}
+    String happyRoutingScript(){return "(()=>{if(window.__tarsCodexRouting)return;window.__tarsCodexRouting=true;const route=()=>{if(/^\\/(?:new|new-session)\\/?$/.test(location.pathname))location.href="+org.json.JSONObject.quote(endpoint+"#new-task")+";};for(const method of ['pushState','replaceState']){const original=history[method];history[method]=function(...args){const result=original.apply(this,args);route();return result;};}addEventListener('popstate',route);route();})()";}
+}

@@ -1,0 +1,13 @@
+# Optional provider template. Merge into your existing Codex config; do not overwrite it.
+# Set TARS_API_KEY privately on the new computer. Never put API keys in Git.
+model_provider = "tarsrouter"
+model = "gpt-6.1-sol"
+model_reasoning_effort = "medium"
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+
+[model_providers.tarsrouter]
+name = "TarsRouter"
+base_url = "https://console.tars-ai.com/v1"
+wire_api = "responses"
+env_key = "TARS_API_KEY"
