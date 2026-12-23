@@ -35,6 +35,10 @@ Android GPU 模拟器使用无窗口 host GPU、HWUI OpenGL。9 项功能与异�
 
 release 构建、Android lint 和 v2/v3 签名验证通过。包内 67 份资源与 staging 一致，其中工作台源码逐文件核对；没有打包私人凭据、运行状态或工作站截图。PDF 非 200 错误正文改用 Android 8 兼容的 8 KB 有界读取，避免依赖 API 33 的 readNBytes。
 
+签名 0.1.6 APK 在 GPU 模拟器卸载旧 App 后全新安装，经真实 Tailscale HTTPS 和蜂窝限速代理完成密钥配对并显示开发机在线，版本为 0.1.6。Android 9 项在 API 兼容修复后再次通过，包含非 200 PDF 错误正文和私有路径拒绝。
+
+发布源码由 Linux/Windows GitHub Actions 在精确提交上检查；结果以 Release 所关联提交的 CI 记录为准，未通过时不发布或解除下载暂停。
+
 APK SHA-256：`eb8fa78be1ed94a609c63d45e485cecd771ddbb300264e3ccbf74e059f25e58c`。
 
 ## 历史失败与边界
