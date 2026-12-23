@@ -38,7 +38,7 @@ scripts/start.sh
 
 ## 构建 APK
 
-安装 JDK 17、Android SDK platform 37、build-tools 36.1.0。设置 `JAVA_HOME`、`ANDROID_HOME` 后执行 `node scripts/build-android.mjs`。Windows/Linux 均直接使用 Java Gradle Wrapper 和 apksigner JAR；首次允许下载 Gradle/依赖，离线缓存齐全时设置 `TARS_ANDROID_OFFLINE=1`。输出 `dist/Tars-Agent-0.1.3.apk`，安装包不内置模型密钥、配对密钥或 GitHub 凭据。
+安装 JDK 17、Android SDK platform 37、build-tools 36.1.0。设置 `JAVA_HOME`、`ANDROID_HOME` 后执行 `node scripts/build-android.mjs`。Windows/Linux 均直接使用 Java Gradle Wrapper 和 apksigner JAR；首次允许下载 Gradle/依赖，离线缓存齐全时设置 `TARS_ANDROID_OFFLINE=1`。输出 `dist/Tars-Agent-0.1.4.apk`，安装包不内置模型密钥、配对密钥或 GitHub 凭据。
 
 ## 验证
 
@@ -59,3 +59,21 @@ Android 验收需要专用测试聊天，不要把正在工作的聊天 ID 交�
 
 
 0.1.3 性能记录：本次 headless Android 模拟器因驱动警告自动切换到 Google SwiftShader 软件渲染。相同冒烟流程中优化前/后全窗口帧耗时中位数为 69/36 ms，掉帧计数比例约 62%/42%。这些是混合流程采样，含页面初始化、自动化与截图开销；不代表 Xiaomi 实机或 120 Hz 性能，也不足以判定“零卡顿”。当前已消除 28 份 DOM 克隆、大面积 backdrop blur 和重复阴影绘制，真实设备仍需采样确认。
+
+
+## 0.1.4 启动、网络与性能验收
+
+Android 包内预置工作台及 noVNC 源文件，通过 WebView 的同源资源拦截供给；API、文件、登录和 WebSocket 仍连接用户指定的开发机。弱网和断网时无需重新下载静态模块。源码 checkout 构建前运行 `node scripts/stage-android-assets.mjs`；正式 APK 脚本自动执行，不包含私人凭据。
+
+工作台先独立启动，桌面组件按需加载。noVNC 可选 H.264 检测的异常和超时回退为不支持 H.264，继续使用图片解码。该兼容修改位于 src/novnc-assets.mjs；升级 noVNC 时需复验。启动脚本失败显示可操作的重载卡片，认证过期、连接失败和 Codex 未连接分别提示。新配对有效期 30 天，退出立即撤销；旧的已过期配对不自动恢复。历史读取失败不会撤销认证或锁住其他功能。
+
+Android 只保留一组原生底部导航，旧 Happy WebView 按需创建。移动端减少大阴影、移除背景装饰和重复页面过渡，弹窗保留局部阴影和单层合成的弹入弹出。
+
+发布前由开发者运行 Node 回归、启动异常 UI、任务异步 UI、真实 Tailscale HTTPS/WSS 的 2 Mbps/180 ms 代理场景、断网重连、专用任务实际执行、Android 仪器化及独立弹窗性能测试。测试入口：scripts/test-connection-ui.mjs、scripts/test-web-ui.mjs、scripts/test-mobile-network.mjs、scripts/test-tailnet-ui.mjs、scripts/test-task-roundtrip.mjs、scripts/test-android.mjs。网络代理仅监听 loopback；测试聊天使用专用 ID。
+
+性能采样须说明运行环境，功能混合流程与独立动画分别记录。不能将软件渲染模拟器视为实体手机 GPU 性能，也不能用浏览器结果替代 Android 窗口结果。未经验证的异常不得计入“全部通过”。用户不承担发布前测试职责。
+
+
+0.1.4 发布检查入口为 `TARS_TEST_THREAD=专用测试聊天 TARS_TEST_ENDPOINT=真实HTTPS地址 node scripts/release-check.mjs`，需要预先构建 debug/instrumentation APK、启动 GPU 模拟器及测试网络代理。Node 回归、认证/启动异常、任务异步、弱网断连恢复、实际任务执行、网页动画、Android 功能与原生动画检查全部成功后，才允许构建签名并等待 CI。
+
+独立性能门槛：网页动画 P95≤20 ms、P99≤34 ms、超过33 ms帧≤1%；Android 原生弹窗 P50≤17 ms、P95≤25 ms、P99≤34 ms，HWUI deadline missed 比例≤15%。这是本项目 GPU 模拟器的发布门槛，保留原始帧计数并明确环境；不宣称所有实体硬件零掉帧。0.1.4 本轮网页 P95≈16.8 ms，360 帧中超过33 ms为1；Android 独立弹窗 P50/P95/P99=16/24/32 ms，HWUI deadline missed=12.41%，全部门槛通过。功能混合流程不能作为独立动画成绩。

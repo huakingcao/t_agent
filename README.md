@@ -1,6 +1,6 @@
 # Tars Agent
 
-Android/PWA 远程使用开发机上的 Codex。手机与电脑共享同一聊天，任务与工具在电脑执行；支持任务创建、实时消息、文件预览和桌面操作。保留 AWR 浅灰蓝风格及弹入弹出动效。
+Android/PWA 远程使用开发机上的 Codex。手机与电脑共享同一聊天，任务与工具在电脑执行；支持任务创建、实时消息、文件预览和桌面操作。保留 AWR 浅灰蓝风格及弹入弹出动效。Android 包内预置工作台与桌面组件，减少弱网启动请求；配对有效期 30 天。
 
 [部署与配置](docs/deployment.md) · [Windows 指南](docs/windows.md) · [架构](docs/architecture.md) · [下载 APK](https://github.com/huakingcao/t_agent/releases/latest)
 

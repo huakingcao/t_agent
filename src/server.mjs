@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {adaptBrowserProbe} from './novnc-assets.mjs';
 import {NativeRemote} from './native-remote.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -15,6 +16,7 @@ import { CoreTools, mcpContent } from './tools.mjs';
 import {Models} from './models.mjs';
 import {CodexApp} from './codex-app.mjs';
 
+const PAIRING_SECONDS=30*24*3600;
 const same=(a,b)=>typeof a==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 async function body(req) {
   const chunks=[];let size=0;
@@ -45,13 +47,13 @@ export async function createApp(config) {
   };
   const authorized=req=>{const bearer=req.headers.authorization?.replace(/^Bearer /,'');const cookie=req.headers.cookie?.match(/(?:^|;\s*)happy_core=([a-f0-9]{64})(?:;|$)/)?.[1];return same(bearer,config.token)||!!(cookie&&sessions.get(sessionHash(cookie))>Date.now());};
   const loginAttempts=new Map();
-  const capabilities=async()=>({
-    host:'本开发机',roots:config.roots,
-    happy:await happy.status(),
-    codexApp:await codexApp.status(),
+  const capabilities=async()=>{const [happyState,codexState,desktopState]=await Promise.all([happy.status(),codexApp.status(),desktop.status()]);return ({
+    host:'本开发机',roots:config.roots,version:APP_VERSION,
+    happy:happyState,
+    codexApp:codexState,
     history:'只读原始 Codex 会话数据库和记录',
     browser:{mode:config.browserCdpUrl?'已配置本机浏览器桥接':'独立浏览器配置；现有登录状态未继承'},
-    desktop:await desktop.status(),
+    desktop:desktopState,
     skills:{inherited:true,note:'读取本机 Codex 配置与技能；MCP 授权和浏览器登录需逐项验证'},
     integrations:[
       {name:'Git / SSH / 仓库映射',state:'复用本机环境，待新会话验证'},
@@ -59,7 +61,7 @@ export async function createApp(config) {
       {name:'飞书个人文档',state:'技能已保留，个人认证与所有者核验待验证'},
       {name:'Jenkins 大包 / 小包',state:'本机流程知识保留，浏览器认证待验证'},
     ],
-  });
+  });};
   const tools=new CoreTools(config,files,browser,desktop,capabilities);
   const server=http.createServer(async(req,res)=>{
     res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
@@ -81,8 +83,8 @@ export async function createApp(config) {
         if(Date.now()-old.time>60000){old.time=Date.now();old.count=0;}
         old.count++;loginAttempts.set(ip,old);if(old.count>10)return send(res,429,{error:'登录请求过多，请稍后重试'});
         const data=await body(req);if(!same(data.token,config.token))return send(res,401,{error:'配对密钥无效'});
-        const key=randomBytes(32).toString('hex');sessions.set(sessionHash(key),Date.now()+12*3600000);await saveSessions();
-        res.setHeader('Set-Cookie',`happy_core=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${req.socket.encrypted||req.headers['x-forwarded-proto']==='https'?'; Secure':''}`);
+        const key=randomBytes(32).toString('hex');sessions.set(sessionHash(key),Date.now()+PAIRING_SECONDS*1000);await saveSessions();
+        res.setHeader('Set-Cookie',`happy_core=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${PAIRING_SECONDS}${req.socket.encrypted||req.headers['x-forwarded-proto']==='https'?'; Secure':''}`);
         return send(res,200,{ok:true});
       }
       if(url.pathname.startsWith('/api/')) {
@@ -128,8 +130,8 @@ export async function createApp(config) {
         }
         return send(res,404,{error:'接口不存在'});
       }
-      if(url.pathname.startsWith('/novnc/')){const relative=decodeURIComponent(url.pathname.slice(7));if(!/^(?:core|vendor)\/[a-zA-Z0-9_/.-]+\.js$/.test(relative)||relative.split('/').includes('..'))return send(res,404,{error:'文件不存在'});res.setHeader('Content-Type','text/javascript');return res.end(await fs.readFile(path.join(ROOT,'node_modules','@novnc','novnc',relative)));}
-      const staticFiles={'/':'index.html','/app.js':'app.js','/styles.css':'styles.css','/motion.js':'motion.js','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/icon.svg':'icon.svg'};
+      if(url.pathname.startsWith('/novnc/')){const relative=decodeURIComponent(url.pathname.slice(7));if(!/^(?:core|vendor)\/[a-zA-Z0-9_/.-]+\.js$/.test(relative)||relative.split('/').includes('..'))return send(res,404,{error:'文件不存在'});res.setHeader('Content-Type','text/javascript');const source=await fs.readFile(path.join(ROOT,'node_modules','@novnc','novnc',relative),'utf8');return res.end(relative==='core/util/browser.js'?adaptBrowserProbe(source):source);}
+      const staticFiles={'/':'index.html','/boot.js':'boot.js','/app.js':'app.js','/styles.css':'styles.css','/motion.js':'motion.js','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/icon.svg':'icon.svg'};
       const target=staticFiles[url.pathname];if(!target)return send(res,404,{error:'页面不存在'});
       const mime=target.endsWith('.css')?'text/css':target.endsWith('.js')?'text/javascript':target.endsWith('.svg')?'image/svg+xml':target.endsWith('.webmanifest')?'application/manifest+json':'text/html';
       res.setHeader('Content-Type',mime+'; charset=utf-8');res.end(await fs.readFile(path.join(ROOT,'public',target)));

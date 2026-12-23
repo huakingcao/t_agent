@@ -18,4 +18,4 @@ Happy 1.2.9 的旧兼容代码与补丁保留，运行时不提交。Windows 快
 Web UI 不重建 Codex 输入控件，也不借助第二套 CLI backend 接管会话。原始 Codex 按钮通过物理桌面操作，历史页只读。手机填入通道保留剪贴板并粘贴完整 Unicode 文本，避免中文 IME 改写标点和逐键换行导致提前发送。
 
 
-原始桌面连接依赖 [noVNC](https://github.com/novnc/noVNC)（MPL-2.0）和 ws，均锁定在 package-lock.json；未修改其上游源码。
+原始桌面连接依赖 [noVNC](https://github.com/novnc/noVNC)（MPL-2.0）和 ws，均锁定在 package-lock.json；可选 H.264 检测通过 src/novnc-assets.mjs 兼容适配，注明修改和 MPL-2.0 来源；包内包含 noVNC 许可证。

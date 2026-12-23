@@ -53,7 +53,7 @@ test('API requires pairing, blocks cross-site calls and does not cache private d
   const app=await createApp(config);await new Promise(r=>app.server.listen(0,'127.0.0.1',r));t.after(()=>app.close());
   const base='http://127.0.0.1:'+app.server.address().port;
   assert.equal((await fetch(base+'/api/history')).status,401);
-  const login=await fetch(base+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:config.token})});assert.equal(login.status,200);
+  const login=await fetch(base+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:config.token})});assert.equal(login.status,200);assert.match(login.headers.get('set-cookie'),/Max-Age=2592000/);
   const cookie=login.headers.get('set-cookie').split(';')[0];assert.match(cookie,/happy_core=/);
   const response=await fetch(base+'/api/files?path='+encodeURIComponent(workspace),{headers:{Cookie:cookie}});assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
   assert.equal((await response.json())[0].name,'test.txt');

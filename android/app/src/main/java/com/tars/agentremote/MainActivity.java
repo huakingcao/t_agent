@@ -24,6 +24,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceError;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -91,10 +92,11 @@ public class MainActivity extends Activity {
         notification=text("",14);notification.setPadding(dp(16),dp(12),dp(16),dp(12));notification.setBackground(surface(Color.rgb(224,233,237),16));notification.setVisibility(View.GONE);notification.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(notification);
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); progress.setMax(100); root.addView(progress, new LinearLayout.LayoutParams(-1, dp(2)));
         content = new FrameLayout(this); root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
-        workbench = webView(); happy = webView(); content.addView(workbench, new FrameLayout.LayoutParams(-1,-1)); content.addView(happy, new FrameLayout.LayoutParams(-1,-1));
+        workbench = webView(); content.addView(workbench, new FrameLayout.LayoutParams(-1,-1));
         LinearLayout tabs = new LinearLayout(this); tabs.setPadding(dp(12), dp(6), dp(12), dp(8));
-        workTab = button("工作台", "任务、历史、桌面与文件"); workTab.setOnClickListener(v -> select(workbench)); tabs.addView(workTab, new LinearLayout.LayoutParams(0, dp(58), 1));
+        workTab = button("工作台", "任务、历史、桌面与文件"); workTab.setOnClickListener(v -> {select(workbench);workbench.loadUrl(endpoint+"#home");}); tabs.addView(workTab, new LinearLayout.LayoutParams(0, dp(58), 1));
         happyTab = button("会话", "本机 Codex 会话与新任务"); happyTab.setOnClickListener(v -> {select(workbench);workbench.loadUrl(endpoint+"#sessions");}); tabs.addView(happyTab, new LinearLayout.LayoutParams(0, dp(58), 1));
+        for(String[] item:new String[][]{{"文件","files"},{"桌面","tools"},{"设置","settings"}}){Button tab=button(item[0],item[0]);tab.setPadding(dp(4),dp(8),dp(4),dp(8));tab.setOnClickListener(v->{select(workbench);workbench.loadUrl(endpoint+"#"+item[1]);});tabs.addView(tab,new LinearLayout.LayoutParams(0,dp(58),1));}
         root.addView(tabs); setContentView(root); select(workbench); workbench.loadUrl(endpoint);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::navigateBack);
     }
@@ -120,6 +122,14 @@ public class MainActivity extends Activity {
         settings.setUserAgentString(settings.getUserAgentString()+" TarsAgentAndroid/0.1");
         CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         web.setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
+                Uri uri=request.getUrl();if(!"GET".equals(request.getMethod())||!sameOrigin(Uri.parse(endpoint),uri))return null;
+                String path=uri.getPath();if(path==null)return null;
+                String asset="/".equals(path)?"index.html":path.substring(1);
+                if(!(java.util.Arrays.asList("index.html","boot.js","app.js","motion.js","styles.css","icon.svg","manifest.webmanifest","sw.js").contains(asset)||asset.matches("novnc/(core|vendor)/[A-Za-z0-9_/.-]+\\.js"))||asset.contains(".."))return null;
+                String mime=asset.endsWith(".js")?"text/javascript":asset.endsWith(".css")?"text/css":asset.endsWith(".svg")?"image/svg+xml":asset.endsWith(".webmanifest")?"application/manifest+json":"text/html";
+                try{java.util.Map<String,String> headers=new java.util.HashMap<>();headers.put("Cache-Control","no-store");headers.put("X-Content-Type-Options","nosniff");headers.put("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'none'");return new WebResourceResponse(mime,"utf-8",200,"OK",headers,getAssets().open("workbench/"+asset));}catch(java.io.IOException error){return null;}
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request) {
                 Uri uri=request.getUrl();
                 if(!request.isForMainFrame())return !trusted(uri) && !"about".equals(uri.getScheme());
@@ -127,7 +137,7 @@ public class MainActivity extends Activity {
                     if(sameOrigin(Uri.parse(endpoint),uri)&&view==happy){select(workbench);workbench.loadUrl(uri.toString());return true;}
                     if(sameOrigin(Uri.parse(HAPPY),uri) && ("/new".equals(uri.getPath())||"/new/".equals(uri.getPath())||"/new-session".equals(uri.getPath()))) {select(workbench);workbench.loadUrl(endpoint+"#new-task");message("新任务使用本机 Codex 与开发机模型列表");return true;}
                     if(sameOrigin(Uri.parse(endpoint),uri) && "/api/preview".equals(uri.getPath())) {previewPdf(uri);return true;}
-                    if(sameOrigin(Uri.parse(HAPPY),uri) && view!=happy){select(happy);happy.loadUrl(uri.toString());return true;}
+                    if(sameOrigin(Uri.parse(HAPPY),uri) && view!=happy){select(getHappy());happy.loadUrl(uri.toString());return true;}
                     return false;
                 }
                 if("https".equals(uri.getScheme())){try{startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception ignored){message("无法打开外部浏览器");}}
@@ -153,7 +163,8 @@ public class MainActivity extends Activity {
         web.setDownloadListener((url,agent,disposition,mime,length)->{Uri uri=Uri.parse(url);if(trusted(uri)&&"application/pdf".equals(mime))previewPdf(uri);else message("请在文件预览中打开此文件");});
         return web;
     }
-    private void select(WebView web){active=web;workbench.setVisibility(web==workbench?View.VISIBLE:View.GONE);happy.setVisibility(web==happy?View.VISIBLE:View.GONE);if(workTab!=null)workTab.setSelected(web==workbench);if(happyTab!=null)happyTab.setSelected(web==happy);status.setText(web.getUrl()==null?"":Uri.parse(web.getUrl()).getHost());}
+    private WebView getHappy(){if(happy==null){happy=webView();content.addView(happy,new FrameLayout.LayoutParams(-1,-1));}return happy;}
+    private void select(WebView web){active=web;workbench.setVisibility(web==workbench?View.VISIBLE:View.GONE);if(happy!=null)happy.setVisibility(web==happy?View.VISIBLE:View.GONE);if(workTab!=null)workTab.setSelected(web==workbench);if(happyTab!=null)happyTab.setSelected(web==happy);status.setText(web.getUrl()==null?"":Uri.parse(web.getUrl()).getHost());}
     private void settings(){
         LinearLayout panel=panel();TextView title=text("连接设置",20);panel.addView(title);
         EditText address=field();address.setText(endpoint);address.setTextSize(16);address.setSingleLine(true);address.setInputType(17);address.setHint("HTTPS 工作台地址");panel.addView(address,new LinearLayout.LayoutParams(-1,dp(64)));
@@ -190,13 +201,21 @@ public class MainActivity extends Activity {
     private GradientDrawable surface(int color,int radius){GradientDrawable shape=new GradientDrawable();shape.setColor(color);shape.setCornerRadius(dp(radius));shape.setStroke(dp(1),Color.rgb(216,224,232));return shape;}
     private EditText field(){EditText field=new EditText(this);field.setTextColor(ink);field.setHintTextColor(Color.rgb(117,133,147));field.setTextSize(16);field.setPadding(dp(16),dp(12),dp(16),dp(12));field.setBackground(surface(Color.rgb(229,235,241),16));return field;}
     private LinearLayout panel(){LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(22),dp(22),dp(22),dp(22));panel.setBackground(surface(bg,24));return panel;}
+    /** In-activity sheets share the existing compositor surface instead of allocating windows. */
     private Dialog sheet(View panel){
-        Dialog dialog=new Dialog(this,R.style.AwrDialog){@Override public void cancel(){MainActivity.this.dismiss(this,panel);}};dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-        FrameLayout holder=new FrameLayout(this);holder.setPadding(dp(12),dp(12),dp(12),dp(12));holder.addView(panel,new FrameLayout.LayoutParams(-1,-2));dialog.setContentView(holder);
-        dialogs.add(dialog);dialog.setOnDismissListener(d->{panel.animate().cancel();dialogs.remove(dialog);});
-        dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));dialog.getWindow().setGravity(Gravity.BOTTOM);
-        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);dialog.getWindow().setDimAmount(.28f);
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        FrameLayout overlay=new FrameLayout(this);overlay.setBackgroundColor(Color.argb(72,37,52,68));
+        FrameLayout holder=new FrameLayout(this);holder.setPadding(dp(12),dp(12),dp(12),dp(12));holder.addView(panel,new FrameLayout.LayoutParams(-1,-2));
+        overlay.addView(holder,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        FrameLayout host=findViewById(android.R.id.content);
+        Dialog dialog=new Dialog(this,R.style.AwrDialog){
+            private boolean showing;private android.content.DialogInterface.OnDismissListener listener;
+            @Override public void setOnDismissListener(android.content.DialogInterface.OnDismissListener value){listener=value;}
+            @Override public void show(){if(showing)return;showing=true;dialogs.add(this);root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);host.addView(overlay,new FrameLayout.LayoutParams(-1,-1));overlay.requestApplyInsets();}
+            @Override public boolean isShowing(){return showing;}
+            @Override public void cancel(){MainActivity.this.dismiss(this,panel);}
+            @Override public void dismiss(){if(!showing)return;showing=false;panel.animate().cancel();host.removeView(overlay);dialogs.remove(this);if(dialogs.isEmpty())root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);if(listener!=null)listener.onDismiss(this);}
+        };
+        overlay.setOnClickListener(v->dialog.cancel());holder.setOnClickListener(v->{});
         holder.setOnApplyWindowInsetsListener((v,insets)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());v.setPadding(dp(12)+bars.left,dp(12)+bars.top,dp(12)+bars.right,dp(12)+bars.bottom);}return insets;});
         return dialog;
     }
@@ -216,13 +235,13 @@ public class MainActivity extends Activity {
     private TextView text(String value,int size){TextView text=new TextView(this);text.setText(value);text.setTextColor(ink);text.setTextSize(size);text.setGravity(Gravity.CENTER_VERTICAL);return text;}
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
     private void message(String text){if(isFinishing()||isDestroyed())return;notification.removeCallbacks(hideNotification);notification.setText(text);notification.setVisibility(View.VISIBLE);notification.postDelayed(hideNotification,5500);}
-    private void navigateBack(){if(active==workbench&&active.getUrl()!=null&&sameOrigin(Uri.parse(endpoint),Uri.parse(active.getUrl())))active.evaluateJavascript("(()=>{const e=document.querySelector('#overlay');if(e&&!e.hidden){document.querySelector('#close-sheet').click();return true;}return false;})()",value->{if(!"true".equals(value)){if(active.canGoBack())active.goBack();else finish();}});else if(active.canGoBack())active.goBack();else {select(workbench);}}
+    private void navigateBack(){if(!dialogs.isEmpty()){for(Dialog dialog:new HashSet<>(dialogs))dialog.cancel();return;}if(active==workbench&&active.getUrl()!=null&&sameOrigin(Uri.parse(endpoint),Uri.parse(active.getUrl())))active.evaluateJavascript("(()=>{const e=document.querySelector('#overlay');if(e&&!e.hidden){document.querySelector('#close-sheet').click();return true;}return false;})()",value->{if(!"true".equals(value)){if(active.canGoBack())active.goBack();else finish();}});else if(active.canGoBack())active.goBack();else {select(workbench);}}
     // API 33+ registers the platform predictive-back dispatcher in onCreate; older devices use this fallback.
     @SuppressLint("GestureBackNavigation") @SuppressWarnings("deprecation") @Override public void onBackPressed(){navigateBack();}
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==7&&fileChooser!=null){Uri[] values=null;if(result==RESULT_OK&&data!=null){if(data.getClipData()!=null){values=new Uri[data.getClipData().getItemCount()];for(int i=0;i<values.length;i++)values[i]=data.getClipData().getItemAt(i).getUri();}else if(data.getData()!=null)values=new Uri[]{data.getData()};}fileChooser.onReceiveValue(values);fileChooser=null;}}
-    @Override protected void onPause(){super.onPause();workbench.onPause();happy.onPause();workbench.pauseTimers();CookieManager.getInstance().flush();}
-    @Override protected void onResume(){super.onResume();if(workbench!=null){workbench.resumeTimers();workbench.onResume();happy.onResume();}}
-    @Override protected void onDestroy(){for(Dialog dialog:new HashSet<>(dialogs))dialog.dismiss();dialogs.clear();notification.removeCallbacks(hideNotification);if(fileChooser!=null)fileChooser.onReceiveValue(null);workbench.destroy();happy.destroy();worker.shutdown();super.onDestroy();}
+    @Override protected void onPause(){super.onPause();workbench.onPause();if(happy!=null)happy.onPause();workbench.pauseTimers();CookieManager.getInstance().flush();}
+    @Override protected void onResume(){super.onResume();if(workbench!=null){workbench.resumeTimers();workbench.onResume();if(happy!=null)happy.onResume();}}
+    @Override protected void onDestroy(){for(Dialog dialog:new HashSet<>(dialogs))dialog.dismiss();dialogs.clear();notification.removeCallbacks(hideNotification);if(fileChooser!=null)fileChooser.onReceiveValue(null);workbench.destroy();if(happy!=null)happy.destroy();worker.shutdown();super.onDestroy();}
     WebView testWebView(){return workbench;}
     String happyRoutingScript(){return "(()=>{if(window.__tarsCodexRouting)return;window.__tarsCodexRouting=true;const route=()=>{if(/^\\/(?:new|new-session)\\/?$/.test(location.pathname))location.href="+org.json.JSONObject.quote(endpoint+"#new-task")+";};for(const method of ['pushState','replaceState']){const original=history[method];history[method]=function(...args){const result=original.apply(this,args);route();return result;};}addEventListener('popstate',route);route();})()";}
 }

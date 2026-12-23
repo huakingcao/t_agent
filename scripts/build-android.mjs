@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import {stageAndroidAssets} from './stage-android-assets.mjs';
+await stageAndroidAssets();
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {execFileSync} from 'node:child_process';

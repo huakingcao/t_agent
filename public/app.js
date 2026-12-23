@@ -1,12 +1,15 @@
 import { genie } from './motion.js';
-import RFB from '/novnc/core/rfb.js';
+let rfbModule;const loadRfb=()=>rfbModule||(rfbModule=import('/novnc/core/rfb.js').catch(error=>{rfbModule=null;throw new Error('桌面组件加载失败，请检查连接后重试');}));
 const $=selector=>document.querySelector(selector);
 const escape=text=>String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const state={page:'home',status:null,history:[],directory:null,authenticated:false,anchor:null,sheetVersion:0,renderVersion:0,fileRequest:0,chatIntent:0,activeChat:null,toastTimer:null,desktopTimer:null,desktopBusy:false};
+const state={page:'home',status:null,history:[],directory:null,authenticated:false,connectionError:null,connectionState:'loading',anchor:null,sheetVersion:0,renderVersion:0,fileRequest:0,chatIntent:0,activeChat:null,toastTimer:null,desktopTimer:null,desktopBusy:false};
+document.documentElement.classList.toggle('native-app',navigator.userAgent.includes('TarsAgentAndroid/'));
 const titles={home:'工作台',sessions:'本机会话',history:'已有工作',files:'文件预览',tools:'本机工具',settings:'连接设置'};
+class ApiError extends Error{constructor(message,status){super(message);this.status=status;}}
 async function api(url,options={}) {
-  const response=await fetch(url,{...options,headers:{'Content-Type':'application/json',...options.headers}});
-  const data=await response.json();if(!response.ok)throw new Error(data.error||'请求失败');return data;
+  let response;try{response=await fetch(url,{...options,signal:options.signal||AbortSignal.timeout(options.method==='POST'?120000:20000),headers:{'Content-Type':'application/json',...options.headers}});}catch(error){throw new ApiError(error.name==='TimeoutError'?'开发机响应超时，请重试':'无法连接开发机，请检查 Tailscale VPN',0);}
+  let data;try{data=await response.json();}catch{throw new ApiError('开发机返回异常，请刷新重试',response.status);}
+  if(!response.ok)throw new ApiError(response.status===401?'配对已过期或尚未配对，请重新连接开发机':data.error||'请求失败',response.status);return data;
 }
 function toast(text){const el=$('#toast');el.textContent=text;el.hidden=false;clearTimeout(state.toastTimer);state.toastTimer=setTimeout(()=>el.hidden=true,5500);}
 async function openSheet(title,html,anchor,kicker='HAPPY LOCAL',chatIntent=null) {
@@ -38,7 +41,7 @@ async function connect(anchor) {
   if(version!==state.sheetVersion)return;const view=$('#sheet-body'),form=view.querySelector('#pair-form'),input=view.querySelector('#pair-token');
   form.onsubmit=async e=>{e.preventDefault();try{await api('/api/login',{method:'POST',body:JSON.stringify({token:input.value})});state.authenticated=true;if(version!==state.sheetVersion)return;await closeSheet();await refresh();}catch(error){toast(error.message);}};
 }
-$('#connection-button').onclick=e=>state.authenticated?navigate('settings'):connect(e.currentTarget);
+$('#connection-button').onclick=e=>state.connectionState==='offline'?refresh():state.authenticated?navigate('settings'):connect(e.currentTarget);
 function row(title,meta,action,label='查看'){return `<div class="card row"><div><div class="row-title">${escape(title)}</div><div class="row-meta">${escape(meta)}</div></div><button class="soft-button" ${action}>${label}<span>↗</span></button></div>`;}
 function home() {
   const online=state.status?.codexApp?.connected;
@@ -55,7 +58,7 @@ async function render() {
   const content=$('#content');content.className='page-enter';$('#page-title').textContent=titles[state.page];
   document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('selected',b.dataset.page===state.page));
   if(state.page==='home')content.innerHTML=home();
-  else if(!state.authenticated&&state.page!=='settings')content.innerHTML='<div class="card"><h2>先连接你的开发机</h2><p>配对后即可查看工作记录、预览文件和使用本机工具。</p><button class="primary" id="pair-now">连接开发机</button></div>';
+  else if(!state.authenticated&&state.page!=='settings')content.innerHTML=`<div class="card"><h2>${state.connectionState==='offline'?'开发机连接失败':'先连接你的开发机'}</h2><p>${escape(state.connectionError||'首次安装或旧版配对过期后，需要输入工作台配对密钥。')} 配对后即可查看工作记录、预览文件和使用本机工具。</p><button class="primary" id="pair-now">连接开发机</button></div>`;
   else if(state.page==='sessions') {
     const data=await api('/api/codex/threads'),sessions=[...(data.pinnedThreads||[]),...(data.threads||[])].filter(s=>s.kind==='codex'&&s.hostId==='local');
     if(renderVersion!==state.renderVersion)return;content.innerHTML=`<div class="notice">手机与电脑共享同一桌面会话，可同时打开。执行中的追加消息由桌面 Codex 排队处理。</div><div class="actions wrap"><button id="new-task" class="primary">＋ 发起桌面 Codex 新任务</button><button id="refresh-sessions" class="soft-button">刷新</button><button id="legacy-sessions" class="soft-button">旧 Happy 记录</button></div><div class="list">${sessions.map(s=>row(s.title,(s.status==='active'?'正在执行 · ':s.status==='idle'?'待命 · ':'')+(s.cwd||''),`data-history="${escape(s.id)}"`,'打开同一会话')).join('')||'<div class="empty">暂无桌面会话</div>'}</div>`;
@@ -65,7 +68,7 @@ async function render() {
     content.innerHTML=`<div class="fields"><label>工作目录<input id="file-directory" value="${escape(state.directory||state.status.roots[0])}"></label></div><div class="actions wrap"><button class="soft-button" id="load-directory">打开目录</button><button class="soft-button" id="parent-directory">上一级</button></div><div id="file-list" class="list"></div>`;await loadFiles();
   } else if(state.page==='tools') {
     content.innerHTML=`<div class="notice">浏览器与桌面操作在开发机执行。现有浏览器登录不会自动复制到独立浏览器。</div><div class="grid"><button class="card feature" id="browser-tabs"><span class="glyph">◎</span><h3>浏览器标签页</h3><p>查看受控浏览器与页面画面</p></button><button class="card feature" id="desktop-screen"><span class="glyph">▣</span><h3>开发机桌面</h3><p>${state.status.desktop.configured?'桌面已配置，等待现场验证':'图形会话尚未接通'}</p></button><button class="card feature" id="load-approvals"><span class="glyph">✓</span><h3>待确认操作</h3><p>批准或拒绝 Agent 请求</p></button></div><div class="section-head"><h3>能力与连接状态</h3></div><div class="card">${state.status.integrations.map(x=>`<div class="state-line"><span>${escape(x.name)}</span><span>${escape(x.state)}</span></div>`).join('')}</div><div id="approval-list" class="list"></div>`;
-  } else if(state.page==='settings')content.innerHTML=`<div class="card"><h2>手机接入，电脑执行</h2><p>会话直接连接电脑的 Codex 桌面应用。两端可以同时打开，无需 Happy 登录。</p><div class="state-line"><span>工作台</span><span>${state.authenticated?'已配对':'未配对'}</span></div><div class="state-line"><span>桌面 Codex</span><span>${state.status?.codexApp?.connected?'已连接同一应用':'请打开电脑上的 Codex'}</span></div><div class="state-line"><span>模型与工具</span><span>使用开发机 Codex 配置</span></div><div class="state-line"><span>已有数据</span><span>原位保留</span></div><div class="actions wrap"><button class="primary" id="pair-now">${state.authenticated?'重新配对':'连接开发机'}</button>${state.authenticated?'<button class="soft-button" id="logout">断开此设备</button>':''}</div><div class="notice">手机在外网访问需保持 Tailscale 在线；电脑须开机并保持 Codex 桌面应用打开。</div></div>`;
+  } else if(state.page==='settings')content.innerHTML=`<div class="card"><h2>手机接入，电脑执行</h2><p>会话直接连接电脑的 Codex 桌面应用。两端可以同时打开，无需 Happy 登录。</p><div class="state-line"><span>工作台</span><span>${state.connectionState==='offline'?'连接失败':state.authenticated?'已配对':'未配对'}</span></div><div class="state-line"><span>桌面 Codex</span><span>${state.status?.codexApp?.connected?'已连接同一应用':'请打开电脑上的 Codex'}</span></div><div class="state-line"><span>模型与工具</span><span>使用开发机 Codex 配置</span></div><div class="state-line"><span>已有数据</span><span>原位保留</span></div><div class="actions wrap"><button class="primary" id="pair-now">${state.authenticated?'重新配对':'连接开发机'}</button>${state.authenticated?'<button class="soft-button" id="logout">断开此设备</button>':''}</div><div class="notice">手机在外网访问需保持 Tailscale 在线；电脑须开机并保持 Codex 桌面应用打开。</div></div>`;
   if(renderVersion===state.renderVersion)bind();
 }
 function historyRows(items){return items.map(x=>row(x.title||'未命名会话',(x.is_pinned?'已置顶 · ':'')+(x.archived?'已归档 · ':'')+x.cwd,`data-history="${escape(x.id)}"`)).join('')||'<div class="empty">没有匹配的工作记录</div>';}
@@ -127,16 +130,17 @@ async function showDesktop(anchor,{threadId}={}){
   if(version!==state.sheetVersion)return;
   const view=$('#sheet-body'),screen=view.querySelector('#remote-screen'),status=view.querySelector('#remote-status'),fill=view.querySelector('#remote-fill');let rfb=null,lease=null,closed=false;
   const current=()=>!closed&&version===state.sheetVersion&&!$('#overlay').hidden;
-  const cleanup=()=>{if(closed)return;closed=true;rfb?.disconnect();api('/api/remote/close',{method:'POST',body:JSON.stringify({controllerId:remoteController,seq,lease})}).catch(()=>{});};state.remoteCleanup=cleanup;
+  const offline=()=>{if(!current())return;rfb?.disconnect();fill.disabled=true;status.textContent='网络已断开，恢复后自动重连';};const online=()=>{if(current())showDesktop(anchor,{threadId}).catch(error=>toast(error.message));};window.addEventListener('offline',offline);window.addEventListener('online',online);
+  const cleanup=()=>{if(closed)return;closed=true;window.removeEventListener('offline',offline);window.removeEventListener('online',online);rfb?.disconnect();api('/api/remote/close',{method:'POST',body:JSON.stringify({controllerId:remoteController,seq,lease})}).catch(()=>{});};state.remoteCleanup=cleanup;
   view.querySelector('#remote-history').onclick=e=>{if(current())showDesktopHistory(threadId,e.currentTarget).catch(x=>toast(x.message));};
   try{
     const connection=await api('/api/remote/open',{method:'POST',body:JSON.stringify({id:threadId,controllerId:remoteController,seq})});lease=connection.lease;
     if(!current()){cleanup();return;}
     if(connection.threadId!==threadId)throw new Error('桌面连接的会话不一致');
     const url=new URL('/api/remote/socket',location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';url.searchParams.set('lease',lease);
-    rfb=new RFB(screen,url.href,{credentials:{password:connection.password}});rfb.scaleViewport=true;rfb.resizeSession=false;rfb.background='#edf0f5';rfb.qualityLevel=6;rfb.compressionLevel=2;
+    const {default:RFB}=await loadRfb();if(!current())return;rfb=new RFB(screen,url.href,{credentials:{password:connection.password}});rfb.scaleViewport=true;rfb.resizeSession=false;rfb.background='#edf0f5';rfb.qualityLevel=6;rfb.compressionLevel=2;
     rfb.addEventListener('connect',()=>{if(current()){status.textContent='实时连接 · '+threadId.slice(0,8);fill.disabled=false;}});
-    rfb.addEventListener('disconnect',()=>{if(current()){status.textContent='连接已断开，请重新打开会话';fill.disabled=true;}});
+    rfb.addEventListener('disconnect',()=>{if(current()){status.textContent=navigator.onLine?'连接已断开，请重新打开会话':'网络已断开，恢复后自动重连';fill.disabled=true;}});
     let fit=true,pan=false;
     view.querySelector('#remote-fit').onclick=e=>{if(!current())return;fit=!fit;rfb.scaleViewport=fit;rfb.clipViewport=!fit;e.currentTarget.textContent=fit?'实际大小':'适应屏幕';};
     view.querySelector('#remote-pan').onclick=e=>{if(!current())return;pan=!pan;rfb.dragViewport=pan;e.currentTarget.classList.toggle('primary',pan);};
@@ -144,9 +148,21 @@ async function showDesktop(anchor,{threadId}={}){
   }catch(e){if(current()){status.textContent=e.message;fill.disabled=true;}cleanup();throw e;}
 }
 async function loadApprovals(){const items=await api('/api/approvals');$('#approval-list').innerHTML='<div class="section-head"><h3>待确认操作</h3></div>'+items.map(x=>`<div class="card"><h3>${escape(x.name)}</h3><pre class="tool-output">${escape(JSON.stringify(x.args,null,2))}</pre><div class="actions"><button class="soft-button" data-decision="false" data-id="${x.id}">拒绝</button><button class="primary" data-decision="true" data-id="${x.id}">批准执行</button></div></div>`).join('')+(items.length?'':'<div class="empty">当前没有待确认操作。</div>');document.querySelectorAll('[data-decision]').forEach(b=>b.onclick=async()=>{try{await api('/api/approvals',{method:'POST',body:JSON.stringify({id:b.dataset.id,allow:b.dataset.decision==='true'})});await loadApprovals();}catch(e){toast(e.message);}});}
-async function refresh(){try{state.status=await api('/api/status');state.authenticated=true;state.history=await api('/api/history');}catch{state.authenticated=false;}$('#connection-label').textContent=state.authenticated?(state.status?.codexApp?.connected?'开发机在线':'工作台已连接'):'等待配对';$('.connection-pill .live-dot').classList.toggle('pending',!state.authenticated);await render();}
+let refreshing=null;
+function connectionLabel(){const labels={loading:'连接中…',unpaired:'需要配对',offline:'连接失败 · 重试',connected:state.status?.codexApp?.connected?'开发机在线':'已配对 · Codex 未连接'};$('#connection-label').textContent=labels[state.connectionState];$('.connection-pill .live-dot').classList.toggle('pending',state.connectionState!=='connected');$('#connection-button').title=state.connectionError||'开发机连接';}
+async function refresh(){
+  if(refreshing)return refreshing;
+  refreshing=(async()=>{state.connectionState='loading';connectionLabel();
+    try{state.status=await api('/api/status');state.authenticated=true;state.connectionState='connected';state.connectionError=null;}
+    catch(error){state.connectionError=error.message;state.connectionState=error.status===401?'unpaired':'offline';if(error.status===401){state.authenticated=false;state.status=null;state.history=[];}}
+    if(state.connectionState==='connected'){try{state.history=await api('/api/history');}catch(error){toast('已有记录暂时不可用：'+error.message);}}
+    await render();connectionLabel();
+    if(state.connectionState==='offline')toast(state.connectionError);
+  })().finally(()=>refreshing=null);return refreshing;
+}
 const fragment=new URLSearchParams(location.hash.slice(1));if(fragment.has('pair')){const token=fragment.get('pair');history.replaceState(null,'',location.pathname);try{await api('/api/login',{method:'POST',body:JSON.stringify({token})});}catch(e){toast(e.message);}}
 await refresh();
+if(state.connectionState==='unpaired')await connect($('#connection-button'));
 async function followFragment(){const page=location.hash.slice(1);if(page==='new-task'){await navigate('sessions');await newTask($('#new-task'));}else if(titles[page]&&page!==state.page)await navigate(page);}
 await followFragment();window.addEventListener('hashchange',()=>followFragment().catch(error=>toast(error.message)));
 if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('/sw.js').catch(()=>{});
@@ -165,3 +181,6 @@ function choose(select){
 }
 document.addEventListener('pointerdown',e=>{if(e.target instanceof HTMLSelectElement){e.preventDefault();choose(e.target);}},true);
 document.addEventListener('keydown',e=>{if(e.target instanceof HTMLSelectElement&&['Enter',' '].includes(e.key)){e.preventDefault();choose(e.target);}},true);
+
+document.documentElement.classList.toggle('native-app',navigator.userAgent.includes('TarsAgentAndroid/'));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&$('#overlay').hidden)refresh();});

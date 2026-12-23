@@ -23,3 +23,5 @@ docs/*
 *.key
 *.apk
 *.log
+
+android/app/src/main/assets/workbench/

@@ -11,6 +11,15 @@ run(['reverse','tcp:3088','tcp:3088']);
 const response=await fetch(`http://127.0.0.1:${config.port}/api/login`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:config.token})});
 if(!response.ok)throw new Error('测试工作台认证失败');
 const cookie=response.headers.get('set-cookie').split(';')[0];
-const output=run(['shell','am','instrument','-w','-e','pairCookie',cookie,'-e','activeThread',process.env.TARS_TEST_THREAD||(()=>{throw new Error('Set TARS_TEST_THREAD to a dedicated desktop test chat; never use a real work chat.');})(),'-e','workDirectory',ROOT,'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner']);
+const output=run(['shell','am','instrument','-w','-e','endpoint',process.env.TARS_TEST_ENDPOINT||'http://127.0.0.1:3088/','-e','pairCookie',cookie,'-e','activeThread',process.env.TARS_TEST_THREAD||(()=>{throw new Error('Set TARS_TEST_THREAD to a dedicated desktop test chat; never use a real work chat.');})(),'-e','workDirectory',ROOT,'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner']);
 await fs.writeFile(path.join(ROOT,'docs',`android-${APP_VERSION.replaceAll('.','')}-instrumentation.txt`),output);
-console.log(output);if(!output.includes('OK (1 test)'))process.exitCode=1;
+console.log(output);if(!output.includes('OK (2 tests)'))process.exitCode=1;
+
+if(output.includes('OK (2 tests)')){
+  const frames=run(['shell','run-as','com.tars.agentremote','cat','files/animation-framestats.txt']);
+  await fs.writeFile(path.join(ROOT,'docs',`android-${APP_VERSION.replaceAll('.','')}-animation-frames.txt`),frames);
+  const value=name=>Number(frames.match(new RegExp(name+': ([0-9.]+)'))?.[1]);
+  const metrics={p50:value('50th percentile'),p95:value('95th percentile'),p99:value('99th percentile'),jankyPercent:Number(frames.match(/Janky frames: \d+ \(([0-9.]+)%\)/)?.[1])};
+  console.log('Android animation release gate:',metrics);
+  if(!Object.values(metrics).every(Number.isFinite)||metrics.p50>17||metrics.p95>25||metrics.p99>34||metrics.jankyPercent>15)throw new Error('Android animation release gate failed; do not publish.');
+}

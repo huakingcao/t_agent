@@ -1,0 +1,7 @@
+// Test-only loopback CONNECT proxy: real tailnet HTTPS with cellular-shaped transport.
+import http from 'node:http';import net from 'node:net';import {Transform} from 'node:stream';
+const host='tars-system-product-name.tail83106a.ts.net';const address=process.env.TARS_TEST_TAILNET_IP||'100.100.168.73';const rate=Number(process.env.TARS_TEST_BYTES_PER_SECOND||262144);const delay=Number(process.env.TARS_TEST_LATENCY_MS||180);
+class Cellular extends Transform{_transform(chunk,encoding,callback){setTimeout(()=>{this.push(chunk);callback();},Math.ceil(chunk.length/rate*1000));}}
+const sockets=new Set();const server=http.createServer((req,res)=>{res.writeHead(405);res.end();});
+server.on('connect',(req,socket,head)=>{if(req.url!==host+':443'){socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');return;}const target=net.connect(443,address);sockets.add(socket);sockets.add(target);target.on('connect',()=>setTimeout(()=>{socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');if(head.length)target.write(head);socket.pipe(new Cellular()).pipe(target);target.pipe(new Cellular()).pipe(socket);},delay));socket.on('error',()=>target.destroy());target.on('error',()=>socket.destroy());socket.on('close',()=>{target.destroy();sockets.delete(socket);sockets.delete(target);});});server.listen(3099,'127.0.0.1',()=>console.log('Test cellular proxy: loopback3099, 180ms handshake, 2Mbps each direction.'));
+for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{for(const socket of sockets)socket.destroy();server.close(()=>process.exit());});
