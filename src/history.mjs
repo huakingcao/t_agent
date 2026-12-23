@@ -4,7 +4,7 @@ const run = promisify(execFile);
 // SQLite is opened read-only; joins preserve desktop project and pin metadata.
 export class History {
   constructor(config) { this.config = config; }
-  async read(id = null) {
+  async read(id = null, metadataOnly = false) {
     if (id !== null && !/^[\w-]{8,100}$/.test(id)) throw new Error('无效会话 ID');
     const script = `import sqlite3,json,sys,pathlib
 home=pathlib.Path(sys.argv[1]); ident=sys.argv[2]
@@ -16,7 +16,7 @@ fields=[x for x in ['id','title','cwd','model','model_provider','updated_at','ar
 rows=[dict(r) for r in c.execute('SELECT '+','.join(fields)+' FROM threads '+('WHERE id=?' if ident else '')+' ORDER BY updated_at DESC LIMIT 500', (ident,) if ident else ())]
 if not ident:
  for r in rows:r.pop('rollout_path',None)
-else:
+elif sys.argv[3]!='metadata':
  for r in rows:
   msgs=[];p=pathlib.Path(r.pop('rollout_path',''))
   try:
@@ -32,7 +32,7 @@ else:
    r['messages']=msgs[-200:];r['historyAvailable']=True
   except (OSError,ValueError):r['messages']=[];r['historyAvailable']=False
 print(json.dumps(rows,ensure_ascii=False))`;
-    const { stdout } = await run(this.config.pythonExecutable||(process.platform==='win32'?'python':'python3'), ['-c',script,this.config.codexHome,id || ''], { timeout:15000, maxBuffer:12*1024*1024,env:{...process.env,PYTHONIOENCODING:'utf-8'} });
+    const { stdout } = await run(this.config.pythonExecutable||(process.platform==='win32'?'python':'python3'), ['-c',script,this.config.codexHome,id || '',metadataOnly?'metadata':'messages'], { timeout:15000, maxBuffer:12*1024*1024,env:{...process.env,PYTHONIOENCODING:'utf-8'} });
     const rows = JSON.parse(stdout);
     return id ? rows[0] || null : rows;
   }

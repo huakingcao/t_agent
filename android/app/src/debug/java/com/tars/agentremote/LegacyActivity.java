@@ -60,6 +60,7 @@ public class LegacyActivity extends Activity {
     private final ExecutorService worker = Executors.newFixedThreadPool(2);
     private final ExecutorService cancellation = Executors.newSingleThreadExecutor();
     private WebView workbench, happy, active;
+    private final java.util.Map<WebView,LegacyFrameBridge> frameBridges=new java.util.HashMap<>();
     private Button workTab, happyTab;
     private FrameLayout content;
     private TextView status;
@@ -125,6 +126,7 @@ public class LegacyActivity extends Activity {
 
     @SuppressLint("SetJavaScriptEnabled") private WebView webView() {
         WebView web = new WebView(this); web.setBackgroundColor(bg);
+        LegacyFrameBridge frameBridge=new LegacyFrameBridge(this,web);frameBridges.put(web,frameBridge);web.addJavascriptInterface(frameBridge,"TarsNativeFrames");
         WebSettings settings=web.getSettings(); settings.setJavaScriptEnabled(true); settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false); settings.setAllowContentAccess(false); settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setJavaScriptCanOpenWindowsAutomatically(false); settings.setSupportMultipleWindows(false);
@@ -153,9 +155,9 @@ public class LegacyActivity extends Activity {
                 return true;
             }
             @Override public void doUpdateVisitedHistory(WebView view,String url,boolean reload){if(view==workbench&&sameOrigin(Uri.parse(endpoint),Uri.parse(url)))workbenchUrl=url;}
-            @Override public void onPageStarted(WebView view,String url,Bitmap icon){if(view==active){status.setText("连接中…");progress.setVisibility(View.VISIBLE);}}
+            @Override public void onPageStarted(WebView view,String url,Bitmap icon){frameBridge.allow(sameOrigin(Uri.parse(endpoint),Uri.parse(url)));if(view==active){status.setText("连接中…");progress.setVisibility(View.VISIBLE);}}
             @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){recoverRenderer(view);return true;}
-            @Override public void onPageFinished(WebView view,String url){if(view==workbench&&sameOrigin(Uri.parse(endpoint),Uri.parse(url)))workbenchUrl=url;if(view==happy&&sameOrigin(Uri.parse(HAPPY),Uri.parse(url)))happyUrl=url;CookieManager.getInstance().flush();if(sameOrigin(Uri.parse(HAPPY),Uri.parse(url)))view.evaluateJavascript(happyRoutingScript(),null);if(view==active){boolean sessions=view==happy||"sessions".equals(Uri.parse(url).getFragment());workTab.setSelected(!sessions);happyTab.setSelected(sessions);status.setText(Uri.parse(url).getHost());progress.setVisibility(View.GONE);}}
+            @Override public void onPageFinished(WebView view,String url){if(sameOrigin(Uri.parse(endpoint),Uri.parse(url)))view.evaluateJavascript("window.__tarsNativePageId="+frameBridge.pageId()+";"+LegacyFrameBridge.SCRIPT,null);if(view==workbench&&sameOrigin(Uri.parse(endpoint),Uri.parse(url)))workbenchUrl=url;if(view==happy&&sameOrigin(Uri.parse(HAPPY),Uri.parse(url)))happyUrl=url;CookieManager.getInstance().flush();if(sameOrigin(Uri.parse(HAPPY),Uri.parse(url)))view.evaluateJavascript(happyRoutingScript(),null);if(view==active){boolean sessions=view==happy||"sessions".equals(Uri.parse(url).getFragment());workTab.setSelected(!sessions);happyTab.setSelected(sessions);status.setText(Uri.parse(url).getHost());progress.setVisibility(View.GONE);}}
             @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){if(request.isForMainFrame()&&view==active){status.setText(R.string.connection_failed);progress.setVisibility(View.GONE);}}
             @Override public void onReceivedSslError(WebView view,SslErrorHandler handler,SslError error){handler.cancel();if(view==active)status.setText(R.string.certificate_failed);}
         });
@@ -177,6 +179,7 @@ public class LegacyActivity extends Activity {
     /** A dead system renderer must not take the native shell down or retry endlessly. */
     private void recoverRenderer(WebView broken){
         if(disposed)return;boolean wasWorkbench=broken==workbench,wasActive=broken==active;if(wasActive)active=null;
+        LegacyFrameBridge bridge=frameBridges.remove(broken);if(bridge!=null)bridge.close();
         if(broken.getParent() instanceof android.view.ViewGroup parent)parent.removeView(broken);broken.destroy();
         if(wasWorkbench)workbench=null;else if(broken==happy)happy=null;
         if(fileChooser!=null){fileChooser.onReceiveValue(null);fileChooser=null;}
@@ -274,7 +277,8 @@ public class LegacyActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==7&&fileChooser!=null){Uri[] values=null;if(result==RESULT_OK&&data!=null){if(data.getClipData()!=null){values=new Uri[data.getClipData().getItemCount()];for(int i=0;i<values.length;i++)values[i]=data.getClipData().getItemAt(i).getUri();}else if(data.getData()!=null)values=new Uri[]{data.getData()};}fileChooser.onReceiveValue(values);fileChooser=null;}}
     @Override protected void onPause(){super.onPause();if(workbench!=null)workbench.onPause();if(happy!=null)happy.onPause();if(workbench!=null)workbench.pauseTimers();CookieManager.getInstance().flush();}
     @Override protected void onResume(){super.onResume();if(workbench!=null){workbench.resumeTimers();workbench.onResume();if(happy!=null)happy.onResume();}}
-    @Override protected void onDestroy(){disposed=true;for(Dialog dialog:new HashSet<>(dialogs))dialog.dismiss();dialogs.clear();notification.removeCallbacks(hideNotification);if(fileChooser!=null)fileChooser.onReceiveValue(null);if(workbench!=null)workbench.destroy();if(happy!=null)happy.destroy();worker.shutdown();cancellation.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){disposed=true;for(Dialog dialog:new HashSet<>(dialogs))dialog.dismiss();dialogs.clear();notification.removeCallbacks(hideNotification);if(fileChooser!=null)fileChooser.onReceiveValue(null);for(LegacyFrameBridge bridge:frameBridges.values())bridge.close();frameBridges.clear();if(workbench!=null)workbench.destroy();if(happy!=null)happy.destroy();worker.shutdown();cancellation.shutdown();super.onDestroy();}
     WebView testWebView(){return workbench;}
+    LegacyFrameBridge testFrameBridge(){return frameBridges.get(workbench);}
     String happyRoutingScript(){return "(()=>{if(window.__tarsCodexRouting)return;window.__tarsCodexRouting=true;const route=()=>{if(/^\\/(?:new|new-session)\\/?$/.test(location.pathname))location.href="+org.json.JSONObject.quote(endpoint+"#new-task")+";};for(const method of ['pushState','replaceState']){const original=history[method];history[method]=function(...args){const result=original.apply(this,args);route();return result;};}addEventListener('popstate',route);route();})()";}
 }

@@ -68,9 +68,15 @@ final class WorkspaceClient implements AutoCloseable {
   }
 
   Object json(String path, JSONObject payload) throws Exception {
-    return new JSONTokener(
-            new String(request(path, payload, null, 8 * 1024 * 1024).bytes, StandardCharsets.UTF_8))
-        .nextValue();
+    byte[] bytes = request(path, payload, null, 8 * 1024 * 1024).bytes;
+    try {
+      Object value = new JSONTokener(new String(bytes, StandardCharsets.UTF_8)).nextValue();
+      if (!(value instanceof JSONObject) && !(value instanceof JSONArray))
+        throw new JSONException("Expected structured response");
+      return value;
+    } catch (JSONException invalid) {
+      throw new Failure(0, "开发机返回了无效数据，请刷新重试；未自动重发任务");
+    }
   }
 
   Object recovery(String path, JSONObject payload, String token) throws Exception {

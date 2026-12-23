@@ -93,7 +93,9 @@ final class NativeFullscreen implements AutoCloseable {
           if (Build.VERSION.SDK_INT >= 30) {
             android.graphics.Insets safe =
                 insets.getInsets(
-                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout()
+                        | WindowInsets.Type.ime());
             v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
           } else
             v.setPadding(

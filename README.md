@@ -2,7 +2,7 @@
 
 原生 Android 客户端与 PWA 远程使用开发机上的 Codex。手机与电脑共享同一聊天，任务与工具在电脑执行；支持任务创建、实时消息、文件预览和桌面操作。保留 AWR 浅灰蓝风格及弹入弹出动效。Android 主入口使用原生 View、ListView、Canvas 和 PdfRenderer；PWA 继续独立提供，配对有效期 30 天。
 
-[部署与配置](docs/deployment.md) · [Windows 指南](docs/windows.md) · [架构](docs/architecture.md) · [0.2.0 原生验收](docs/acceptance-0.2.0.md) · [下载 APK](https://github.com/huakingcao/t_agent/releases/latest)
+[部署与配置](docs/deployment.md) · [Windows 指南](docs/windows.md) · [架构](docs/architecture.md) · [0.2.1 原生验收](docs/acceptance-0.2.1.md) · [下载 APK](https://github.com/huakingcao/t_agent/releases/latest)
 
 ## 快速部署
 
@@ -46,10 +46,14 @@ node scripts/build-android.mjs
 构建 APK 需要 JDK 17、Android SDK 37、build-tools 36.1.0；支持 Windows/Linux，签名资料保存在忽略目录 `.state/android-signing`。保留原签名才能给现有 App 覆盖升级。Happy 旧兼容补丁保留，运行时不包含，Windows 默认桌面模式不依赖 Happy。
 
 
-## 原生 Android 架构（0.2.0）
+## 原生 Android 架构（0.2.1）
 
 主入口不创建 WebView：工作台、会话搜索、任务/模型选择、连接恢复与文件预览均使用原生组件。ListView 复用会话和文件行，弹窗共享 Activity 的 compositor surface，不创建浮动系统窗口。桌面协议使用经过证书验证的 WSS 与 RFB 3.8，支持 Raw、CopyRect、Hextile 和 Zlib；完整 backing framebuffer 留在原生内存，只复制当前可见矩形到 SurfaceView 的原生 Canvas，并由专用绘制线程提交；工作台弹窗仍共享一个 Activity 窗口。实际大小按 dp 映射，14 px 桌面文字显示为 14 dp；双指缩放、拖动和操作坐标映射回工作机。支持手机端全屏、横竖屏、缩放、操作模式及文字输入；返回键先退出全屏，不重建连接或更改工作机分辨率。
 
 手机不运行模型或本地 agent。配对 Cookie 使用 Android Keystore AES-GCM 保存；每个工作机地址的草稿和待确认请求独立存储。提交断响应后核查相同请求回执，禁止盲重发。文件下载随所属预览关闭取消，PDF 有独立生命周期和 24 MB 页面缓存。系统没有可用 WebView 时仍可原生配对；只有迁移已有混合客户端 Cookie 时尝试读取旧系统 Cookie。
 
 `LegacyActivity` 只位于 debug source set，用于保留 PWA 的回归验收，不在签名 release 客户端中。旧混合客户端将过密画面绘制合并到约 10 FPS，完整保留变化区域及输入；原生客户端不受此兼容限制。完整门槛包括原生进程 force-stop、实际 Canvas 持续更新、原生弹窗和桌面联合负载；原性能门槛保留。详见验收记录。
+
+0.2.1 将超长已有聊天改为有界只读分页，官方接口单条超限时使用原机 rollout 的只读索引；分页游标绑定聊天，损坏和超大记录不会把整段内部工具参数送到手机。网络故障仍保留重试入口，不会重发任务。
+
+发布 APK 至少 50 MiB。四档离线 Noto Sans CJK 字体实际用于正文、辅助说明、按钮和标题，资源固定到上游提交及 SHA256，保留 OFL 许可证；TTC 不压缩，Android 直接映射使用。首次构建会下载并核验约 76 MB 的字体；缓存后可用 `TARS_ANDROID_OFFLINE=1 node scripts/build-android.mjs` 离线构建。字体、签名与生成 APK 都不提交 Git，源码的 manifest 和 staging 脚本可复现资源。包体要求之外仍须通过功能、异常恢复和性能门槛。

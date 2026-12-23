@@ -144,6 +144,198 @@ public class NativeClientTest {
   }
 
   @Test
+  public void nativeRealBrowserPreviewUsesWorkstationPixels() throws Exception {
+    fixture("real-browser");
+    launch();
+    try {
+      click("桌面");
+      click("浏览器标签页");
+      click("Native real browser");
+      long end = System.currentTimeMillis() + 10000;
+      AtomicReference<android.graphics.Bitmap> rendered = new AtomicReference<>();
+      while (rendered.get() == null && System.currentTimeMillis() < end) {
+        instrumentation.runOnMainSync(
+            () -> {
+              try {
+                collectBrowserImage(((NativeSheet) field("activeDialog")).panel(), rendered);
+              } catch (Exception error) {
+                throw new RuntimeException(error);
+              }
+            });
+        Thread.sleep(100);
+      }
+      assertNotNull("A real browser screenshot is displayed", rendered.get());
+      assertTrue(rendered.get().getWidth() >= 1000);
+      assertTrue(rendered.get().getHeight() >= 700);
+      click("关闭");
+    } finally {
+      finish();
+      fixture("normal");
+    }
+  }
+
+  private void collectBrowserImage(View view, AtomicReference<android.graphics.Bitmap> output) {
+    if (view instanceof ImageView
+        && ((ImageView) view).getDrawable() instanceof android.graphics.drawable.BitmapDrawable)
+      output.set(
+          ((android.graphics.drawable.BitmapDrawable) ((ImageView) view).getDrawable())
+              .getBitmap());
+    if (view instanceof ViewGroup)
+      for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++)
+        collectBrowserImage(((ViewGroup) view).getChildAt(i), output);
+  }
+
+  @Test
+  public void nativeBundledTypographyIsOfflineAndSized() throws Exception {
+    fixture("normal");
+    launch();
+    try {
+      long size = 0;
+      for (String name : new String[] {"Light", "Regular", "Medium", "Bold"}) {
+        try (android.content.res.AssetFileDescriptor asset =
+            activity.getAssets().openFd("fonts/NotoSansCJK-" + name + ".ttc")) {
+          size += asset.getDeclaredLength();
+        }
+      }
+      assertTrue(
+          "Useful bundled typography must meet the package requirement", size > 50L * 1024 * 1024);
+      for (int weight : new int[] {300, 400, 500, 700}) {
+        android.graphics.Typeface face = NativeFonts.face(activity, weight);
+        assertNotNull(face);
+        assertSame("Font family is cached", face, NativeFonts.face(activity, weight));
+      }
+      assertSame(
+          NativeFonts.face(activity, 500), activity.ui.button("离线字体", () -> {}).getTypeface());
+      assertSame(NativeFonts.face(activity, 700), activity.ui.title("统一标题").getTypeface());
+    } finally {
+      finish();
+    }
+  }
+
+  @Test
+  public void nativeChatFailureKeepsRecoveryActions() throws Exception {
+    fixture("normal");
+    launch();
+    try {
+      fixture("history-error");
+      click("会话");
+      click("Native fixture chat");
+      node("重试读取");
+      node("原始输入框");
+      node("会话列表");
+      assertTrue(
+          "Raw internal error must not be the UI",
+          instrumentation
+              .getUiAutomation()
+              .getRootInActiveWindow()
+              .findAccessibilityNodeInfosByText("Tool response")
+              .isEmpty());
+      fixture("normal");
+      click("重试读取");
+      node("更早记录");
+      click("会话列表");
+      node("Native fixture chat");
+      fixture("history-mismatch");
+      click("Native fixture chat");
+      node("会话响应目标不一致，请返回列表重新选择");
+      node("会话列表");
+    } finally {
+      finish();
+      fixture("normal");
+    }
+  }
+
+  @Test
+  public void nativeRealHistoryReadsAndPaginates() throws Exception {
+    fixture("normal");
+    launch();
+    try {
+      String real = InstrumentationRegistry.getArguments().getString("realHistoryThread");
+      assertNotNull("A real existing workstation chat is required", real);
+      instrumentation.runOnMainSync(() -> activity.openChat(real));
+      node("更早记录");
+      node("原始输入框");
+      awaitChatPage(null);
+      int pages = 0;
+      while (true) {
+        String rendered = (String) field("renderedChat");
+        JSONObject paging = new JSONObject(rendered).optJSONObject("page");
+        if (paging == null
+            || paging.isNull("nextCursor")
+            || paging.optString("nextCursor").isEmpty()) break;
+        assertTrue("History must reach its terminal page", ++pages < 40);
+        click("更早记录");
+        awaitChatPage(rendered);
+        assertNotEquals("History page actually changed", rendered, field("renderedChat"));
+        node("最新记录");
+      }
+      assertTrue(
+          "Terminal page has no more-history control",
+          instrumentation
+              .getUiAutomation()
+              .getRootInActiveWindow()
+              .findAccessibilityNodeInfosByText("更早记录")
+              .isEmpty());
+      click("最新记录");
+      node("更早记录");
+      assertEquals(real, field("chatId"));
+      assertTrue(
+          ((String) field("renderedChat")).getBytes(java.nio.charset.StandardCharsets.UTF_8).length
+              < 256 * 1024);
+      click("会话列表");
+      node("Native fixture chat");
+    } finally {
+      finish();
+    }
+  }
+
+  private void awaitChatPage(String previous) throws Exception {
+    long end = System.currentTimeMillis() + 20000;
+    while (System.currentTimeMillis() < end) {
+      AtomicReference<String> value = new AtomicReference<>();
+      instrumentation.runOnMainSync(() -> {
+        try { value.set((String) field("renderedChat")); }
+        catch (Exception error) { throw new RuntimeException(error); }
+      });
+      if (value.get() != null && !value.get().equals(previous)) return;
+      Thread.sleep(100);
+    }
+    fail("A complete history page was not rendered");
+  }
+
+  private void visualShot(String name) throws Exception {
+    Thread.sleep(500);
+    android.graphics.Bitmap bitmap = instrumentation.getUiAutomation().takeScreenshot();
+    assertNotNull(bitmap);
+    try (FileOutputStream output = new FileOutputStream(new File(activity.getFilesDir(), "visual-" + name + ".png"))) {
+      assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output));
+    } finally { bitmap.recycle(); }
+  }
+
+  @Test
+  public void nativeVisualGallery() throws Exception {
+    fixture("normal");
+    launch();
+    try {
+      visualShot("home");
+      click("会话"); node("Native fixture chat"); visualShot("sessions");
+      click("Native fixture chat"); node("\n已完成\nAgent: NATIVE_RECORD_OK\n\n"); visualShot("history");
+      click("会话列表"); click("发起新任务"); node("创建任务"); visualShot("new-task");
+      click("关闭"); click("文件"); visualShot("files");
+      click("桌面"); visualShot("tools");
+      click("浏览器标签页"); node("Native isolated browser"); visualShot("browser");
+      click("关闭"); click("待确认操作"); node("native-test-operation\n{\"readOnly\":true}"); visualShot("approval"); click("关闭");
+      String directory = InstrumentationRegistry.getArguments().getString("workDirectory");
+      call("preview", new Class<?>[]{String.class}, directory + "/tests/fixtures/android-smoke.pdf");
+      node("1 / 1"); visualShot("pdf"); click("关闭");
+      click("设置"); visualShot("settings");
+      click("工作台配对"); visualShot("connection"); click("取消");
+      fixture("history-error"); instrumentation.runOnMainSync(() -> activity.openChat("native-fixture-thread"));
+      node("重试读取"); visualShot("history-error");
+    } finally { finish(); fixture("normal"); }
+  }
+
+  @Test
   public void nativeKeyboardAvoidsNavigationAndClosesWithSheet() throws Exception {
     fixture("normal");
     launch();
@@ -218,7 +410,7 @@ public class NativeClientTest {
       click("Native fixture chat");
       node("原始输入框");
       click("更早记录");
-      node("\ncompleted\nagentMessage: NATIVE_OLDER_RECORD_OK\n\n");
+      node("\n已完成\nAgent: NATIVE_OLDER_RECORD_OK\n\n");
       click("最新记录");
       node("更早记录");
       click("设置");
@@ -455,6 +647,33 @@ public class NativeClientTest {
       assertEquals(preservedLease, fullLease.get(desktop));
       click("输入");
       node("填入原始输入框");
+      long keyboardEnd = System.currentTimeMillis() + 6000;
+      while (!activity
+              .getWindow()
+              .getDecorView()
+              .getRootWindowInsets()
+              .isVisible(WindowInsets.Type.ime())
+          && System.currentTimeMillis() < keyboardEnd) Thread.sleep(100);
+      assertTrue(
+          "Fullscreen input opens the actual IME",
+          activity
+              .getWindow()
+              .getDecorView()
+              .getRootWindowInsets()
+              .isVisible(WindowInsets.Type.ime()));
+      Thread.sleep(500);
+      android.graphics.Rect fillBounds = new android.graphics.Rect();
+      node("填入原始输入框").getBoundsInScreen(fillBounds);
+      int ime =
+          activity
+              .getWindow()
+              .getDecorView()
+              .getRootWindowInsets()
+              .getInsets(WindowInsets.Type.ime())
+              .bottom;
+      assertTrue(
+          "Fullscreen input remains above the keyboard",
+          fillBounds.bottom <= activity.getResources().getDisplayMetrics().heightPixels - ime);
       click("输入");
       click("退出全屏");
       node("全屏");

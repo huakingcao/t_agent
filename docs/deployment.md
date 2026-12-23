@@ -125,3 +125,9 @@ Android 功能验收先运行 `node scripts/start-isolated-desktop.mjs`（:98）
 发布前签名包需全新安装经真实 Tailscale 配对，APK 源码/资源、签名与 versionCode 一致，Linux/Windows CI 必须对应精确源码提交。模拟器、保序限速和 Windows Runner 仍不等于 Xiaomi 或 Windows 整套实机链路的验证。
 
 签名包验收脚本 `scripts/test-signed-android.mjs` 要求专用模拟器、自有 :98 隔离桌面、真实 HTTPS 工作台及独立 HTTPS 测试桌面入口。使用 `TARS_TEST_ISOLATED_DESKTOP=true`、`TARS_TEST_ENDPOINT`、`TARS_TEST_SIGNED_DESKTOP_ENDPOINT`、`TARS_TEST_ANDROID_PROXY` 和 `ANDROID_HOME`；桌面入口必须转发自有隔离 fixture，绝不能转发用户桌面。脚本新装签名 APK，临时禁用 WebView provider，通过 CONNECT 代理验证配对、工作机模型回复、WSS/RFB 全屏和实际指针像素变化，最后恢复代理和 provider。测试输出只保留在私有 `.state/candidate-results`；需要 Python Pillow 做像素核对，ADB 失败不回显含配对密钥的参数。该脚本会在电脑新建专用 `NATIVE_SIGNED_OK` 测试聊天，发布完成后应清理。
+
+## 0.2.1 构建与已有聊天检查
+
+APK 构建先 stage 原有公开工作台资源，再 stage `config/native-fonts.json` 固定提交和 SHA256 的四档 Noto Sans CJK 离线字体及 OFL 许可证。约 76 MB 字体在 `.state/native-fonts` 缓存，APK 内 TTC 保持不压缩以供映射读取；资源实际用于原生 UI。可先运行 `node scripts/stage-native-fonts.mjs`，有完整缓存后使用 `TARS_ANDROID_OFFLINE=1 node scripts/build-android.mjs`。签名后小于 50 MiB 会直接阻止交付；不得填充无效文件。
+
+完整 release gate 新增 `scripts/test-real-history.mjs`：通过真实工作机 HTTPS 只读打开已有大聊天及其他历史聊天，检查 ID、响应上限、游标前进和最后一页。单条官方工具响应超限时本机仅建立 rollout 的换行索引，不修改聊天数据库。Android 首次失败保留重试及原始输入框入口。原生测试增加实际大聊天分页、错误历史恢复、真实工作机浏览器截图及离线字体映射。签名新装时先点击原有工作聊天并翻页，再发独立测试任务。测试中不要点击已有真实聊天的“原始输入框”，避免导航用户桌面。

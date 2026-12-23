@@ -17,6 +17,7 @@ docs/*
 !docs/acceptance-0.1.5.md
 !docs/acceptance-0.1.6.md
 !docs/acceptance-0.2.0.md
+!docs/acceptance-0.2.1.md
 !docs/acceptance-remediation.md
 .env
 .env.*
@@ -29,5 +30,9 @@ docs/*
 *.log
 
 android/app/src/main/assets/workbench/
+android/app/src/main/assets/fonts/
 
 tests/fixtures/generated-*.pdf
+
+# Defensive exclusion for a disposable Tailscale test state filename.
+mem

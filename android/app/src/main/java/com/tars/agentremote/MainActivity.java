@@ -186,7 +186,7 @@ public final class MainActivity extends Activity {
                     try {
                       done.run(result);
                     } catch (Exception e) {
-                      toast(e.getMessage());
+                      toast("返回内容暂时无法显示，请刷新重试");
                     }
                   });
             } catch (Exception exception) {
@@ -196,7 +196,7 @@ public final class MainActivity extends Activity {
                     try {
                       error.run(exception);
                     } catch (Exception e) {
-                      toast(e.getMessage());
+                      toast("操作结果暂时无法显示，请刷新重试");
                     }
                   });
             }
@@ -465,7 +465,18 @@ public final class MainActivity extends Activity {
     chatCursor = null;
     page = "会话";
     closeDialog();
+    renderChatState(id, "正在加载会话…", false);
     loadChat(id, true);
+  }
+
+  private void renderChatState(String id, String message, boolean retry) {
+    LinearLayout body = ui.column();
+    ui.add(body, ui.title("原始会话"));
+    ui.add(body, ui.text(message, 16));
+    ui.add(body, ui.button("原始输入框", () -> openDesktop(id)));
+    if (retry) ui.add(body, ui.button("重试读取", () -> loadChat(id, true)));
+    ui.add(body, ui.button("会话列表", () -> navigate("会话")));
+    show(body);
   }
 
   private void loadChat(String id, boolean first) {
@@ -488,11 +499,18 @@ public final class MainActivity extends Activity {
               || client != api
               || !Objects.equals(requestedCursor, chatCursor)) return;
           if (!first && activeDialog != null) return;
+          JSONObject target = result.optJSONObject("thread");
+          if (target == null || !id.equals(target.optString("id"))) {
+            renderChatState(id, "会话响应目标不一致，请返回列表重新选择", true);
+            return;
+          }
           if (!first && result.toString().equals(renderedChat)) return;
           renderChat(result, id);
         },
         error -> {
-          if (current == generation) toast(error.getMessage());
+          if (current != generation || !id.equals(chatId) || client != api) return;
+          if (first) renderChatState(id, "会话记录暂时无法读取。可以重试，或使用电脑原始输入框继续工作。", true);
+          else toast("记录刷新失败，已保留当前内容，请稍后重试");
         });
   }
 
@@ -519,7 +537,8 @@ public final class MainActivity extends Activity {
     ui.add(body, actions);
     ui.add(body, ui.text("记录直接来自本机 Codex。附件、模型、权限、发送和停止请操作原始输入框。", 14));
     JSONObject paging = data.optJSONObject("page");
-    String next = paging == null ? "" : paging.optString("nextCursor");
+    String next =
+        paging == null || paging.isNull("nextCursor") ? "" : paging.optString("nextCursor");
     if (!next.isEmpty())
       ui.add(
           body,
@@ -538,14 +557,14 @@ public final class MainActivity extends Activity {
       for (int i = turns.length() - 1; i >= 0; i--) {
         JSONObject turn = turns.optJSONObject(i);
         if (turn == null) continue;
-        transcript.append("\n").append(turn.optString("status")).append("\n");
+        transcript.append("\n").append(historyStatus(turn.optString("status"))).append("\n");
         JSONArray items = turn.optJSONArray("items");
         if (items != null)
           for (int j = 0; j < items.length(); j++) {
             JSONObject item = items.optJSONObject(j);
             if (item == null) continue;
             transcript
-                .append(item.optString("type"))
+                .append(historyRole(item.optString("type")))
                 .append(": ")
                 .append(itemText(item))
                 .append("\n\n");
@@ -559,6 +578,26 @@ public final class MainActivity extends Activity {
     chatScroll = scroll;
     show(body);
     scroll.post(() -> scroll.scrollTo(0, scrollPosition));
+  }
+
+  private String historyStatus(String status) {
+    switch (status) {
+      case "completed": return "已完成";
+      case "inProgress": case "in_progress": return "执行中";
+      case "failed": return "执行失败";
+      case "interrupted": return "已停止";
+      case "历史记录": return "历史记录";
+      default: return "会话记录";
+    }
+  }
+
+  private String historyRole(String type) {
+    switch (type) {
+      case "userMessage": return "你";
+      case "agentMessage": return "Agent";
+      case "historyNotice": return "记录说明";
+      default: return "工具执行";
+    }
   }
 
   private String itemText(JSONObject item) {

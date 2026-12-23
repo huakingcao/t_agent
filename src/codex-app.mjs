@@ -5,6 +5,7 @@ import os from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
+import {ThreadHistory,isLocalHistoryCursor,mobileHistory} from './thread-history.mjs';
 
 const allowed=new Set(['list_threads','list_archived_threads','read_thread','wait_threads','list_projects','create_thread','send_message_to_thread','navigate_to_codex_page']);
 export function withinProject(directory,parent,pathApi=path){const relative=pathApi.relative(parent,directory);return !pathApi.isAbsolute(relative)&&relative!=='..'&&!relative.startsWith('..'+pathApi.sep);}
@@ -25,7 +26,7 @@ export function pipeRequest(socketPath,method,params,timeout=25000){
 }
 
 export class CodexApp {
-  constructor(config,models,transport=pipeRequest){this.config=config;this.models=models;this.transport=transport;}
+  constructor(config,models,transport=pipeRequest){this.config=config;this.models=models;this.transport=transport;this.history=new ThreadHistory(config);}
   async socket(){
     if(process.platform==='win32'){
       let paths=this.config.codexAppSocket?[this.config.codexAppSocket]:[];
@@ -48,7 +49,22 @@ export class CodexApp {
     try{return JSON.parse(text);}catch{return {text};}
   }
   async status(){try{if(!/^[\w-]{8,100}$/.test(this.config.codexAppContextThreadId||''))throw new Error('请先配置本机桌面聊天上下文 ID');await this.socket();return {connected:true,mode:'同一桌面会话，不启动第二套执行后端'};}catch(e){return {connected:false,error:e.message};}}
-  async read(id,cursor){if(!/^[\w-]{8,100}$/.test(id))throw new Error('会话 ID 无效');return this.call('read_thread',{threadId:id,hostId:'local',turnLimit:3,includeOutputs:true,maxOutputCharsPerItem:3000,...cursor?{cursor}:{}});}
+  async read(id,cursor){
+    if(!/^[\w-]{8,100}$/.test(id))throw new Error('会话 ID 无效');
+    if(cursor&&cursor.length>4096)throw new Error('历史分页标记无效');
+    if(isLocalHistoryCursor(cursor))return this.history.read(id,cursor);
+    for(const turnLimit of [3,1]){
+      try{
+        const raw=await this.call('read_thread',{threadId:id,hostId:'local',turnLimit,includeOutputs:false,maxOutputCharsPerItem:600,...cursor?{cursor}:{}});
+        if(raw.thread?.id!==id)throw new Error('会话读取目标不一致，请重新选择会话');
+        const result=mobileHistory(raw);if(result)return result;
+        break;
+      }catch(error){
+        if(!/exceeds the size limit|oversized turn|桌面对话过大/i.test(error.message))throw error;
+      }
+    }
+    return this.history.read(id,cursor);
+  }
   async send(id,prompt,selection={}){
     if(typeof prompt!=='string'||!prompt.trim()||prompt.length>50000)throw new Error('请填写消息，最多 50000 字符');
     const original=await this.read(id);if(original.thread?.kind!=='codex')throw new Error('当前仅支持本机 Codex 桌面会话');

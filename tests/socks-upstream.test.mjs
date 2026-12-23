@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';import net from 'node:net';import {connectSocks} from '../scripts/test-socks-upstream.mjs';
+test('SOCKS upstream handles fragmented replies and preserves tunnel bytes',async()=>{
+ const server=net.createServer(socket=>{let stage=0;socket.on('data',data=>{if(stage++===0){assert.deepEqual([...data],[5,1,0]);socket.write(Buffer.from([5]));setTimeout(()=>socket.write(Buffer.from([0])),2);}else{assert.equal(data[1],1);socket.write(Buffer.from([5,0,0,1,127]));setTimeout(()=>socket.write(Buffer.concat([Buffer.from([0,0,1,0,80]),Buffer.from('TLS')])),2);}});});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));try{const socket=await connectSocks('127.0.0.1',server.address().port,'100.100.168.73',443);const bytes=await new Promise(r=>{socket.once('data',r);socket.resume();});assert.equal(bytes.toString(),'TLS');socket.destroy();}finally{await new Promise(r=>server.close(r));}
+});
+test('SOCKS upstream rejects failed authentication',async()=>{const server=net.createServer(s=>s.once('data',()=>s.end(Buffer.from([5,255]))));await new Promise(r=>server.listen(0,'127.0.0.1',r));try{await assert.rejects(connectSocks('127.0.0.1',server.address().port,'100.100.168.73',443),/authentication/);}finally{await new Promise(r=>server.close(r));}});

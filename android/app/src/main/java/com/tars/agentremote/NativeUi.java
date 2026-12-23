@@ -1,7 +1,6 @@
 package com.tars.agentremote;
 
 import android.content.Context;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.*;
 import android.widget.*;
@@ -28,6 +27,7 @@ final class NativeUi {
   TextView text(String value, int size) {
     TextView text = new TextView(context);
     text.setText(value);
+    text.setTypeface(NativeFonts.face(context, size <= 14 ? 300 : 400));
     text.setTextColor(AwrPalette.INK);
     text.setTextSize(size);
     text.setPadding(dp(4), dp(6), dp(4), dp(6));
@@ -36,13 +36,14 @@ final class NativeUi {
 
   TextView title(String value) {
     TextView text = text(value, 21);
-    text.setTypeface(null, Typeface.BOLD);
+    text.setTypeface(NativeFonts.face(context, 700));
     return text;
   }
 
   Button button(String value, Runnable action) {
     Button button = new Button(context);
     button.setText(value);
+    button.setTypeface(NativeFonts.face(context, 500));
     button.setTextColor(AwrPalette.INK);
     button.setTextSize(14);
     button.setAllCaps(false);
@@ -60,6 +61,7 @@ final class NativeUi {
     field.setHint(hint);
     field.setContentDescription(hint);
     field.setText(value);
+    field.setTypeface(NativeFonts.face(context, 400));
     field.setTextColor(AwrPalette.INK);
     field.setTextSize(16);
     field.setPadding(dp(14), dp(12), dp(14), dp(12));

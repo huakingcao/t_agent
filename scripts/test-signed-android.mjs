@@ -1,5 +1,6 @@
 // Signed native acceptance: dedicated emulator, isolated desktop, real TLS and CONNECT.
 import fs from 'node:fs/promises';import path from 'node:path';import {execFileSync} from 'node:child_process';import {ROOT,APP_VERSION,loadConfig} from '../src/config.mjs';
+import {History} from '../src/history.mjs';
 if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Require owned isolated desktop');
 const config=await loadConfig(),adb=path.join(process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT||path.join(process.env.HOME||'','Android','Sdk'),'platform-tools',process.platform==='win32'?'adb.exe':'adb'),device=process.env.TARS_TEST_ANDROID_DEVICE||'emulator-5556';
 if(!device.startsWith('emulator-'))throw new Error('Fresh install test requires a dedicated emulator');
@@ -42,16 +43,35 @@ try{
  click(submit);
  await until(source=>source.includes('开发机在线')&&!source.includes('工作台配对密钥'));
  await screenshot('signed-home.png');
+ const original=await new History(config).read(config.codexAppContextThreadId,true);
+ if(!original?.title)throw new Error('Require a real existing workstation chat for signed acceptance');
+ click(nodes(xml()).find(n=>n.text==='会话'));
+ const sessionsPage=await until(source=>nodes(source).some(n=>n.text==='全部历史'));
+ click(nodes(sessionsPage).find(n=>n.text==='全部历史'));
+ const catalog=await until(source=>nodes(source).some(n=>n.text===original.title));
+ click(nodes(catalog).find(n=>n.text===original.title));
+ await until(source=>nodes(source).some(n=>n.text===original.title)&&nodes(source).some(n=>n.text==='更早记录'));
+ const transcript=source=>nodes(source).map(n=>n.text||'').sort((a,b)=>b.length-a.length)[0];
+ for(let i=0;i<4;i++){
+  const snapshot=xml(),older=nodes(snapshot).find(n=>n.text==='更早记录');if(!older)break;
+  const previousText=transcript(snapshot);click(older);
+  await until(source=>transcript(source)!==previousText||!nodes(source).some(n=>n.text==='更早记录'));
+ }
+ await screenshot('signed-real-history.png');
+ click(nodes(xml()).find(n=>n.text==='会话列表'));await wait(400);click(nodes(xml()).find(n=>n.text==='工作台'));
+ await until(source=>nodes(source).some(n=>n.text==='发起新任务'));
+ console.log('Signed native first click and multiple older pages of a real existing chat passed.');
  let task=xml();click(nodes(task).find(n=>n.text==='发起新任务'));await wait(1000);
  task=await until(source=>nodes(source).some(n=>n.text==='创建任务'&&n.enabled==='true'));
  click(nodes(task).find(n=>n['content-desc']==='任务内容'));
  run(['shell','input','text','Reply%sonly%sNATIVE_SIGNED_OK.%sDo%snot%suse%stools%sor%sread%swrites%sor%soperate%sthe%sdesktop.']);
  run(['shell','input','keyevent','4']);await wait(400);
  click(nodes(xml()).find(n=>n.text==='创建任务'));
- task=await until(source=>source.includes('打开任务会话'));
+ task=await until(source=>source.includes('打开任务会话')||source.includes('任务已由开发机接收'));
+ if(!nodes(task).some(n=>n.text==='打开任务会话')){run(['shell','input','swipe','540','1700','540','800','400']);task=await until(source=>nodes(source).some(n=>n.text==='打开任务会话'));}
  click(nodes(task).find(n=>n.text==='打开任务会话'));
  }
- await until(source=>nodes(source).some(n=>(n.text||'').includes('NATIVE_SIGNED_OK')&&(n.text||'').includes('agentMessage: NATIVE_SIGNED_OK')));
+ await until(source=>nodes(source).some(n=>(n.text||'').includes('NATIVE_SIGNED_OK')&&(n.text||'').includes('Agent: NATIVE_SIGNED_OK')));
  console.log('Signed native task produced workstation model marker without desktop navigation.');
 
  click(nodes(xml()).find(n=>n.text==='设置'));
@@ -84,5 +104,5 @@ try{
  console.log('Native signed WSS on isolated :98, immersive fullscreen and actual input passed without a WebView provider.');
  console.log('Signed release fresh installation paired through real Tailscale HTTPS and cellular proxy.');
  console.log(run(['shell','dumpsys','package','com.tars.agentremote']).match(/versionName=[^\s]+/)?.[0]);
- await fs.writeFile(path.join(results,'signed-install.txt'),'Signed native APK installed fresh, paired through Tailscale HTTPS via cellular proxy, workstation online; native task and read-only chat showed NATIVE_SIGNED_OK; disabled WebView provider; isolated Tailnet WSS/RFB fullscreen and real pointer pixels verified.\n');
+ await fs.writeFile(path.join(results,'signed-install.txt'),'Signed native APK installed fresh, paired through Tailscale HTTPS via cellular proxy, workstation online; actual existing chat first click and older pages passed; native task and read-only chat showed NATIVE_SIGNED_OK; disabled WebView provider; isolated Tailnet WSS/RFB fullscreen and real pointer pixels verified.\n');
 }finally{if(!previouslyDisabled)run(['shell','pm','enable','com.google.android.webview']);if(previous==='null'){run(['shell','settings','put','global','http_proxy',':0']);run(['shell','settings','delete','global','http_proxy']);}else run(['shell','settings','put','global','http_proxy',previous]);}

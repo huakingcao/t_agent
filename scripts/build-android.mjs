@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import {stageAndroidAssets} from './stage-android-assets.mjs';
+import {stageNativeFonts} from './stage-native-fonts.mjs';
 await stageAndroidAssets();
+await stageNativeFonts();
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
@@ -25,3 +27,4 @@ const signer=['-jar',path.join(sdk,'build-tools','36.1.0','lib','apksigner.jar')
 execFileSync(java,[...signer,'sign','--ks',keystore,'--ks-key-alias','tars-agent','--ks-pass','file:'+password,'--out',apk,aligned],{stdio:'inherit'});
 execFileSync(java,[...signer,'verify','--verbose',apk],{stdio:'inherit'});
 await fs.unlink(aligned);console.log('Signed APK: '+apk);
+if((await fs.stat(apk)).size<50*1024*1024)throw new Error('Delivery APK does not meet the user minimum of 50 MiB');
