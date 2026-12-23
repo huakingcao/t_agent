@@ -20,8 +20,12 @@ const nodes=source=>[...source.matchAll(/<node\b(?:[^>"']|"[^"]*"|'[^']*')*>/g)]
 const click=node=>{if(!node?.center)throw new Error('Missing Android control');run(['shell','input','tap',...node.center.map(x=>String(Math.round(x)))]);};
 const until=async predicate=>{for(let i=0;i<35;i++){const snapshot=xml();const immersiveHint=nodes(snapshot).find(n=>n.text==='Got it');if(immersiveHint){click(immersiveHint);await wait(400);continue;}if(predicate(snapshot))return snapshot;await wait(1000);}throw new Error('Signed APK startup/pairing timed out');};
 const previous=run(['shell','settings','get','global','http_proxy']).trim();
+const proxyPort=new URL('http://'+proxy).port;
+if(!/^\d+$/.test(proxyPort))throw new Error('Require a numeric test proxy port');
+const reverseExisted=run(['reverse','--list']).split('\n').some(line=>line.trim().endsWith(`tcp:${proxyPort} tcp:${proxyPort}`));
 const previouslyDisabled=run(['shell','pm','list','packages','-d']).includes('package:com.google.android.webview');
 try{
+ if(!reverseExisted)run(['reverse',`tcp:${proxyPort}`,`tcp:${proxyPort}`]);
  const token=config.token;
  if(!previouslyDisabled)run(['shell','pm','disable-user','--user','0','com.google.android.webview']);
  run(['shell','settings','put','global','http_proxy',proxy]);
@@ -105,4 +109,4 @@ try{
  console.log('Signed release fresh installation paired through real Tailscale HTTPS and cellular proxy.');
  console.log(run(['shell','dumpsys','package','com.tars.agentremote']).match(/versionName=[^\s]+/)?.[0]);
  await fs.writeFile(path.join(results,'signed-install.txt'),'Signed native APK installed fresh, paired through Tailscale HTTPS via cellular proxy, workstation online; actual existing chat first click and older pages passed; native task and read-only chat showed NATIVE_SIGNED_OK; disabled WebView provider; isolated Tailnet WSS/RFB fullscreen and real pointer pixels verified.\n');
-}finally{if(!previouslyDisabled)run(['shell','pm','enable','com.google.android.webview']);if(previous==='null'){run(['shell','settings','put','global','http_proxy',':0']);run(['shell','settings','delete','global','http_proxy']);}else run(['shell','settings','put','global','http_proxy',previous]);}
+}finally{if(!previouslyDisabled)run(['shell','pm','enable','com.google.android.webview']);if(previous==='null'){run(['shell','settings','put','global','http_proxy',':0']);run(['shell','settings','delete','global','http_proxy']);}else run(['shell','settings','put','global','http_proxy',previous]);if(!reverseExisted)run(['reverse','--remove',`tcp:${proxyPort}`]);}
