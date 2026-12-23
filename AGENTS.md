@@ -1,0 +1,15 @@
+# Tars Agent release requirements
+
+Prioritize responsiveness, smooth UI and recovery over adding features or reducing APK size. Preserve the user's original desktop chats, configurations and skills. Never commit private credentials, cookies, signing keys, workstation screenshots or runtime state.
+
+Before publishing an APK:
+
+- Bundle public UI and noVNC assets through scripts/stage-android-assets.mjs; retain upstream licensing and the bounded codec compatibility adapter.
+- Build debug and instrumentation APKs and use a dedicated test chat, never an active work chat.
+- Run scripts/release-check.mjs with TARS_TEST_THREAD and a real Tailscale HTTPS TARS_TEST_ENDPOINT, a GPU-capable emulator, and the loopback cellular proxy. Check the documented network, startup, authentication, asynchronous view, actual task execution, and performance cases.
+- Android and web performance thresholds in the test scripts are mandatory. Do not weaken them just to get a release through. Record the environment and raw results. A failing gate blocks publishing.
+- Build/sign and verify the release APK; confirm its fresh startup and pairing in the emulator. Run Linux/Windows CI on the exact source commit, then publish the matching APK, source archive and checksums.
+- The developer owns release validation. Do not ask the user to install intermediate APKs or perform testing on behalf of the developer. Normal installation or first authentication is not a substitute for pre-release verification.
+- Keep claims limited to tested conditions. Simulator or network shaping results do not establish universal zero-jank performance or physical Windows interoperability.
+
+Use docs/deployment.md for detailed acceptance and deployment steps. Static assets may increase installation size when that improves reliable startup.
