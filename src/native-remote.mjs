@@ -25,7 +25,9 @@ export class NativeRemote {
     const auth=path.join(this.config.state,'vnc-auth');
     try{await run('x11vnc',['-storepasswd',this.password,auth]);}catch{throw new Error('无法创建本机 VNC 认证文件，请检查 x11vnc 是否已安装');}await fs.chmod(auth,0o600);
     // Never expose RFB directly to the tailnet or public network.
-    const child=spawn('x11vnc',['-display',this.config.desktopDisplay,'-auth',this.config.desktopXauthority||process.env.XAUTHORITY||path.join(process.env.HOME,'.Xauthority'),'-forever','-shared','-localhost','-rfbport',String(this.port),'-rfbauth',auth,'-quiet','-wait','20','-defer','20'],{stdio:'ignore'});
+    // Small changes must not trigger idle naps or load-based extra sleeps.
+    // Keep normal polling bounded at 20 ms and retain the idle screen-blank throttle.
+    const child=spawn('x11vnc',['-display',this.config.desktopDisplay,'-auth',this.config.desktopXauthority||process.env.XAUTHORITY||path.join(process.env.HOME,'.Xauthority'),'-forever','-shared','-localhost','-rfbport',String(this.port),'-rfbauth',auth,'-quiet','-wait','20','-defer','20','-nonap','-nowait_bog'],{stdio:'ignore'});
     this.child=child;let failure=null;child.on('error',e=>failure=e);child.on('exit',()=>{failure=new Error('本机 VNC 服务已停止');this.ready=null;this.invalidate();});
     for(let n=0;n<60;n++){if(failure)throw failure;try{await new Promise((resolve,reject)=>{const socket=net.connect(this.port,'127.0.0.1');socket.once('connect',()=>{socket.destroy();resolve();});socket.once('error',reject);});return;}catch{await new Promise(r=>setTimeout(r,100));}}
     child.kill();throw new Error('本机 VNC 服务启动超时');
@@ -58,7 +60,7 @@ export class NativeRemote {
   upgrade(req,socket,head,key,authorized){
     let lease;try{lease=this.check(key);if(!authorized())throw new Error('未认证');}catch{socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');socket.destroy();return;}
     this.wss.handleUpgrade(req,socket,head,ws=>{
-      lease.sockets.add(ws);const pacer=new FramebufferPacer();const tcp=net.connect(this.port,'127.0.0.1');const active=()=>this.lease===lease&&authorized()&&Date.now()<lease.expiry;
+      lease.sockets.add(ws);const pacer=new FramebufferPacer();const tcp=net.connect(this.port,'127.0.0.1');tcp.setNoDelay(true);const active=()=>this.lease===lease&&authorized()&&Date.now()<lease.expiry;
       const timer=setInterval(()=>{if(!active())ws.close(1008,'连接已过期');},15000);timer.unref();const updates=setInterval(()=>pacer.tick(data=>{tcp.write(data);this.metrics.pacedUpdates++;},active(),!tcp.writable||tcp.writableLength>256*1024||ws.bufferedAmount>512*1024),10);updates.unref();
       ws.on('message',(data,binary)=>{if(!active()||!binary)return ws.close(1008,'连接已过期');if(tcp.writableLength>4*1024*1024)return ws.close(1009,'输入积压');pacer.observe(data);tcp.write(data);});
       tcp.on('data',data=>{if(!active())return ws.close(1008,'连接已过期');if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>8*1024*1024)return ws.close(1009,'画面积压');ws.send(data);}});

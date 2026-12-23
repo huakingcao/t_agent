@@ -1,8 +1,8 @@
 # Tars Agent
 
-Android/PWA 远程使用开发机上的 Codex。手机与电脑共享同一聊天，任务与工具在电脑执行；支持任务创建、实时消息、文件预览和桌面操作。保留 AWR 浅灰蓝风格及弹入弹出动效。Android 包内预置工作台与桌面组件，减少弱网启动请求；配对有效期 30 天。
+原生 Android 客户端与 PWA 远程使用开发机上的 Codex。手机与电脑共享同一聊天，任务与工具在电脑执行；支持任务创建、实时消息、文件预览和桌面操作。保留 AWR 浅灰蓝风格及弹入弹出动效。Android 主入口使用原生 View、ListView、Canvas 和 PdfRenderer；PWA 继续独立提供，配对有效期 30 天。
 
-[部署与配置](docs/deployment.md) · [Windows 指南](docs/windows.md) · [架构](docs/architecture.md) · [0.1.6 验收](docs/acceptance-0.1.6.md) · [下载 APK](https://github.com/huakingcao/t_agent/releases/latest)
+[部署与配置](docs/deployment.md) · [Windows 指南](docs/windows.md) · [架构](docs/architecture.md) · [0.2.0 原生验收](docs/acceptance-0.2.0.md) · [下载 APK](https://github.com/huakingcao/t_agent/releases/latest)
 
 ## 快速部署
 
@@ -33,7 +33,7 @@ Linux 可用 `scripts/deploy-linux.sh` 与 `scripts/start.sh`，Windows 可用 `
 
 Linux 桌面控制当前支持 X11；Windows 使用 PowerShell/.NET/Win32，需当前用户登录。支持虚拟屏幕、窗口切换、鼠标、拖动、Unicode 输入、按键和滚动；锁屏/UAC 与更高权限窗口无法由普通输入接口控制。
 
-模型列表读取新电脑的 Codex 配置；列表可见不等于提供商授权可用。技能知识可迁移，工具登录需重新核验。会话页通过 noVNC 操作桌面真实输入区、附件、模型、权限和发送/停止按钮；历史页只读。Linux 需 x11vnc，Windows 需另配仅监听本机的兼容 VNC 服务。App Tools 为安装版本的本地接口，桌面升级后需复验。
+模型列表读取新电脑的 Codex 配置；列表可见不等于提供商授权可用。技能知识可迁移，工具登录需重新核验。Android 会话通过原生 RFB/Canvas 操作桌面真实输入区、附件、模型、权限和发送/停止按钮；PWA 使用 noVNC，历史页只读。Linux 需 x11vnc，Windows 需另配仅监听本机的兼容 VNC 服务。App Tools 为安装版本的本地接口，桌面升级后需复验。
 
 本机已验证 Linux + Android 同一聊天收发、执行中追加消息、桌面控制和原生 PDF。Windows Runner 检查不等于真实 Windows Codex + 手机全链路验收，部署时需按指南逐机核验。
 
@@ -44,3 +44,12 @@ node scripts/build-android.mjs
 ```
 
 构建 APK 需要 JDK 17、Android SDK 37、build-tools 36.1.0；支持 Windows/Linux，签名资料保存在忽略目录 `.state/android-signing`。保留原签名才能给现有 App 覆盖升级。Happy 旧兼容补丁保留，运行时不包含，Windows 默认桌面模式不依赖 Happy。
+
+
+## 原生 Android 架构（0.2.0）
+
+主入口不创建 WebView：工作台、会话搜索、任务/模型选择、连接恢复与文件预览均使用原生组件。ListView 复用会话和文件行，弹窗共享 Activity 的 compositor surface，不创建浮动系统窗口。桌面协议使用经过证书验证的 WSS 与 RFB 3.8，支持 Raw、CopyRect、Hextile 和 Zlib；完整 backing framebuffer 留在原生内存，只复制当前可见矩形到 SurfaceView 的原生 Canvas，并由专用绘制线程提交；工作台弹窗仍共享一个 Activity 窗口。实际大小按 dp 映射，14 px 桌面文字显示为 14 dp；双指缩放、拖动和操作坐标映射回工作机。支持手机端全屏、横竖屏、缩放、操作模式及文字输入；返回键先退出全屏，不重建连接或更改工作机分辨率。
+
+手机不运行模型或本地 agent。配对 Cookie 使用 Android Keystore AES-GCM 保存；每个工作机地址的草稿和待确认请求独立存储。提交断响应后核查相同请求回执，禁止盲重发。文件下载随所属预览关闭取消，PDF 有独立生命周期和 24 MB 页面缓存。系统没有可用 WebView 时仍可原生配对；只有迁移已有混合客户端 Cookie 时尝试读取旧系统 Cookie。
+
+`LegacyActivity` 只位于 debug source set，用于保留 PWA 的回归验收，不在签名 release 客户端中。旧混合客户端将过密画面绘制合并到约 10 FPS，完整保留变化区域及输入；原生客户端不受此兼容限制。完整门槛包括原生进程 force-stop、实际 Canvas 持续更新、原生弹窗和桌面联合负载；原性能门槛保留。详见验收记录。

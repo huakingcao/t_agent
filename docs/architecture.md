@@ -27,4 +27,13 @@ Web UI 不重建 Codex 输入控件，也不借助第二套 CLI backend 接管�
 
 `public/workflow-state.js` 将草稿与待确认请求存储在端点对应的本地存储中，每个聊天各自保存文字。服务记录请求 ID 与原始内容，拒绝同 ID 的内容冲突。客户端断响应后查询 `/api/tasks/receipt`，不盲目重新创建任务；迟到回执不能清除后续草稿或新请求。
 
-Android renderer 终止后重建 WebView，并保留同源 URL；有限次数失败后提供统一风格重试面板。原生 PDF 下载、渲染与取消有独立线程边界和有界缓存。Activity 生命周期与目标进程 force-stop 均进入发布验收。 systemd 工作服务和独立恢复服务各自重启，恢复入口不依赖主服务在线。
+旧 Android debug/PWA 兼容入口的 renderer 终止后重建 WebView，并保留同源 URL；有限次数失败后提供统一风格重试面板。原生 PDF 下载、渲染与取消有独立线程边界和有界缓存。Activity 生命周期与目标进程 force-stop 均进入发布验收。 systemd 工作服务和独立恢复服务各自重启，恢复入口不依赖主服务在线。
+
+
+## 原生 Android 主路径（0.2.0）
+
+`MainActivity` 负责导航和视图生命周期，`NativeTaskComposer` 负责持久任务请求和回执恢复，`NativeDocuments` 负责原生预览，`WorkspaceClient` 负责后台 HTTP 与有界取消。`NativeStore` 按 endpoint 隔离草稿及 Keystore 加密 Cookie。工作站仍使用原有 Codex App Tools，不启动第二个会话执行后端。
+
+`NativeSocket` 实现有大小限制的二进制 WebSocket，验证 TLS 主机名与握手摘要，支持 HTTP CONNECT 代理。`RfbClient` 在专用线程解码 RFB 3.8、VNC challenge 和四种像素编码，限制帧缓冲和矩形边界。`NativeDesktopView` 按 dp 保持文字大小，只复制已提交完整帧的可见区域，SurfaceView 专用 raster Canvas 线程提交 RGBA_8888 画面，避免占用 UI renderer 的 GL context，按 vsync 合并接收通知；`NativeInputQueue` 保持键和鼠标边沿顺序，只合并相邻移动，超载时明确断开并提示重连。
+
+`NativeSheet` 在 Activity 中显示 AWR 灰蓝遮罩及位置/缩放动画。嵌套弹窗管理可访问性与返回操作；所有弹窗共享同一 Activity 窗口；连续桌面由独立 SurfaceView producer 提交，避免像素上传阻塞 UI 动画。`NativeFullscreen` 在手机本 Activity 中扩展同一 viewport 和原有输入控件，退出/返回恢复原布局及系统栏，租约不变；弹窗只临时缓存静止的手机主页，实时桌面不缓存为永久硬件层。PWA 独立使用 noVNC，旧 Android WebView 入口只编译到 debug 包用于兼容性测试。

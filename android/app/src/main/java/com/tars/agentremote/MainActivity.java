@@ -1,280 +1,1384 @@
 package com.tars.agentremote;
 
-import android.annotation.SuppressLint;
-import android.app.Activity;
-import android.app.Dialog;
-import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.pdf.PdfRenderer;
-import android.net.Uri;
-import android.net.http.SslError;
-import android.os.Build;
-import android.os.Bundle;
-import android.os.ParcelFileDescriptor;
-import android.view.Gravity;
-import android.view.View;
-import android.view.WindowInsets;
-import android.view.WindowManager;
-import android.view.animation.OvershootInterpolator;
-import android.webkit.CookieManager;
-import android.webkit.SslErrorHandler;
-import android.webkit.ValueCallback;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceError;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
-import android.webkit.RenderProcessGoneDetail;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.FrameLayout;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.ProgressBar;
-import android.widget.TextView;
-import android.webkit.JsResult;
-import android.webkit.JsPromptResult;
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.graphics.drawable.ColorDrawable;
-import java.util.HashSet;
-import java.util.Set;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.net.*;
+import android.os.*;
+import android.text.*;
+import android.view.*;
+import android.view.animation.*;
+import android.widget.*;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
 
-public class MainActivity extends Activity {
-    static final String DEFAULT_ENDPOINT = "https://tars-system-product-name.tail83106a.ts.net/";
-    static final String HAPPY = "https://app.happy.engineering/";
-    static String testEndpoint;
-    private final int bg = AwrPalette.BACKGROUND, ink = AwrPalette.INK;
-    private final ExecutorService worker = Executors.newFixedThreadPool(2);
-    private final ExecutorService cancellation = Executors.newSingleThreadExecutor();
-    private WebView workbench, happy, active;
-    private Button workTab, happyTab;
-    private FrameLayout content;
-    private TextView status;
-    private ProgressBar progress;
-    private String endpoint;
-    private String workbenchUrl,happyUrl;
-    private boolean disposed;
-    private int rendererFailures;
-    private long rendererFailureStart;
-    private View rendererFailurePanel;
-    private ValueCallback<Uri[]> fileChooser;
-    private final Set<Dialog> dialogs = new HashSet<>();
-    private LinearLayout root;
-    private TextView notification;
-    private final Runnable hideNotification = () -> { if(notification!=null)notification.setVisibility(View.GONE); };
+/** Native Android workspace. No WebView is created on this client path. */
+public final class MainActivity extends Activity {
+  static final String DEFAULT_ENDPOINT = "https://tars-system-product-name.tail83106a.ts.net/";
+  static String testEndpoint;
+  NativeUi ui;
+  NativeStore store;
+  WorkspaceClient api;
+  private final Handler handler = new Handler(Looper.getMainLooper());
+  private final ExecutorService workers =
+      new ThreadPoolExecutor(
+          3,
+          3,
+          0,
+          TimeUnit.MILLISECONDS,
+          new ArrayBlockingQueue<>(24),
+          r -> new Thread(r, "tars-workspace"),
+          new ThreadPoolExecutor.AbortPolicy());
+  final ExecutorService cancel =
+      Executors.newSingleThreadExecutor(r -> new Thread(r, "tars-cancel"));
+  private FrameLayout content;
+  private TextView connection, notice;
+  private LinearLayout root, navigation;
+  JSONObject status;
+  private JSONArray sessions = new JSONArray();
+  private String endpoint, page = "工作台", chatId, directory;
+  private String renderedChat, chatCursor;
+  private ScrollView chatScroll;
+  private int generation, failures;
+  private boolean disposed, resumed, refreshing, pairingPrompted;
+  Dialog activeDialog;
+  final Set<Dialog> dialogs = new LinkedHashSet<>();
+  private DesktopSession desktop;
+  private final Runnable hideNotice =
+      () -> {
+        if (notice != null) notice.setVisibility(View.GONE);
+      };
+  private final Runnable poll =
+      () -> {
+        if (!resumed || disposed) return;
+        if (chatId != null && chatCursor == null && page.equals("会话")) loadChat(chatId, false);
+        else if (status == null) refresh();
+        schedulePoll();
+      };
 
-    @Override public void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        endpoint = BuildConfig.DEBUG && testEndpoint != null ? testEndpoint : getPreferences(0).getString("endpoint", DEFAULT_ENDPOINT);
-        if (!validEndpoint(endpoint)) endpoint = DEFAULT_ENDPOINT;
-        workbenchUrl=savedInstanceState==null?endpoint:savedInstanceState.getString("workbenchUrl",endpoint);
-        happyUrl=savedInstanceState==null?HAPPY:savedInstanceState.getString("happyUrl",HAPPY);
-        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL); root.setBackgroundColor(bg);
-        root.setOnApplyWindowInsetsListener((view, insets) -> {
-            if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            } else view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            return insets;
+  interface Job<T> {
+    T run() throws Exception;
+  }
+
+  interface Done<T> {
+    void run(T result) throws Exception;
+  }
+
+  @Override
+  public void onCreate(Bundle saved) {
+    super.onCreate(saved);
+    ui = new NativeUi(this);
+    String old =
+        getSharedPreferences("com.tars.agentremote.LegacyActivity", 0)
+            .getString("endpoint", DEFAULT_ENDPOINT);
+    endpoint =
+        BuildConfig.DEBUG && testEndpoint != null
+            ? testEndpoint
+            : getPreferences(0).getString("endpoint", old);
+    if (!validEndpoint(endpoint)) endpoint = DEFAULT_ENDPOINT;
+    store = new NativeStore(this, endpoint);
+    api = new WorkspaceClient(endpoint, store);
+    // Preserve the previously paired device when upgrading from the hybrid client.
+    if (store.cookie().isEmpty()
+        && new File(getApplicationInfo().dataDir, "app_webview").isDirectory()) {
+      String cookie = null;
+      try {
+        cookie = android.webkit.CookieManager.getInstance().getCookie(endpoint);
+      } catch (Exception unavailable) {
+        /* Native fresh pairing works without a system WebView provider. */
+      }
+      if (cookie != null) {
+        java.util.regex.Matcher match =
+            java.util.regex.Pattern.compile("(?:^|;\\s*)(happy_core=[a-f0-9]{64})(?:;|$)")
+                .matcher(cookie);
+        if (match.find())
+          try {
+            store.cookie(match.group(1));
+          } catch (Exception ignored) {
+          }
+      }
+    }
+    if (saved != null) {
+      page = saved.getString("page", "工作台");
+      chatId = saved.getString("chatId");
+      directory = saved.getString("directory");
+    }
+    getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    root = new LinearLayout(this);
+    root.setOrientation(LinearLayout.VERTICAL);
+    root.setBackgroundColor(AwrPalette.BACKGROUND);
+    root.setOnApplyWindowInsetsListener(
+        (view, insets) -> {
+          if (Build.VERSION.SDK_INT >= 30) {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+            Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+          } else
+            view.setPadding(
+                insets.getSystemWindowInsetLeft(),
+                insets.getSystemWindowInsetTop(),
+                insets.getSystemWindowInsetRight(),
+                insets.getSystemWindowInsetBottom());
+          return insets;
         });
-        LinearLayout toolbar = new LinearLayout(this); toolbar.setGravity(Gravity.CENTER_VERTICAL); toolbar.setPadding(dp(12), dp(6), dp(8), dp(6));
-        TextView title = text("Tars Agent", 19); title.setTypeface(null, android.graphics.Typeface.BOLD);
-        toolbar.addView(title, new LinearLayout.LayoutParams(0, dp(48), 1));
-        Button reload = button("↻", "刷新当前页面"); reload.setTextSize(21);reload.setOnClickListener(v -> {if(active!=null)active.reload();else showRendererFailure();}); toolbar.addView(reload,new LinearLayout.LayoutParams(dp(56),dp(56)));
-        Button settings = button("⚙", "连接设置"); settings.setTextSize(21);settings.setOnClickListener(v -> settings()); toolbar.addView(settings,new LinearLayout.LayoutParams(dp(56),dp(56)));
-        root.addView(toolbar);
-        status = text("", 11); status.setPadding(dp(16), 0, dp(16), dp(6)); root.addView(status);
-        notification=text("",14);notification.setPadding(dp(16),dp(12),dp(16),dp(12));notification.setBackground(surface(Color.rgb(224,233,237),16));notification.setVisibility(View.GONE);notification.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);root.addView(notification);
-        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); progress.setMax(100); root.addView(progress, new LinearLayout.LayoutParams(-1, dp(2)));
-        content = new FrameLayout(this); root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
-        workbench = webView(); content.addView(workbench, new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout tabs = new LinearLayout(this); tabs.setPadding(dp(12), dp(6), dp(12), dp(8));
-        workTab = button("工作台", "任务、历史、桌面与文件"); workTab.setOnClickListener(v -> openWorkbench("home")); tabs.addView(workTab, new LinearLayout.LayoutParams(0, dp(58), 1));
-        happyTab = button("会话", "本机 Codex 会话与新任务"); happyTab.setOnClickListener(v -> openWorkbench("sessions")); tabs.addView(happyTab, new LinearLayout.LayoutParams(0, dp(58), 1));
-        for(String[] item:new String[][]{{"文件","files"},{"桌面","tools"},{"设置","settings"}}){Button tab=button(item[0],item[0]);tab.setPadding(dp(4),dp(8),dp(4),dp(8));tab.setOnClickListener(v->openWorkbench(item[1]));tabs.addView(tab,new LinearLayout.LayoutParams(0,dp(58),1));}
-        root.addView(tabs); setContentView(root); select(workbench); workbench.loadUrl(sameOrigin(Uri.parse(endpoint),Uri.parse(workbenchUrl))?workbenchUrl:endpoint);
-        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::navigateBack);
-    }
+    LinearLayout bar = ui.actions();
+    bar.setPadding(ui.dp(12), ui.dp(4), ui.dp(8), ui.dp(4));
+    bar.addView(ui.title("Tars Agent"), new LinearLayout.LayoutParams(0, ui.dp(56), 1));
+    bar.addView(ui.button("刷新", this::refresh));
+    bar.addView(ui.button("设置", this::settings));
+    root.addView(bar);
+    connection = ui.text("连接中…", 13);
+    connection.setContentDescription("开发机连接状态");
+    connection.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(6));
+    connection.setOnClickListener(
+        v -> {
+          if (store.cookie().isEmpty()) pair();
+          else refresh();
+        });
+    root.addView(connection);
+    notice = ui.text("", 14);
+    notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    notice.setBackground(ui.surface(AwrPalette.INSET, 12));
+    notice.setVisibility(View.GONE);
+    root.addView(notice);
+    content = new FrameLayout(this);
+    root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+    navigation = ui.actions();
+    for (String name : new String[] {"工作台", "会话", "文件", "桌面", "设置"})
+      ui.action(navigation, ui.button(name, () -> navigate(name)));
+    root.addView(navigation);
+    setContentView(root);
+    if (Build.VERSION.SDK_INT >= 33)
+      getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
+    render();
+    refresh();
+  }
 
-    private boolean validEndpoint(String value) {
-        Uri uri = Uri.parse(value);
-        String host = uri.getHost();
-        if(host==null || uri.getUserInfo()!=null || uri.getFragment()!=null || uri.getQuery()!=null)return false;
-        if(BuildConfig.DEBUG && "http".equals(uri.getScheme()) && (host.equals("127.0.0.1")||host.equals("localhost")))return true;
-        return "https".equals(uri.getScheme()) && (host.endsWith(".ts.net") || DEFAULT_ENDPOINT.equals(value));
+  private boolean validEndpoint(String value) {
+    try {
+      Uri uri = Uri.parse(value);
+      String host = uri.getHost();
+      if (host == null
+          || uri.getUserInfo() != null
+          || uri.getQuery() != null
+          || uri.getFragment() != null
+          || !(uri.getPath() == null || uri.getPath().equals("/"))) return false;
+      if (BuildConfig.DEBUG
+          && "http".equals(uri.getScheme())
+          && (host.equals("127.0.0.1") || host.equals("localhost"))) return true;
+      return "https".equals(uri.getScheme()) && host.endsWith(".ts.net");
+    } catch (Exception error) {
+      return false;
     }
-    private boolean trusted(Uri uri) {
-        Uri base=Uri.parse(endpoint);
-        return (sameOrigin(base,uri)||sameOrigin(Uri.parse(HAPPY),uri)) && uri.getUserInfo()==null;
-    }
-    private boolean sameOrigin(Uri a,Uri b){return java.util.Objects.equals(a.getScheme(),b.getScheme()) && java.util.Objects.equals(a.getHost(),b.getHost()) && a.getPort()==b.getPort();}
+  }
 
-    @SuppressLint("SetJavaScriptEnabled") private WebView webView() {
-        WebView web = new WebView(this); web.setBackgroundColor(bg);
-        WebSettings settings=web.getSettings(); settings.setJavaScriptEnabled(true); settings.setDomStorageEnabled(true);
-        settings.setAllowFileAccess(false); settings.setAllowContentAccess(false); settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setJavaScriptCanOpenWindowsAutomatically(false); settings.setSupportMultipleWindows(false);
-        settings.setUserAgentString(settings.getUserAgentString()+" TarsAgentAndroid/0.1");
-        CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
-        web.setWebViewClient(new WebViewClient() {
-            @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
-                Uri uri=request.getUrl();if(!"GET".equals(request.getMethod())||!sameOrigin(Uri.parse(endpoint),uri))return null;
-                String path=uri.getPath();if(path==null)return null;
-                String asset="/".equals(path)?"index.html":path.substring(1);
-                if(!(java.util.Arrays.asList("index.html","boot.js","app.js","workflow-state.js","remote-viewport.js","motion.js","styles.css","icon.svg","manifest.webmanifest","sw.js").contains(asset)||asset.matches("novnc/(core|vendor)/[A-Za-z0-9_/.-]+\\.js"))||asset.contains(".."))return null;
-                String mime=asset.endsWith(".js")?"text/javascript":asset.endsWith(".css")?"text/css":asset.endsWith(".svg")?"image/svg+xml":asset.endsWith(".webmanifest")?"application/manifest+json":"text/html";
-                try{java.util.Map<String,String> headers=new java.util.HashMap<>();headers.put("Cache-Control","no-store");headers.put("X-Content-Type-Options","nosniff");headers.put("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'none'");return new WebResourceResponse(mime,"utf-8",200,"OK",headers,getAssets().open("workbench/"+asset));}catch(java.io.IOException error){return null;}
+  <T> void work(Job<T> job, Done<T> done, Done<Exception> error) {
+    try {
+      workers.execute(
+          () -> {
+            try {
+              T result = job.run();
+              handler.post(
+                  () -> {
+                    if (disposed) return;
+                    try {
+                      done.run(result);
+                    } catch (Exception e) {
+                      toast(e.getMessage());
+                    }
+                  });
+            } catch (Exception exception) {
+              handler.post(
+                  () -> {
+                    if (disposed) return;
+                    try {
+                      error.run(exception);
+                    } catch (Exception e) {
+                      toast(e.getMessage());
+                    }
+                  });
             }
-            @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request) {
-                Uri uri=request.getUrl();
-                if(!request.isForMainFrame())return !trusted(uri) && !"about".equals(uri.getScheme());
-                if(trusted(uri)) {
-                    if(sameOrigin(Uri.parse(endpoint),uri)&&view==happy){select(workbench);workbench.loadUrl(uri.toString());return true;}
-                    if(sameOrigin(Uri.parse(HAPPY),uri) && ("/new".equals(uri.getPath())||"/new/".equals(uri.getPath())||"/new-session".equals(uri.getPath()))) {select(workbench);workbench.loadUrl(endpoint+"#new-task");message("新任务使用本机 Codex 与开发机模型列表");return true;}
-                    if(sameOrigin(Uri.parse(endpoint),uri) && "/api/preview".equals(uri.getPath())) {previewPdf(uri);return true;}
-                    if(sameOrigin(Uri.parse(HAPPY),uri) && view!=happy){select(getHappy());happy.loadUrl(uri.toString());return true;}
-                    return false;
-                }
-                if("https".equals(uri.getScheme())){try{startActivity(new Intent(Intent.ACTION_VIEW,uri));}catch(Exception ignored){message("无法打开外部浏览器");}}
+          });
+    } catch (RejectedExecutionException errorBusy) {
+      try {
+        error.run(new java.io.IOException("正在处理其他请求，请稍后重试"));
+      } catch (Exception ignored) {
+        toast("正在处理其他请求，请稍后重试");
+      }
+    }
+  }
+
+  void toast(String text) {
+    if (disposed) return;
+    notice.setText(text == null ? "操作失败，请重试" : text);
+    notice.setVisibility(View.VISIBLE);
+    handler.removeCallbacks(hideNotice);
+    handler.postDelayed(hideNotice, 5500);
+  }
+
+  private void show(View view) {
+    content.removeAllViews();
+    content.addView(view, new FrameLayout.LayoutParams(-1, -1));
+  }
+
+  private void navigate(String name) {
+    generation++;
+    chatId = null;
+    page = name;
+    closeDialog();
+    render();
+    if (name.equals("会话")) loadSessions();
+    if (name.equals("文件") && status != null) files(directory == null ? rootDirectory() : directory);
+  }
+
+  private void render() {
+    if (page.equals("设置")) {
+      renderSettings();
+      return;
+    }
+    if (page.equals("工作台")) {
+      home();
+      return;
+    }
+    if (status == null) {
+      LinearLayout panel = ui.column();
+      ui.add(panel, ui.title("连接你的开发机"));
+      ui.add(panel, ui.text("手机只负责远程接入，任务和工具都在电脑执行。", 16));
+      ui.add(
+          panel,
+          ui.button(
+              store.cookie().isEmpty() ? "工作台配对" : "重试连接",
+              () -> {
+                if (store.cookie().isEmpty()) pair();
+                else refresh();
+              }));
+      show(ui.scroll(panel));
+      return;
+    }
+    if (page.equals("会话")) {
+      if (chatId != null) loadChat(chatId, true);
+      else renderSessions();
+    } else if (page.equals("文件")) files(directory == null ? rootDirectory() : directory);
+    else if (page.equals("桌面")) tools();
+  }
+
+  private void refresh() {
+    if (refreshing || disposed) return;
+    refreshing = true;
+    connection.setText("连接中…");
+    int current = generation;
+    WorkspaceClient client = api;
+    work(
+        () -> (JSONObject) client.json("api/status", null),
+        result -> {
+          refreshing = false;
+          if (client != api) return;
+          status = result;
+          failures = 0;
+          connection.setText(
+              result.optJSONObject("codexApp") != null
+                      && result.optJSONObject("codexApp").optBoolean("connected")
+                  ? "开发机在线"
+                  : "已配对 · Codex 未连接");
+          if (current == generation) render();
+          if (page.equals("工作台") || page.equals("会话")) loadSessions();
+        },
+        error -> {
+          refreshing = false;
+          if (client != api) return;
+          status = null;
+          failures++;
+          connection.setText(
+              error instanceof WorkspaceClient.Failure
+                      && ((WorkspaceClient.Failure) error).status == 401
+                  ? "需要配对"
+                  : "连接失败 · 重试");
+          if (current == generation) render();
+          if (error instanceof WorkspaceClient.Failure
+              && ((WorkspaceClient.Failure) error).status == 401
+              && store.cookie().isEmpty()
+              && !pairingPrompted
+              && activeDialog == null
+              && page.equals("工作台")) {
+            pairingPrompted = true;
+            pair();
+          }
+          toast(error.getMessage());
+          if (failures >= 3 && !store.cookie().isEmpty()) recover(false, null);
+        });
+  }
+
+  String rootDirectory() {
+    JSONArray roots = status == null ? null : status.optJSONArray("roots");
+    return roots != null && roots.length() > 0 ? roots.optString(0) : "";
+  }
+
+  private void home() {
+    LinearLayout body = ui.column();
+    ui.add(body, ui.title("让工作，继续向前。"));
+    ui.add(body, ui.text("原生 Android 客户端 · 工作机执行", 14));
+    LinearLayout hero = ui.card();
+    ui.add(hero, ui.title("从这里，开始下一项工作"));
+    ui.add(hero, ui.text("保留原有 Codex 会话、模型、权限与本机技能。", 16));
+    ui.add(
+        hero,
+        ui.button(
+            "发起新任务",
+            () -> {
+              if (status == null) {
+                if (store.cookie().isEmpty()) pair();
+                else refresh();
+              } else newTask();
+            }));
+    ui.add(body, hero);
+    for (String[] item :
+        new String[][] {{"已有工作", "会话"}, {"文件预览", "文件"}, {"电脑与浏览器", "桌面"}, {"连接与恢复", "设置"}})
+      ui.add(body, ui.button(item[0], () -> navigate(item[1])));
+    ui.add(body, ui.title("最近的工作"));
+    for (int i = 0; i < Math.min(4, sessions.length()); i++) {
+      JSONObject session = sessions.optJSONObject(i);
+      if (session != null)
+        ui.add(
+            body,
+            ui.button(
+                session.optString("title", "未命名会话"), () -> openChat(session.optString("id"))));
+    }
+    show(ui.scroll(body));
+  }
+
+  private void loadSessions() {
+    int current = generation;
+    WorkspaceClient client = api;
+    work(
+        () -> (JSONObject) client.json("api/codex/threads", null),
+        result -> {
+          if (current != generation || client != api) return;
+          JSONArray combined = new JSONArray();
+          for (String key : new String[] {"pinnedThreads", "threads"}) {
+            JSONArray values = result.optJSONArray(key);
+            if (values != null)
+              for (int i = 0; i < values.length(); i++) {
+                JSONObject row = values.optJSONObject(i);
+                if (row != null
+                    && row.optString("kind").equals("codex")
+                    && row.optString("hostId").equals("local")) combined.put(row);
+              }
+          }
+          sessions = combined;
+          if (page.equals("工作台")) home();
+          else if (chatId == null) renderSessions();
+        },
+        error -> {
+          if (current == generation) toast("会话读取失败：" + error.getMessage());
+        });
+  }
+
+  private void loadHistory() {
+    int current = generation;
+    WorkspaceClient client = api;
+    work(
+        () -> (JSONArray) client.json("api/history", null),
+        rows -> {
+          if (current != generation || client != api) return;
+          sessions = rows;
+          renderSessions();
+        },
+        error -> toast("历史读取失败：" + error.getMessage()));
+  }
+
+  private void renderSessions() {
+    LinearLayout body = ui.column();
+    LinearLayout actions = ui.actions();
+    ui.action(actions, ui.button("发起新任务", this::newTask));
+    ui.action(actions, ui.button("刷新会话", this::loadSessions));
+    ui.add(body, actions);
+    ui.add(body, ui.button("全部历史", this::loadHistory));
+    EditText search = ui.field("搜索会话", "", false);
+    ui.add(body, search);
+    ListView list = new ListView(this);
+    list.setDivider(null);
+    list.setCacheColorHint(AwrPalette.BACKGROUND);
+    body.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+    SessionAdapter adapter = new SessionAdapter();
+    list.setAdapter(adapter);
+    list.setOnItemClickListener(
+        (parent, view, position, id) -> openChat(adapter.rows.get(position).optString("id")));
+    watch(search, text -> adapter.filter(text));
+    show(body);
+  }
+
+  private final class SessionAdapter extends BaseAdapter {
+    final List<JSONObject> rows = new ArrayList<>();
+
+    SessionAdapter() {
+      filter("");
+    }
+
+    void filter(String value) {
+      rows.clear();
+      for (int i = 0; i < sessions.length(); i++) {
+        JSONObject row = sessions.optJSONObject(i);
+        if (row != null
+            && (row.optString("title") + row.optString("cwd"))
+                .toLowerCase(Locale.ROOT)
+                .contains(value.toLowerCase(Locale.ROOT))) rows.add(row);
+      }
+      notifyDataSetChanged();
+    }
+
+    public int getCount() {
+      return rows.size();
+    }
+
+    public Object getItem(int i) {
+      return rows.get(i);
+    }
+
+    public long getItemId(int i) {
+      return i;
+    }
+
+    public View getView(int i, View recycled, android.view.ViewGroup parent) {
+      LinearLayout row;
+      if (recycled instanceof LinearLayout) row = (LinearLayout) recycled;
+      else {
+        row = ui.card();
+        row.addView(ui.title(""));
+        row.addView(ui.text("", 13));
+      }
+      JSONObject value = rows.get(i);
+      ((TextView) row.getChildAt(0)).setText(value.optString("title", "未命名会话"));
+      ((TextView) row.getChildAt(1))
+          .setText(value.optString("status") + " · " + value.optString("cwd"));
+      return row;
+    }
+  }
+
+  void openChat(String id) {
+    if (id.isEmpty()) return;
+    generation++;
+    chatScroll = null;
+    renderedChat = null;
+    chatId = id;
+    chatCursor = null;
+    page = "会话";
+    closeDialog();
+    loadChat(id, true);
+  }
+
+  private void loadChat(String id, boolean first) {
+    int current = generation;
+    WorkspaceClient client = api;
+    String requestedCursor = chatCursor;
+    work(
+        () ->
+            (JSONObject)
+                client.json(
+                    "api/codex/thread/"
+                        + WorkspaceClient.query(id)
+                        + (requestedCursor == null
+                            ? ""
+                            : "?cursor=" + WorkspaceClient.query(requestedCursor)),
+                    null),
+        result -> {
+          if (current != generation
+              || !id.equals(chatId)
+              || client != api
+              || !Objects.equals(requestedCursor, chatCursor)) return;
+          if (!first && activeDialog != null) return;
+          if (!first && result.toString().equals(renderedChat)) return;
+          renderChat(result, id);
+        },
+        error -> {
+          if (current == generation) toast(error.getMessage());
+        });
+  }
+
+  private void renderChat(JSONObject data, String id) {
+    int scrollPosition = chatScroll == null ? 0 : chatScroll.getScrollY();
+    renderedChat = data.toString();
+    LinearLayout body = ui.column();
+    JSONObject thread = data.optJSONObject("thread");
+    ui.add(body, ui.title(thread == null ? "原始会话" : thread.optString("title", "原始会话")));
+    LinearLayout actions = ui.actions();
+    ui.action(actions, ui.button("原始输入框", () -> openDesktop(id)));
+    ui.action(
+        actions,
+        ui.button(
+            chatCursor == null ? "刷新记录" : "最新记录",
+            () -> {
+              generation++;
+              chatCursor = null;
+              chatScroll = null;
+              renderedChat = null;
+              loadChat(id, true);
+            }));
+    ui.action(actions, ui.button("会话列表", () -> navigate("会话")));
+    ui.add(body, actions);
+    ui.add(body, ui.text("记录直接来自本机 Codex。附件、模型、权限、发送和停止请操作原始输入框。", 14));
+    JSONObject paging = data.optJSONObject("page");
+    String next = paging == null ? "" : paging.optString("nextCursor");
+    if (!next.isEmpty())
+      ui.add(
+          body,
+          ui.button(
+              "更早记录",
+              () -> {
+                generation++;
+                chatCursor = next;
+                chatScroll = null;
+                renderedChat = null;
+                loadChat(id, true);
+              }));
+    JSONArray turns = data.optJSONArray("turns");
+    StringBuilder transcript = new StringBuilder();
+    if (turns != null)
+      for (int i = turns.length() - 1; i >= 0; i--) {
+        JSONObject turn = turns.optJSONObject(i);
+        if (turn == null) continue;
+        transcript.append("\n").append(turn.optString("status")).append("\n");
+        JSONArray items = turn.optJSONArray("items");
+        if (items != null)
+          for (int j = 0; j < items.length(); j++) {
+            JSONObject item = items.optJSONObject(j);
+            if (item == null) continue;
+            transcript
+                .append(item.optString("type"))
+                .append(": ")
+                .append(itemText(item))
+                .append("\n\n");
+          }
+      }
+    TextView text = ui.text(transcript.length() == 0 ? "暂无可读取消息" : transcript.toString(), 15);
+    text.setTextIsSelectable(true);
+    ScrollView scroll = new ScrollView(this);
+    scroll.addView(text);
+    body.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    chatScroll = scroll;
+    show(body);
+    scroll.post(() -> scroll.scrollTo(0, scrollPosition));
+  }
+
+  private String itemText(JSONObject item) {
+    String value = item.optString("text");
+    if (!value.isEmpty()) return value;
+    JSONArray content = item.optJSONArray("content");
+    StringBuilder text = new StringBuilder();
+    if (content != null)
+      for (int i = 0; i < content.length(); i++) {
+        JSONObject piece = content.optJSONObject(i);
+        if (piece != null)
+          text.append(piece.optString("text", piece.optString("type"))).append('\n');
+      }
+    return text.length() > 0
+        ? text.toString()
+        : item.optString("output", item.optString("command", item.optString("aggregatedOutput")));
+  }
+
+  void watch(EditText field, java.util.function.Consumer<String> action) {
+    field.addTextChangedListener(
+        new TextWatcher() {
+          public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+          public void onTextChanged(CharSequence s, int start, int before, int count) {
+            try {
+              action.accept(s.toString());
+            } catch (Exception error) {
+              toast(error.getMessage());
+            }
+          }
+
+          public void afterTextChanged(Editable s) {}
+        });
+  }
+
+  void pair() {
+    LinearLayout panel = ui.column();
+    ui.add(panel, ui.title("连接你的开发机"));
+    ui.add(panel, ui.text("输入工作台配对密钥，不是模型 API Key。", 15));
+    EditText key = ui.field("工作台配对密钥", "", false);
+    key.setInputType(
+        android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    ui.add(panel, key);
+    TextView error = ui.text("", 14);
+    ui.add(panel, error);
+    Dialog dialog = sheet(panel);
+    LinearLayout actions = ui.actions();
+    Button submit = ui.button("配对并进入", () -> {});
+    submit.setOnClickListener(
+        v -> {
+          if (key.length() == 0) {
+            error.setText("请输入配对密钥");
+            return;
+          }
+          submit.setEnabled(false);
+          WorkspaceClient client = api;
+          String token = key.getText().toString();
+          work(
+              () -> {
+                client.pair(token);
                 return true;
+              },
+              result -> {
+                if (client != api) return;
+                key.setText("");
+                handler.removeCallbacks(hideNotice);
+                notice.setVisibility(View.GONE);
+                dismiss(dialog, panel);
+                refresh();
+              },
+              exception -> {
+                submit.setEnabled(true);
+                error.setText(exception.getMessage());
+              });
+        });
+    ui.action(actions, ui.button("取消", () -> dismiss(dialog, panel)));
+    ui.action(actions, submit);
+    ui.add(panel, actions);
+    present(dialog, panel);
+  }
+
+  private void settings() {
+    navigate("设置");
+  }
+
+  private void renderSettings() {
+    LinearLayout body = ui.column();
+    ui.add(body, ui.title("连接设置"));
+    EditText address = ui.field("HTTPS 工作台地址", endpoint, false);
+    ui.add(body, address);
+    ui.add(
+        body,
+        ui.button(
+            "保存工作机地址",
+            () -> {
+              String next = address.getText().toString().trim();
+              if (!next.endsWith("/")) next += "/";
+              if (!validEndpoint(next)) {
+                toast("请输入有效的 Tailscale HTTPS 地址");
+                return;
+              }
+              if (next.equals(endpoint)) {
+                toast("工作机地址已保存");
+                return;
+              }
+              closeDialog();
+              api.close();
+              endpoint = next;
+              getPreferences(0).edit().putString("endpoint", next).apply();
+              store = new NativeStore(this, next);
+              api = new WorkspaceClient(next, store);
+              status = null;
+              sessions = new JSONArray();
+              directory = null;
+              chatId = null;
+              generation++;
+              refresh();
+            }));
+    ui.add(body, ui.text("当前端点的配对与草稿独立保存。任务及全部工具在工作机运行。", 15));
+    ui.add(body, ui.button("工作台配对", this::pair));
+    ui.add(body, ui.button("工作服务状态", () -> recover(false, null)));
+    ui.add(
+        body,
+        ui.button(
+            "重启工作服务",
+            () -> confirm("重启工作服务", "远程画面将断开，电脑 Codex 与原有任务保持运行。", () -> recover(true, null))));
+    ui.add(
+        body,
+        ui.button(
+            "断开此设备",
+            () ->
+                confirm(
+                    "断开此设备",
+                    "撤销当前工作台配对，不删除电脑会话。",
+                    () ->
+                        work(
+                            () -> api.json("api/logout", new JSONObject()),
+                            result -> {
+                              store.cookie("");
+                              status = null;
+                              connection.setText("需要配对");
+                              render();
+                            },
+                            error -> toast(error.getMessage())))));
+    ui.add(
+        body,
+        ui.text(
+            "原生 Android · "
+                + BuildConfig.VERSION_NAME
+                + "\n模型与技能：开发机原有 Codex 配置\n桌面：原生 RFB / Canvas\n文件：原生文本、图片与 PDF",
+            14));
+    show(ui.scroll(body));
+  }
+
+  private void recover(boolean manual, String token) {
+    WorkspaceClient client = api;
+    work(
+        () -> {
+          JSONObject health = (JSONObject) client.recovery("status", null, token);
+          if (manual || (!health.optBoolean("ok") && failures >= 3)) {
+            String key = "recoveryId";
+            String request = store.get(key);
+            if (request.isEmpty()) {
+              request = UUID.randomUUID().toString();
+              store.put(key, request);
             }
-            @Override public void doUpdateVisitedHistory(WebView view,String url,boolean reload){if(view==workbench&&sameOrigin(Uri.parse(endpoint),Uri.parse(url)))workbenchUrl=url;}
-            @Override public void onPageStarted(WebView view,String url,Bitmap icon){if(view==active){status.setText("连接中…");progress.setVisibility(View.VISIBLE);}}
-            @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){recoverRenderer(view);return true;}
-            @Override public void onPageFinished(WebView view,String url){if(view==workbench&&sameOrigin(Uri.parse(endpoint),Uri.parse(url)))workbenchUrl=url;if(view==happy&&sameOrigin(Uri.parse(HAPPY),Uri.parse(url)))happyUrl=url;CookieManager.getInstance().flush();if(sameOrigin(Uri.parse(HAPPY),Uri.parse(url)))view.evaluateJavascript(happyRoutingScript(),null);if(view==active){boolean sessions=view==happy||"sessions".equals(Uri.parse(url).getFragment());workTab.setSelected(!sessions);happyTab.setSelected(sessions);status.setText(Uri.parse(url).getHost());progress.setVisibility(View.GONE);}}
-            @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){if(request.isForMainFrame()&&view==active){status.setText(R.string.connection_failed);progress.setVisibility(View.GONE);}}
-            @Override public void onReceivedSslError(WebView view,SslErrorHandler handler,SslError error){handler.cancel();if(view==active)status.setText(R.string.certificate_failed);}
+            JSONObject result =
+                (JSONObject)
+                    client.recovery(
+                        "restart",
+                        new JSONObject()
+                            .put("requestId", request)
+                            .put("reason", manual ? "manual" : "auto"),
+                        token);
+            store.remove(key);
+            return result;
+          }
+          return health;
+        },
+        result -> {
+          if (client != api) return;
+          toast(result.optBoolean("ok") ? "工作服务正常" : "恢复请求已处理，请稍后刷新");
+          if (manual || failures >= 3) handler.postDelayed(this::refresh, 2000);
+        },
+        error -> toast("恢复入口：" + error.getMessage()));
+  }
+
+  void newTask() {
+    new NativeTaskComposer(this).open();
+  }
+
+  void choice(String title, List<String> values, java.util.function.Consumer<String> selected) {
+    LinearLayout panel = ui.column();
+    ui.add(panel, ui.title(title));
+    Dialog dialog = sheet(panel, false);
+    for (String value : values)
+      ui.add(
+          panel,
+          ui.button(
+              value,
+              () -> {
+                selected.accept(value);
+                dismiss(dialog, panel);
+              }));
+    ui.add(panel, ui.button("取消", () -> dismiss(dialog, panel)));
+    present(dialog, panel);
+  }
+
+  private void files(String path) {
+    if (status == null) {
+      render();
+      return;
+    }
+    directory = path;
+    int current = generation;
+    WorkspaceClient client = api;
+    work(
+        () -> (JSONArray) client.json("api/files?path=" + WorkspaceClient.query(path), null),
+        rows -> {
+          if (current != generation
+              || client != api
+              || !page.equals("文件")
+              || !path.equals(directory)) return;
+          LinearLayout body = ui.column();
+          EditText field = ui.field("工作目录", path, false);
+          ui.add(body, field);
+          LinearLayout actions = ui.actions();
+          ui.action(actions, ui.button("打开目录", () -> files(field.getText().toString())));
+          ui.action(
+              actions,
+              ui.button(
+                  "上一级",
+                  () -> {
+                    int index = path.lastIndexOf('/');
+                    if (index > 0) files(path.substring(0, index));
+                  }));
+          ui.add(body, actions);
+          ListView list = new ListView(this);
+          list.setDivider(null);
+          list.setAdapter(
+              new BaseAdapter() {
+                public int getCount() {
+                  return rows.length();
+                }
+
+                public Object getItem(int i) {
+                  return rows.optJSONObject(i);
+                }
+
+                public long getItemId(int i) {
+                  return i;
+                }
+
+                public View getView(int i, View recycled, ViewGroup parent) {
+                  TextView text =
+                      recycled instanceof TextView ? (TextView) recycled : ui.text("", 16);
+                  JSONObject row = rows.optJSONObject(i);
+                  text.setText(
+                      (row.optBoolean("directory") ? "▤ " : "")
+                          + row.optString("name")
+                          + "\n"
+                          + (row.optBoolean("directory")
+                              ? "目录"
+                              : row.optLong("size") / 1024 + " KB"));
+                  text.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14));
+                  return text;
+                }
+              });
+          list.setOnItemClickListener(
+              (p, v, i, id) -> {
+                JSONObject file = rows.optJSONObject(i);
+                if (file.optBoolean("directory")) files(file.optString("path"));
+                else preview(file.optString("path"));
+              });
+          body.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+          show(body);
+        },
+        error -> toast(error.getMessage()));
+  }
+
+  void preview(String path) {
+    new NativeDocuments(this).open(path);
+  }
+
+  private void tools() {
+    LinearLayout body = ui.column();
+    ui.add(body, ui.title("电脑与浏览器"));
+    ui.add(body, ui.button("开发机实时桌面", () -> openDesktop("desktop")));
+    ui.add(body, ui.button("浏览器标签页", this::browserTabs));
+    ui.add(body, ui.button("待确认操作", this::approvals));
+    ui.add(body, ui.text("原生桌面画面同步电脑原始控件，操作仍在工作机执行。", 15));
+    JSONArray integrations = status.optJSONArray("integrations");
+    if (integrations != null)
+      for (int i = 0; i < integrations.length(); i++) {
+        JSONObject item = integrations.optJSONObject(i);
+        ui.add(body, ui.text(item.optString("name") + "\n" + item.optString("state"), 14));
+      }
+    show(ui.scroll(body));
+  }
+
+  private void browserTabs() {
+    work(
+        () ->
+            (JSONObject)
+                api.json(
+                    "api/tools",
+                    new JSONObject()
+                        .put("name", "browser_tabs")
+                        .put("arguments", new JSONObject())),
+        result -> {
+          JSONArray items = result.optJSONArray("content");
+          JSONArray tabs = new JSONArray(items.optJSONObject(0).optString("text", "[]"));
+          LinearLayout panel = ui.column();
+          ui.add(panel, ui.title("开发机浏览器"));
+          Dialog dialog = sheet(panel);
+          WorkspaceClient browserClient = api;
+          ImageView preview = new ImageView(this);
+          preview.setAdjustViewBounds(true);
+          final Bitmap[] displayed = {null};
+          dialog.setOnDismissListener(
+              d -> {
+                dialogs.remove(dialog);
+                if (activeDialog == dialog) activeDialog = null;
+                preview.setImageDrawable(null);
+                if (displayed[0] != null) displayed[0].recycle();
+              });
+          for (int i = 0; i < Math.min(128, tabs.length()); i++) {
+            JSONObject tab = tabs.optJSONObject(i);
+            ui.add(
+                panel,
+                ui.button(
+                    tab.optString("title", tab.optString("url")),
+                    () ->
+                        work(
+                            () ->
+                                (JSONObject)
+                                    browserClient.json(
+                                        "api/tools",
+                                        new JSONObject()
+                                            .put("name", "browser_screenshot")
+                                            .put(
+                                                "arguments",
+                                                new JSONObject().put("tab", tab.optInt("id")))),
+                            shot -> {
+                              if (!dialog.isShowing() || browserClient != api) return;
+                              JSONArray blocks = shot.optJSONArray("content");
+                              for (int j = 0; j < blocks.length(); j++) {
+                                JSONObject block = blocks.optJSONObject(j);
+                                if (block.optString("type").equals("image")) {
+                                  byte[] bytes =
+                                      android.util.Base64.decode(
+                                          block.optString("data"), android.util.Base64.DEFAULT);
+                                  BitmapFactory.Options options = new BitmapFactory.Options();
+                                  options.inJustDecodeBounds = true;
+                                  BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+                                  options.inSampleSize = 1;
+                                  while ((long) Math.max(1, options.outWidth / options.inSampleSize)
+                                          * Math.max(1, options.outHeight / options.inSampleSize)
+                                      > 4 * 1024 * 1024) options.inSampleSize *= 2;
+                                  options.inJustDecodeBounds = false;
+                                  Bitmap bitmap =
+                                      BitmapFactory.decodeByteArray(
+                                          bytes, 0, bytes.length, options);
+                                  if (bitmap == null) throw new IOException("浏览器图片不可读取");
+                                  Bitmap previous = displayed[0];
+                                  displayed[0] = bitmap;
+                                  preview.setImageBitmap(bitmap);
+                                  if (preview.getParent() == null) ui.add(panel, preview);
+                                  if (previous != null) previous.recycle();
+                                  break;
+                                }
+                              }
+                            },
+                            error -> toast(error.getMessage()))));
+          }
+          ui.add(panel, ui.button("关闭", () -> dismiss(dialog, panel)));
+          present(dialog, panel);
+        },
+        error -> toast(error.getMessage()));
+  }
+
+  private void approvals() {
+    work(
+        () -> (JSONArray) api.json("api/approvals", null),
+        rows -> {
+          LinearLayout panel = ui.column();
+          ui.add(panel, ui.title("待确认操作"));
+          Dialog dialog = sheet(panel);
+          if (rows.length() == 0) ui.add(panel, ui.text("当前没有待确认操作", 16));
+          for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            ui.add(panel, ui.text(row.optString("name") + "\n" + row.opt("args"), 15));
+            LinearLayout actions = ui.actions();
+            for (boolean allow : new boolean[] {false, true})
+              ui.action(
+                  actions,
+                  ui.button(
+                      allow ? "批准执行" : "拒绝",
+                      () ->
+                          work(
+                              () ->
+                                  api.json(
+                                      "api/approvals",
+                                      new JSONObject()
+                                          .put("id", row.optString("id"))
+                                          .put("allow", allow)),
+                              result -> {
+                                dismiss(dialog, panel);
+                                toast("已处理审批");
+                              },
+                              error -> toast(error.getMessage()))));
+            ui.add(panel, actions);
+          }
+          ui.add(panel, ui.button("关闭", () -> dismiss(dialog, panel)));
+          present(dialog, panel);
+        },
+        error -> toast(error.getMessage()));
+  }
+
+  private void openDesktop(String id) {
+    closeDialog();
+    LinearLayout panel = ui.column();
+    ui.add(panel, ui.title("桌面原始输入框"));
+    TextView label = ui.text("连接中…", 13);
+    ui.add(panel, label);
+    NativeDesktopView viewport = new NativeDesktopView(this);
+    panel.addView(
+        viewport,
+        new LinearLayout.LayoutParams(
+            -1,
+            Math.max(
+                ui.dp(240),
+                Math.min(
+                    ui.dp(500), getResources().getDisplayMetrics().heightPixels - ui.dp(340)))));
+    LinearLayout actions = ui.actions();
+    ui.action(actions, ui.button("实际大小", viewport::fit));
+    Button mode =
+        ui.button(
+            "切回操作",
+            () -> {
+              viewport.pan(!viewport.pan());
+            });
+    mode.setOnClickListener(
+        v -> {
+          viewport.pan(!viewport.pan());
+          mode.setText(viewport.pan() ? "切回操作" : "拖动画面");
         });
-        web.setWebChromeClient(new WebChromeClient(){
-            @Override public boolean onJsAlert(WebView view,String url,String message,JsResult result){return jsDialog(view,url,message,null,result,null);}
-            @Override public boolean onJsConfirm(WebView view,String url,String message,JsResult result){return jsDialog(view,url,message,null,result,Boolean.TRUE);}
-            @Override public boolean onJsPrompt(WebView view,String url,String message,String initial,JsPromptResult result){return jsDialog(view,url,message,initial,result,Boolean.TRUE);}
-            @Override public void onProgressChanged(WebView view,int value){if(view==active)progress.setProgress(value);}
-            @Override public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> callback,FileChooserParams params){
-                if(view.getUrl()==null||!trusted(Uri.parse(view.getUrl())))return false;
-                if(fileChooser!=null)fileChooser.onReceiveValue(null);fileChooser=callback;
-                Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);intent.setType("*/*");intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,params.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE);
-                try{startActivityForResult(intent,7);}catch(Exception e){fileChooser.onReceiveValue(null);fileChooser=null;}return true;
+    ui.action(actions, mode);
+    ui.action(actions, ui.button("Enter", () -> viewport.press(0xff0d)));
+    ui.action(actions, ui.button("Esc", () -> viewport.press(0xff1b)));
+    Button full = ui.button("全屏", () -> {});
+    ui.action(actions, full);
+    ui.add(panel, actions);
+    EditText text = ui.field("填入原始输入框", store.get("remote-" + id), true);
+    ui.add(panel, text);
+    watch(text, value -> store.put("remote-" + id, value));
+    Button fill = ui.button("填入", () -> {});
+    fill.setEnabled(false);
+    ui.add(panel, fill);
+    Dialog dialog = sheet(panel);
+    DesktopSession session = new DesktopSession(id, viewport, label, fill, dialog);
+    desktop = session;
+    full.setOnClickListener(
+        v -> {
+          if (session.fullscreen == null)
+            session.fullscreen =
+                new NativeFullscreen(
+                    this,
+                    viewport,
+                    label,
+                    text,
+                    fill,
+                    () -> {
+                      session.fullscreen = null;
+                      mode.setText(viewport.pan() ? "切回操作" : "拖动画面");
+                      ((NativeSheet) dialog).accessibility(true);
+                    });
+          ((NativeSheet) dialog).accessibility(false);
+        });
+    viewport.failure(
+        message -> {
+          if (!session.closed) {
+            session.live = false;
+            fill.setEnabled(false);
+            label.setText(message);
+          }
+        });
+    fill.setOnClickListener(
+        v -> {
+          if (text.length() == 0) return;
+          fill.setEnabled(false);
+          String draft = text.getText().toString();
+          String lease = session.lease;
+          WorkspaceClient client = session.client;
+          work(
+              () ->
+                  (JSONObject)
+                      client.json(
+                          "api/remote/text",
+                          new JSONObject().put("lease", lease).put("text", draft)),
+              receipt -> {
+                if (session.closed || client != api) return;
+                if (!id.equals(receipt.optString("threadId"))) {
+                  label.setText("输入目标不一致，请重新连接");
+                  return;
+                }
+                if (text.getText().toString().equals(draft)) text.setText("");
+                label.setText("文字已填入，请点击电脑原始发送按钮");
+                fill.setEnabled(true);
+              },
+              error -> {
+                if (!session.closed) {
+                  label.setText(error.getMessage());
+                  fill.setEnabled(session.live);
+                }
+              });
+        });
+    LinearLayout bottom = ui.actions();
+    ui.action(
+        bottom,
+        ui.button(
+            "重新连接",
+            () -> {
+              dismiss(dialog, panel);
+              openDesktop(id);
+            }));
+    ui.action(bottom, ui.button("关闭", () -> dismiss(dialog, panel)));
+    ui.add(panel, bottom);
+    dialog.setOnDismissListener(
+        d -> {
+          if (activeDialog == dialog) activeDialog = null;
+          session.close();
+          if (desktop == session) desktop = null;
+        });
+    present(dialog, panel);
+    session.open();
+  }
+
+  private final class DesktopSession {
+    final String id, controller = UUID.randomUUID().toString();
+    final long sequence = 1;
+    final NativeDesktopView viewport;
+    final TextView label;
+    final Button fill;
+    final Dialog dialog;
+    final WorkspaceClient client = api;
+    String lease, password;
+    RfbClient rfb;
+    NativeFullscreen fullscreen;
+    boolean closed, live;
+    final java.util.concurrent.atomic.AtomicBoolean paintQueued =
+        new java.util.concurrent.atomic.AtomicBoolean();
+    int retries, connectionGeneration;
+    final Runnable retry = () -> connect();
+
+    DesktopSession(
+        String id, NativeDesktopView viewport, TextView label, Button fill, Dialog dialog) {
+      this.id = id;
+      this.viewport = viewport;
+      this.label = label;
+      this.fill = fill;
+      this.dialog = dialog;
+    }
+
+    void open() {
+      work(
+          () ->
+              (JSONObject)
+                  client.json(
+                      "api/remote/open",
+                      new JSONObject()
+                          .put("id", id)
+                          .put("controllerId", controller)
+                          .put("seq", sequence)),
+          connection -> {
+            if (closed) {
+              release(connection.optString("lease"));
+              return;
             }
+            if (!id.equals(connection.optString("threadId"))) throw new IOException("会话连接目标不一致");
+            lease = connection.optString("lease");
+            password = connection.optString("password");
+            connect();
+          },
+          error -> {
+            if (!closed) label.setText(error.getMessage());
+          });
+    }
+
+    void connect() {
+      if (closed || lease == null) return;
+      live = false;
+      fill.setEnabled(false);
+      label.setText("画面加载中…");
+      if (rfb != null) rfb.close();
+      int attempt = ++connectionGeneration;
+      RfbClient next =
+          new RfbClient(
+              new RfbClient.Listener() {
+                public void frame() {
+                  if (!paintQueued.compareAndSet(false, true)) return;
+                  viewport.postOnAnimation(
+                      () -> {
+                        paintQueued.set(false);
+                        if (closed || attempt != connectionGeneration) return;
+                        viewport.invalidate();
+                      });
+                }
+
+                public void failed(String message) {
+                  handler.post(
+                      () -> {
+                        if (closed || attempt != connectionGeneration) return;
+                        live = false;
+                        fill.setEnabled(false);
+                        label.setText(message + " · 正在重连");
+                        if (++retries <= 5)
+                          handler.postDelayed(retry, Math.min(15000, 1000L << (retries - 1)));
+                        else label.setText("连接未恢复，请重新连接当前会话");
+                      });
+                }
+              });
+      // Callback identity is guarded through this session; old sockets are closed before retry.
+      rfb = next;
+      viewport.bind(next);
+      viewport.firstFrame(
+          () -> {
+            if (closed || attempt != connectionGeneration) return;
+            live = true;
+            retries = 0;
+            label.setText("实时连接 · " + id);
+            fill.setEnabled(true);
+          });
+      next.connect(MainActivity.this, client.endpoint, lease, store.cookie(), password);
+    }
+
+    void release(String value) {
+      if (value == null || value.isEmpty()) return;
+      work(
+          () ->
+              client.json(
+                  "api/remote/close",
+                  new JSONObject()
+                      .put("controllerId", controller)
+                      .put("seq", sequence)
+                      .put("lease", value)),
+          result -> {},
+          error -> {});
+    }
+
+    void close() {
+      if (closed) return;
+      closed = true;
+      if (fullscreen != null) fullscreen.close();
+      handler.removeCallbacks(retry);
+      if (rfb != null) rfb.close();
+      viewport.dispose();
+      release(lease);
+    }
+  }
+
+  Dialog sheet(LinearLayout panel) {
+    return sheet(panel, true);
+  }
+
+  Dialog sheet(LinearLayout panel, boolean replace) {
+    if (replace) closeDialog();
+    Dialog dialog = new NativeSheet(this, panel);
+    dialog.setOnDismissListener(
+        d -> {
+          dialogs.remove(dialog);
+          if (activeDialog == dialog) activeDialog = null;
         });
-        web.setDownloadListener((url,agent,disposition,mime,length)->{Uri uri=Uri.parse(url);if(trusted(uri)&&"application/pdf".equals(mime))previewPdf(uri);else message("请在文件预览中打开此文件");});
-        return web;
+    if (replace) activeDialog = dialog;
+    return dialog;
+  }
+
+  void present(Dialog dialog, LinearLayout panel) {
+    dialog.show();
+    panel.setBackground(ui.surface(AwrPalette.BACKGROUND, 24));
+    panel.setTranslationY(ui.dp(36));
+    panel.setScaleX(.94f);
+    panel.setScaleY(.94f);
+    panel
+        .animate()
+        .translationY(0)
+        .scaleX(1)
+        .scaleY(1)
+        .setDuration(260)
+        .setInterpolator(new OvershootInterpolator(.65f))
+        .withLayer()
+        .start();
+  }
+
+  void dismiss(Dialog dialog, LinearLayout panel) {
+    if (!dialog.isShowing()) return;
+    panel.animate().cancel();
+    panel
+        .animate()
+        .translationY(ui.dp(36))
+        .scaleX(.94f)
+        .scaleY(.94f)
+        .setDuration(200)
+        .setInterpolator(new AccelerateInterpolator())
+        .withLayer()
+        .withEndAction(dialog::dismiss)
+        .start();
+  }
+
+  boolean hasSheets() {
+    return !dialogs.isEmpty();
+  }
+
+  void sheetOpened(NativeSheet sheet) {
+    // Cache only the stationary phone page behind modal overlays, never the live desktop.
+    if (dialogs.isEmpty()) root.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+    for (Dialog dialog : dialogs)
+      if (dialog instanceof NativeSheet) ((NativeSheet) dialog).accessibility(false);
+    dialogs.add(sheet);
+    root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+  }
+
+  void sheetClosed(NativeSheet sheet) {
+    dialogs.remove(sheet);
+    Dialog last = null;
+    for (Dialog dialog : dialogs) last = dialog;
+    if (last instanceof NativeSheet) ((NativeSheet) last).accessibility(true);
+    if (dialogs.isEmpty()) {
+      root.setLayerType(View.LAYER_TYPE_NONE, null);
+      root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
-    /** A dead system renderer must not take the native shell down or retry endlessly. */
-    private void recoverRenderer(WebView broken){
-        if(disposed)return;boolean wasWorkbench=broken==workbench,wasActive=broken==active;if(wasActive)active=null;
-        if(broken.getParent() instanceof android.view.ViewGroup parent)parent.removeView(broken);broken.destroy();
-        if(wasWorkbench)workbench=null;else if(broken==happy)happy=null;
-        if(fileChooser!=null){fileChooser.onReceiveValue(null);fileChooser=null;}
-        long now=android.os.SystemClock.elapsedRealtime();if(now-rendererFailureStart>300000){rendererFailureStart=now;rendererFailures=0;}rendererFailures++;
-        content.post(()->{if(disposed)return;if(rendererFailures>3){showRendererFailure();return;}WebView replacement=webView();content.addView(replacement,new FrameLayout.LayoutParams(-1,-1));if(wasWorkbench)workbench=replacement;else happy=replacement;if(wasActive)select(replacement);else replacement.setVisibility(View.GONE);replacement.loadUrl(wasWorkbench?workbenchUrl:happyUrl);message("界面渲染已恢复，已提交任务继续在电脑执行");});
+  }
+
+  private void closeDialog() {
+    for (Dialog dialog : new HashSet<>(dialogs)) dialog.dismiss();
+    dialogs.clear();
+    activeDialog = null;
+  }
+
+  private void confirm(String title, String body, Runnable action) {
+    LinearLayout panel = ui.column();
+    ui.add(panel, ui.title(title));
+    ui.add(panel, ui.text(body, 16));
+    Dialog dialog = sheet(panel);
+    LinearLayout buttons = ui.actions();
+    ui.action(buttons, ui.button("取消", () -> dismiss(dialog, panel)));
+    ui.action(
+        buttons,
+        ui.button(
+            "确定",
+            () -> {
+              dismiss(dialog, panel);
+              action.run();
+            }));
+    ui.add(panel, buttons);
+    present(dialog, panel);
+  }
+
+  private void schedulePoll() {
+    handler.removeCallbacks(poll);
+    handler.postDelayed(poll, 5000);
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    resumed = true;
+    schedulePoll();
+  }
+
+  @Override
+  protected void onPause() {
+    super.onPause();
+    resumed = false;
+    handler.removeCallbacks(poll);
+    if (desktop != null) closeDialog();
+  }
+
+  @Override
+  protected void onSaveInstanceState(Bundle state) {
+    state.putString("page", page);
+    state.putString("chatId", chatId);
+    state.putString("directory", directory);
+    super.onSaveInstanceState(state);
+  }
+
+  private void back() {
+    if (desktop != null && desktop.fullscreen != null) {
+      desktop.fullscreen.close();
+      return;
     }
-    private void showRendererFailure(){
-        if(rendererFailurePanel!=null)return;
-        LinearLayout panel=panel();panel.addView(text("界面暂时无法恢复",20));panel.addView(text("电脑上的任务继续执行。请重试界面；连续失败时更新系统 WebView。",16));
-        Button retry=button("重试界面","重新创建界面渲染器");panel.addView(retry);rendererFailurePanel=panel;content.addView(panel,new FrameLayout.LayoutParams(-1,-1));retry.setOnClickListener(v->{content.removeView(panel);rendererFailurePanel=null;rendererFailures=0;if(workbench==null){workbench=webView();content.addView(workbench,new FrameLayout.LayoutParams(-1,-1));}select(workbench);workbench.loadUrl(workbenchUrl);});status.setText("界面恢复失败");
+    if (!dialogs.isEmpty()) {
+      Dialog last = null;
+      for (Dialog dialog : dialogs) last = dialog;
+      if (last != null) last.cancel();
+      return;
     }
-    @Override protected void onSaveInstanceState(Bundle out){if(workbench!=null&&workbench.getUrl()!=null&&sameOrigin(Uri.parse(endpoint),Uri.parse(workbench.getUrl())))workbenchUrl=workbench.getUrl();out.putString("workbenchUrl",workbenchUrl);out.putString("happyUrl",happyUrl);super.onSaveInstanceState(out);}
-    private void openWorkbench(String page){if(rendererFailurePanel!=null){content.removeView(rendererFailurePanel);rendererFailurePanel=null;}if(workbench==null){rendererFailures=0;workbench=webView();content.addView(workbench,new FrameLayout.LayoutParams(-1,-1));}select(workbench);workbench.loadUrl(endpoint+"#"+page);}
-    private WebView getHappy(){if(happy==null){happy=webView();content.addView(happy,new FrameLayout.LayoutParams(-1,-1));}return happy;}
-    private void select(WebView web){if(web==null){showRendererFailure();return;}active=web;if(workbench!=null)workbench.setVisibility(web==workbench?View.VISIBLE:View.GONE);if(happy!=null)happy.setVisibility(web==happy?View.VISIBLE:View.GONE);if(workTab!=null)workTab.setSelected(web==workbench);if(happyTab!=null)happyTab.setSelected(web==happy);status.setText(web.getUrl()==null?"":Uri.parse(web.getUrl()).getHost());}
-    private void settings(){
-        LinearLayout panel=panel();TextView title=text("连接设置",20);panel.addView(title);
-        EditText address=field();address.setText(endpoint);address.setTextSize(16);address.setSingleLine(true);address.setInputType(17);address.setHint("HTTPS 工作台地址");panel.addView(address,new LinearLayout.LayoutParams(-1,dp(64)));
-        TextView error=text("",13);error.setTextColor(Color.rgb(140,107,77));error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);panel.addView(error);
-        Dialog dialog=sheet(panel);
-        LinearLayout actions=new LinearLayout(this);Button cancel=button("取消","取消设置");cancel.setOnClickListener(v->dismiss(dialog,panel));actions.addView(cancel,new LinearLayout.LayoutParams(0,dp(48),1));
-        Button save=button("保存","保存连接地址");save.setOnClickListener(v->{String next=address.getText().toString().trim();if(!next.endsWith("/"))next+="/";if(!validEndpoint(next)){error.setText("请输入有效的 Tailscale HTTPS 地址");return;}endpoint=next;getPreferences(0).edit().putString("endpoint",next).apply();select(workbench);workbench.loadUrl(endpoint);dismiss(dialog,panel);});actions.addView(save,new LinearLayout.LayoutParams(0,dp(48),1));panel.addView(actions);
-        dialog.show();dialog.getWindow().setLayout(-1,-2);animate(panel,true);
+    if (chatId != null || !page.equals("工作台")) {
+      navigate("工作台");
+      return;
     }
-    // Bounded error decoding also supports the declared Android 8 minimum.
-    private static String readErrorBody(InputStream stream) throws java.io.IOException {
-        byte[] buffer=new byte[8192];int size=0;
-        try(InputStream input=stream){while(size<buffer.length){int count=input.read(buffer,size,buffer.length-size);if(count<0)break;size+=count;}}
-        return new String(buffer,0,size,java.nio.charset.StandardCharsets.UTF_8);
-    }
-    private void previewPdf(Uri uri){
-        if(!sameOrigin(Uri.parse(endpoint),uri))return;
-        String cookie=CookieManager.getInstance().getCookie(uri.toString());
-        LinearLayout panel=panel();TextView title=text("PDF 预览",20);panel.addView(title);
-        TextView label=text("加载中…",12);panel.addView(label);ImageView image=new ImageView(this);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);panel.addView(image,new LinearLayout.LayoutParams(-1,Math.max(dp(120),Math.min(dp(400),getResources().getDisplayMetrics().heightPixels-dp(260)))));
-        LinearLayout actions=new LinearLayout(this);Button previous=button("←","上一页"),next=button("→","下一页"),close=button("关闭","关闭预览");actions.addView(previous);actions.addView(next);actions.addView(close);panel.addView(actions);
-        Dialog dialog=sheet(panel);PdfState pdf=new PdfState();previous.setEnabled(false);next.setEnabled(false);close.setOnClickListener(v->dismiss(dialog,panel));dialog.setOnDismissListener(d->{dialogs.remove(dialog);pdf.closed=true;cancellation.execute(()->{if(pdf.connection!=null)pdf.connection.disconnect();synchronized(pdf){pdf.pages.evictAll();try{if(pdf.renderer!=null)pdf.renderer.close();if(pdf.descriptor!=null)pdf.descriptor.close();if(pdf.file!=null)pdf.file.delete();}catch(Exception ignored){}}});});
-        previous.setOnClickListener(v->{pdf.index--;renderPdf(pdf,image,label,previous,next);});next.setOnClickListener(v->{pdf.index++;renderPdf(pdf,image,label,previous,next);});dialog.show();dialog.getWindow().setLayout(-1,-2);animate(panel,true);
-        worker.execute(()->{
-            HttpURLConnection connection=null;
-            try{
-                connection=(HttpURLConnection)new URL(uri.toString()).openConnection();pdf.connection=connection;if(pdf.closed)return;connection.setInstanceFollowRedirects(false);connection.setConnectTimeout(15000);connection.setReadTimeout(60000);if(cookie!=null)connection.setRequestProperty("Cookie",cookie);
-                int code=connection.getResponseCode();if(code!=200){String error=code==401?"配对已过期，请重新连接":"PDF 加载失败（"+code+"）";if(connection.getErrorStream()!=null){String detail=readErrorBody(connection.getErrorStream());try{error=new org.json.JSONObject(detail).optString("error",error);}catch(org.json.JSONException ignored){}}throw new Exception(error);}if(connection.getContentType()==null||!connection.getContentType().startsWith("application/pdf"))throw new Exception("文件不是可预览的 PDF");
-                File file=File.createTempFile("preview-",".pdf",getCacheDir());pdf.file=file;
-                try(InputStream input=connection.getInputStream();FileOutputStream output=new FileOutputStream(file)){byte[] buffer=new byte[16384];long size=0;int read;while((read=input.read(buffer))!=-1){if(pdf.closed)throw new java.io.InterruptedIOException("预览已取消");size+=read;if(size>32L*1024*1024)throw new Exception("PDF 超过 32 MB");output.write(buffer,0,read);}}
-                synchronized(pdf){if(pdf.closed)return;pdf.descriptor=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY);pdf.renderer=new PdfRenderer(pdf.descriptor);}
-                runOnUiThread(()->{if(!pdf.closed)renderPdf(pdf,image,label,previous,next);});
-            }catch(Exception e){if(BuildConfig.DEBUG)android.util.Log.w("TarsAgentPdf",e.getClass().getSimpleName()+": "+e.getMessage());runOnUiThread(()->{if(!pdf.closed)label.setText(pdf.descriptor!=null&&pdf.renderer==null?getString(R.string.pdf_unreadable):e.getMessage());});}finally{if(connection!=null)connection.disconnect();if(pdf.closed&&pdf.file!=null)pdf.file.delete();}
-        });
-    }
-    private void renderPdf(PdfState pdf,ImageView image,TextView label,Button previous,Button next){
-        previous.setEnabled(false);next.setEnabled(false);worker.execute(()->{try{synchronized(pdf){if(pdf.closed||pdf.renderer==null)return;int count=pdf.renderer.getPageCount();pdf.index=Math.max(0,Math.min(pdf.index,count-1));int index=pdf.index;Bitmap bitmap=pdf.pages.get(index);if(bitmap==null){try(PdfRenderer.Page page=pdf.renderer.openPage(index)){int width=Math.min(1200,getResources().getDisplayMetrics().widthPixels),height=Math.min(2000,(int)((float)width/page.getWidth()*page.getHeight()));bitmap=Bitmap.createBitmap(width,Math.max(1,height),Bitmap.Config.ARGB_8888);bitmap.eraseColor(Color.WHITE);page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);}pdf.pages.put(index,bitmap);}Bitmap rendered=bitmap;runOnUiThread(()->{if(pdf.closed||pdf.index!=index)return;image.setImageBitmap(rendered);label.setText(getString(R.string.page_count,index+1,count));previous.setEnabled(index>0);next.setEnabled(index<count-1);});}}catch(Exception e){runOnUiThread(()->label.setText(R.string.pdf_unreadable));}});
-    }
-    private static class PdfState{volatile HttpURLConnection connection;final android.util.LruCache<Integer,Bitmap> pages=new android.util.LruCache<Integer,Bitmap>(24*1024*1024){@Override protected int sizeOf(Integer key,Bitmap bitmap){return bitmap.getAllocationByteCount();}};File file;ParcelFileDescriptor descriptor;PdfRenderer renderer;volatile boolean closed;int index;}
-    private GradientDrawable surface(int color,int radius){GradientDrawable shape=new GradientDrawable();shape.setColor(color);shape.setCornerRadius(dp(radius));shape.setStroke(dp(1),Color.rgb(216,224,232));return shape;}
-    private EditText field(){EditText field=new EditText(this);field.setTextColor(ink);field.setHintTextColor(Color.rgb(117,133,147));field.setTextSize(16);field.setPadding(dp(16),dp(12),dp(16),dp(12));field.setBackground(surface(Color.rgb(229,235,241),16));return field;}
-    private LinearLayout panel(){LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(22),dp(22),dp(22),dp(22));panel.setBackground(surface(bg,24));return panel;}
-    /** In-activity sheets share the existing compositor surface instead of allocating windows. */
-    private Dialog sheet(View panel){
-        FrameLayout overlay=new FrameLayout(this);overlay.setBackgroundColor(Color.argb(72,37,52,68));
-        FrameLayout holder=new FrameLayout(this);holder.setPadding(dp(12),dp(12),dp(12),dp(12));android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.setFillViewport(false);scroll.addView(panel,new android.widget.ScrollView.LayoutParams(-1,-2));holder.addView(scroll,new FrameLayout.LayoutParams(-1,-2));
-        overlay.addView(holder,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
-        FrameLayout host=findViewById(android.R.id.content);
-        Dialog dialog=new Dialog(this,R.style.AwrDialog){
-            private boolean showing;private android.content.DialogInterface.OnDismissListener listener;
-            @Override public void setOnDismissListener(android.content.DialogInterface.OnDismissListener value){listener=value;}
-            @Override public void show(){if(showing)return;showing=true;dialogs.add(this);root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);host.addView(overlay,new FrameLayout.LayoutParams(-1,-1));overlay.requestApplyInsets();}
-            @Override public boolean isShowing(){return showing;}
-            @Override public void cancel(){MainActivity.this.dismiss(this,panel);}
-            @Override public void dismiss(){if(!showing)return;showing=false;panel.animate().cancel();host.removeView(overlay);dialogs.remove(this);if(dialogs.isEmpty())root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);if(listener!=null)listener.onDismiss(this);}
-        };
-        overlay.setOnClickListener(v->dialog.cancel());holder.setOnClickListener(v->{});
-        holder.setOnApplyWindowInsetsListener((v,insets)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime());v.setPadding(dp(12)+bars.left,dp(12)+bars.top,dp(12)+bars.right,dp(12)+bars.bottom);}return insets;});
-        return dialog;
-    }
-    private boolean reducedMotion(){return android.provider.Settings.Global.getFloat(getContentResolver(),android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1f)==0f;}
-    private void animate(View panel,boolean opening){panel.animate().cancel();panel.setTranslationY(opening?dp(36):0);panel.setScaleX(opening?.94f:1);panel.setScaleY(opening?.94f:1);panel.setAlpha(1);panel.animate().translationY(opening?0:dp(36)).scaleX(opening?1:.94f).scaleY(opening?1:.94f).setDuration(reducedMotion()?0:opening?260:200).setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).setListener(null).start();}
-    private void dismiss(Dialog dialog,View panel){if(Boolean.TRUE.equals(panel.getTag()))return;panel.setTag(Boolean.TRUE);animate(panel,false);panel.animate().setListener(new AnimatorListenerAdapter(){@Override public void onAnimationEnd(Animator animation){dialog.dismiss();dialogs.remove(dialog);}});}
-    private boolean jsDialog(WebView view,String url,String message,String initial,JsResult result,Boolean cancellable){
-        if(!trusted(Uri.parse(url))){result.cancel();return true;}
-        LinearLayout panel=panel();panel.addView(text("Tars Agent",20));TextView body=text(message,16);body.setPadding(0,dp(16),0,dp(16));panel.addView(body);
-        EditText input=initial!=null?field():null;if(input!=null){input.setText(initial);panel.addView(input,new LinearLayout.LayoutParams(-1,dp(60)));}
-        Dialog dialog=sheet(panel);boolean[] settled={false};LinearLayout actions=new LinearLayout(this);
-        if(cancellable!=null){Button cancel=button("取消","取消");cancel.setOnClickListener(v->{settled[0]=true;result.cancel();dismiss(dialog,panel);});actions.addView(cancel,new LinearLayout.LayoutParams(0,dp(56),1));}
-        Button accept=button("确定","确定");accept.setOnClickListener(v->{settled[0]=true;if(result instanceof JsPromptResult)((JsPromptResult)result).confirm(input==null?"":input.getText().toString());else result.confirm();dismiss(dialog,panel);});actions.addView(accept,new LinearLayout.LayoutParams(0,dp(56),1));panel.addView(actions);
-        dialog.setOnDismissListener(d->{dialogs.remove(dialog);if(!settled[0])result.cancel();});dialog.show();dialog.getWindow().setLayout(-1,-2);animate(panel,true);return true;
-    }
-    private Button button(String title,String description){Button button=new Button(this);button.setText(title);button.setTextSize(14);button.setTextColor(ink);button.setAllCaps(false);button.setMinWidth(dp(56));button.setMinimumHeight(dp(56));button.setPadding(dp(16),dp(8),dp(16),dp(8));button.setStateListAnimator(null);button.setElevation(0);android.graphics.drawable.StateListDrawable surface=new android.graphics.drawable.StateListDrawable();float density=getResources().getDisplayMetrics().density;surface.addState(new int[]{android.R.attr.state_pressed},new SoftSurface(density,true));surface.addState(new int[]{android.R.attr.state_selected},new SoftSurface(density,true));surface.addState(new int[]{},new SoftSurface(density,false));button.setBackground(surface);button.setContentDescription(description);return button;}
-    private TextView text(String value,int size){TextView text=new TextView(this);text.setText(value);text.setTextColor(ink);text.setTextSize(size);text.setGravity(Gravity.CENTER_VERTICAL);return text;}
-    private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
-    private void message(String text){if(isFinishing()||isDestroyed())return;notification.removeCallbacks(hideNotification);notification.setText(text);notification.setVisibility(View.VISIBLE);notification.postDelayed(hideNotification,5500);}
-    private void navigateBack(){if(!dialogs.isEmpty()){for(Dialog dialog:new HashSet<>(dialogs))dialog.cancel();return;}if(active==workbench&&active.getUrl()!=null&&sameOrigin(Uri.parse(endpoint),Uri.parse(active.getUrl())))active.evaluateJavascript("(()=>{const e=document.querySelector('#overlay');if(e&&!e.hidden){document.querySelector('#close-sheet').click();return true;}return false;})()",value->{if(!"true".equals(value)){if(active.canGoBack())active.goBack();else finish();}});else if(active.canGoBack())active.goBack();else {select(workbench);}}
-    // API 33+ registers the platform predictive-back dispatcher in onCreate; older devices use this fallback.
-    @SuppressLint("GestureBackNavigation") @SuppressWarnings("deprecation") @Override public void onBackPressed(){navigateBack();}
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==7&&fileChooser!=null){Uri[] values=null;if(result==RESULT_OK&&data!=null){if(data.getClipData()!=null){values=new Uri[data.getClipData().getItemCount()];for(int i=0;i<values.length;i++)values[i]=data.getClipData().getItemAt(i).getUri();}else if(data.getData()!=null)values=new Uri[]{data.getData()};}fileChooser.onReceiveValue(values);fileChooser=null;}}
-    @Override protected void onPause(){super.onPause();if(workbench!=null)workbench.onPause();if(happy!=null)happy.onPause();if(workbench!=null)workbench.pauseTimers();CookieManager.getInstance().flush();}
-    @Override protected void onResume(){super.onResume();if(workbench!=null){workbench.resumeTimers();workbench.onResume();if(happy!=null)happy.onResume();}}
-    @Override protected void onDestroy(){disposed=true;for(Dialog dialog:new HashSet<>(dialogs))dialog.dismiss();dialogs.clear();notification.removeCallbacks(hideNotification);if(fileChooser!=null)fileChooser.onReceiveValue(null);if(workbench!=null)workbench.destroy();if(happy!=null)happy.destroy();worker.shutdown();cancellation.shutdown();super.onDestroy();}
-    WebView testWebView(){return workbench;}
-    String happyRoutingScript(){return "(()=>{if(window.__tarsCodexRouting)return;window.__tarsCodexRouting=true;const route=()=>{if(/^\\/(?:new|new-session)\\/?$/.test(location.pathname))location.href="+org.json.JSONObject.quote(endpoint+"#new-task")+";};for(const method of ['pushState','replaceState']){const original=history[method];history[method]=function(...args){const result=original.apply(this,args);route();return result;};}addEventListener('popstate',route);route();})()";}
+    finish();
+  }
+
+  // API 33+ uses the registered OnBackInvoked callback; this override serves API 26–32.
+  @android.annotation.SuppressLint("GestureBackNavigation")
+  @Override
+  public void onBackPressed() {
+    back();
+  }
+
+  @Override
+  protected void onDestroy() {
+    disposed = true;
+    closeDialog();
+    handler.removeCallbacksAndMessages(null);
+    api.close();
+    workers.shutdownNow();
+    cancel.shutdown();
+    super.onDestroy();
+  }
 }

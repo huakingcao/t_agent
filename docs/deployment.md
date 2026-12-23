@@ -38,7 +38,7 @@ scripts/start.sh
 
 ## 构建 APK
 
-安装 JDK 17、Android SDK platform 37、build-tools 36.1.0。设置 `JAVA_HOME`、`ANDROID_HOME` 后执行 `node scripts/build-android.mjs`。Windows/Linux 均直接使用 Java Gradle Wrapper 和 apksigner JAR；首次允许下载 Gradle/依赖，离线缓存齐全时设置 `TARS_ANDROID_OFFLINE=1`。输出 `dist/Tars-Agent-0.1.6.apk`，安装包不内置模型密钥、配对密钥或 GitHub 凭据。
+安装 JDK 17、Android SDK platform 37、build-tools 36.1.0。设置 `JAVA_HOME`、`ANDROID_HOME` 后执行 `node scripts/build-android.mjs`。Windows/Linux 均直接使用 Java Gradle Wrapper 和 apksigner JAR；首次允许下载 Gradle/依赖，离线缓存齐全时设置 `TARS_ANDROID_OFFLINE=1`。输出 `dist/Tars-Agent-0.2.0.apk`，安装包不内置模型密钥、配对密钥或 GitHub 凭据。
 
 ## 验证
 
@@ -112,3 +112,16 @@ Android 功能验收先运行 `node scripts/start-isolated-desktop.mjs`（:98）
 远程画面保留完整桌面帧缓冲，仅将当前可见矩形合成到手机 canvas，减少大面积 GPU 绘制；不裁掉网络中的其他桌面区域。noVNC 固定为 1.7.0，升级时必须重验其 Display 内部接口、点击坐标、平移、缩放与重连。原生弹窗使用位置和缩放动画，保留灰蓝遮罩，减少整面板透明度及额外硬件层。
 
 草稿按聊天隔离并存储到当前端点的本地存储；任务提交后先核查原请求回执，再允许使用相同请求 ID 重试。WebView renderer 连续 5 分钟超过 3 次失败时显示可操作的重试面板，避免无限恢复循环。PDF 下载与渲染使用有界线程池、独立取消线程和 24 MB 页面缓存；关闭预览释放连接、临时文件及位图。
+
+
+## 0.2.0 原生 Android 验收
+
+签名包主入口为原生 Android。新装使用同一个工作台密钥配对，已有工作和技能仍留在电脑；升级保持同一签名，可迁移旧配对 Cookie，不移动电脑聊天。新电脑依旧通过 App 设置修改地址。
+
+原生 RFB 要求 VNC 服务支持 RFB 3.8 与密码认证，编码从 Zlib、Hextile、CopyRect、Raw 中协商；VNC 只监听工作机 loopback，由工作台认证的 WSS 转发。Android API 26 起支持原生路径，不要求 WebView 提供 UI。TLS、Tailscale 和工作机权限规则保持有效。
+
+完整发布检查在旧 PWA 检查之后执行原生客户端检查。先运行 `scripts/start-isolated-desktop.mjs`（:98）和 `scripts/start-native-fixture.mjs`（loopback3101）。原生 fixture 只模拟任务回执与异常响应；桌面流和坐标操作来自实际隔离 RFB 服务。真实模型、原 Codex 活动会话及技能另外通过 tailnet 验证。原生 API 包括任务结果丢失、创建中回执、损坏 PDF、配对过期及异常 JSON，Android 进程 force-stop 单独执行。原生桌面持续 120 秒和弹窗/桌面联合负载保留原 FPS、stall、heap 和 HWUI 门槛。
+
+发布前签名包需全新安装经真实 Tailscale 配对，APK 源码/资源、签名与 versionCode 一致，Linux/Windows CI 必须对应精确源码提交。模拟器、保序限速和 Windows Runner 仍不等于 Xiaomi 或 Windows 整套实机链路的验证。
+
+签名包验收脚本 `scripts/test-signed-android.mjs` 要求专用模拟器、自有 :98 隔离桌面、真实 HTTPS 工作台及独立 HTTPS 测试桌面入口。使用 `TARS_TEST_ISOLATED_DESKTOP=true`、`TARS_TEST_ENDPOINT`、`TARS_TEST_SIGNED_DESKTOP_ENDPOINT`、`TARS_TEST_ANDROID_PROXY` 和 `ANDROID_HOME`；桌面入口必须转发自有隔离 fixture，绝不能转发用户桌面。脚本新装签名 APK，临时禁用 WebView provider，通过 CONNECT 代理验证配对、工作机模型回复、WSS/RFB 全屏和实际指针像素变化，最后恢复代理和 provider。测试输出只保留在私有 `.state/candidate-results`；需要 Python Pillow 做像素核对，ADB 失败不回显含配对密钥的参数。该脚本会在电脑新建专用 `NATIVE_SIGNED_OK` 测试聊天，发布完成后应清理。

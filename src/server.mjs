@@ -1,5 +1,5 @@
 import http from 'node:http';
-import {adaptBrowserProbe} from './novnc-assets.mjs';
+import {adaptBrowserProbe,adaptDisplayBuffer} from './novnc-assets.mjs';
 import {NativeRemote} from './native-remote.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -139,7 +139,7 @@ export async function createApp(config) {
         }
         return send(res,404,{error:'接口不存在'});
       }
-      if(url.pathname.startsWith('/novnc/')){const relative=decodeURIComponent(url.pathname.slice(7));if(!/^(?:core|vendor)\/[a-zA-Z0-9_/.-]+\.js$/.test(relative)||relative.split('/').includes('..'))return send(res,404,{error:'文件不存在'});res.setHeader('Content-Type','text/javascript');const source=await fs.readFile(path.join(ROOT,'node_modules','@novnc','novnc',relative),'utf8');return res.end(relative==='core/util/browser.js'?adaptBrowserProbe(source):source);}
+      if(url.pathname.startsWith('/novnc/')){const relative=decodeURIComponent(url.pathname.slice(7));if(!/^(?:core|vendor)\/[a-zA-Z0-9_/.-]+\.js$/.test(relative)||relative.split('/').includes('..'))return send(res,404,{error:'文件不存在'});res.setHeader('Content-Type','text/javascript');const source=await fs.readFile(path.join(ROOT,'node_modules','@novnc','novnc',relative),'utf8');return res.end(relative==='core/util/browser.js'?adaptBrowserProbe(source):relative==='core/display.js'?adaptDisplayBuffer(source):source);}
       const staticFiles={'/':'index.html','/boot.js':'boot.js','/app.js':'app.js','/workflow-state.js':'workflow-state.js','/remote-viewport.js':'remote-viewport.js','/styles.css':'styles.css','/motion.js':'motion.js','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/icon.svg':'icon.svg'};
       const target=staticFiles[url.pathname];if(!target)return send(res,404,{error:'页面不存在'});
       const mime=target.endsWith('.css')?'text/css':target.endsWith('.js')?'text/javascript':target.endsWith('.svg')?'image/svg+xml':target.endsWith('.webmanifest')?'application/manifest+json':'text/html';

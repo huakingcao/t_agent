@@ -4,6 +4,14 @@ import RFB from '/novnc/core/rfb.js';
 // keyboard/pointer mapping, but composite only the visible desktop rectangle.
 // This avoids a desktop-sized GPU surface on a phone at actual-pixel zoom.
 export default class ViewportRFB extends RFB {
+  constructor(...args){
+    super(...args);
+    // The debug-only hybrid Android shell shares its renderer with WebView.
+    // Coalesce actual paints, retaining all damage and a real flush barrier.
+    if(/TarsAgentAndroid\//.test(navigator.userAgent))this._cancelCadence=installFrameCadence(this._display);
+  }
+  disconnect(){this._cancelCadence?.();super.disconnect();}
+
   _handleRect(){
     const result=super._handleRect();
     if(result&&this._FBU.encoding>=0&&this._FBU.width>0&&this._FBU.height>0)this._paintedPixels=true;
@@ -34,4 +42,23 @@ export default class ViewportRFB extends RFB {
     Object.assign(this._canvas.dataset,{desktopWidth:d.width,desktopHeight:d.height,viewportX:x,viewportY:y});
     this._setClippingViewport(width<d.width||height<d.height);
   }
+}
+
+export function installFrameCadence(display, {interval=100,clock=()=>performance.now(),schedule=setTimeout,cancel=clearTimeout}={}){
+  const flip=display.flip.bind(display),flush=display.flush.bind(display);
+  let last=-Infinity,timer=null,waiting=null,resolvePaint=null,disposed=false;
+  const paint=()=>{
+    timer=null;
+    if(!disposed){last=clock();flip();}
+    const resolve=resolvePaint;waiting=null;resolvePaint=null;resolve?.();
+  };
+  display.flip=function(fromQueue){
+    if(disposed)return;
+    if(this._renderQ.length&&!fromQueue)return flip(fromQueue);
+    const remaining=interval-(clock()-last);
+    if(remaining<=0&&timer===null){last=clock();return flip(fromQueue);}
+    if(timer===null){waiting=new Promise(resolve=>{resolvePaint=resolve;});timer=schedule(paint,Math.max(1,remaining));}
+  };
+  display.flush=async()=>{await flush();while(waiting)await waiting;};
+  return ()=>{disposed=true;if(timer!==null)cancel(timer);timer=null;resolvePaint?.();waiting=null;resolvePaint=null;};
 }

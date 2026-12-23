@@ -16,6 +16,7 @@ docs/*
 !docs/architecture.md
 !docs/acceptance-0.1.5.md
 !docs/acceptance-0.1.6.md
+!docs/acceptance-0.2.0.md
 !docs/acceptance-remediation.md
 .env
 .env.*
