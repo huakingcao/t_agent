@@ -2,7 +2,7 @@
 
 原生 Android 客户端与 PWA 远程使用开发机上的 Codex。手机与电脑共享同一聊天，任务与工具在电脑执行；支持任务创建、实时消息、文件预览和桌面操作。保留 AWR 浅灰蓝风格及弹入弹出动效。Android 主入口使用原生 View、ListView、Canvas 和 PdfRenderer；PWA 继续独立提供，配对有效期 30 天。
 
-[部署与配置](docs/deployment.md) · [Windows 指南](docs/windows.md) · [架构](docs/architecture.md) · [0.2.1 原生验收](docs/acceptance-0.2.1.md) · [下载 APK](https://github.com/huakingcao/t_agent/releases/latest)
+[部署与配置](docs/deployment.md) · [Windows 指南](docs/windows.md) · [架构](docs/architecture.md) · [0.2.2 界面验收](docs/acceptance-0.2.2.md) · [下载 APK](https://github.com/huakingcao/t_agent/releases/latest)
 
 ## 快速部署
 
@@ -57,3 +57,7 @@ node scripts/build-android.mjs
 0.2.1 将超长已有聊天改为有界只读分页，官方接口单条超限时使用原机 rollout 的只读索引；分页游标绑定聊天，损坏和超大记录不会把整段内部工具参数送到手机。网络故障仍保留重试入口，不会重发任务。
 
 发布 APK 至少 50 MiB。四档离线 Noto Sans CJK 字体实际用于正文、辅助说明、按钮和标题，资源固定到上游提交及 SHA256，保留 OFL 许可证；TTC 不压缩，Android 直接映射使用。首次构建会下载并核验约 76 MB 的字体；缓存后可用 `TARS_ANDROID_OFFLINE=1 node scripts/build-android.mjs` 离线构建。字体、签名与生成 APK 都不提交 Git，源码的 manifest 和 staging 脚本可复现资源。包体要求之外仍须通过功能、异常恢复和性能门槛。
+
+0.2.2 修复原生工具栏文字裁切：同组按钮保持等宽、等高，按最长标签调整列数，末行不拉伸。历史页/会话页在大字体下可整体滚动，桌面画面使用安全区域的剩余空间；全屏输入独立滚动，避免键盘遮挡工具栏。新增实际文字边界、相同尺寸、重叠、触控和多屏幕/字体配置的交付门槛；0.2.1 的原视觉检查不足以证明工程级界面验收。
+
+远程桌面默认直接点击/拖拽，支持双指缩放、全屏与原生输入、右键/滚动/快捷键；画质支持自动、清晰、均衡、省流并保存工作机偏好。可选择工作机实际支持的分辨率，20秒未确认自动回退，服务重启恢复未确认设置。真实桌面和布局的验收方法及边界见0.2.2报告。

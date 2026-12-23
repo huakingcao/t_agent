@@ -131,3 +131,11 @@ Android 功能验收先运行 `node scripts/start-isolated-desktop.mjs`（:98）
 APK 构建先 stage 原有公开工作台资源，再 stage `config/native-fonts.json` 固定提交和 SHA256 的四档 Noto Sans CJK 离线字体及 OFL 许可证。约 76 MB 字体在 `.state/native-fonts` 缓存，APK 内 TTC 保持不压缩以供映射读取；资源实际用于原生 UI。可先运行 `node scripts/stage-native-fonts.mjs`，有完整缓存后使用 `TARS_ANDROID_OFFLINE=1 node scripts/build-android.mjs`。签名后小于 50 MiB 会直接阻止交付；不得填充无效文件。
 
 完整 release gate 新增 `scripts/test-real-history.mjs`：通过真实工作机 HTTPS 只读打开已有大聊天及其他历史聊天，检查 ID、响应上限、游标前进和最后一页。单条官方工具响应超限时本机仅建立 rollout 的换行索引，不修改聊天数据库。Android 首次失败保留重试及原始输入框入口。原生测试增加实际大聊天分页、错误历史恢复、真实工作机浏览器截图及离线字体映射。签名新装时先点击原有工作聊天并翻页，再发独立测试任务。测试中不要点击已有真实聊天的“原始输入框”，避免导航用户桌面。
+
+## 原生 0.2.2 桌面与布局验收
+
+`TARS_TEST_ISOLATED_DESKTOP=true TARS_TEST_DISPLAY=:96 node scripts/test-display-modes.mjs` 自行启动并清理 Xvfb :95 与 Xephyr :96；验证真实模式切换、截图尺寸、过时坐标拒绝、确认与失联回退，不占用用户显示器。原生功能测试使用独立 :98。两类检查可以顺序运行，无需手动创建 Xephyr。
+
+`TARS_TEST_ISOLATED_DESKTOP=true node scripts/test-native-layout.mjs` 在同一个 GPU 模拟器中顺序完成五组屏幕/字体配置、每组24个界面，实际注入触摸、检查文字边界/裁切、等宽等高及最小触摸范围。测试结束恢复屏幕配置。完整发布入口已包含此项。模拟器上的 instrumentation、签名新装和布局检查必须串行，避免安装和 Activity 竞争。
+
+桌面默认直接操作；双指缩放、适应/实际大小、拖动画面、全屏文字输入、右键/滚动/快捷键用于不同操作场景。画质可自动或手动选择；自动保持固定16位传输色深，按有效帧接收耗时调整压缩和更新频率。手动画质重新连接同一控制租约，避免混合色深数据帧。分辨率来自工作机实际驱动模式，20秒内未确认自动回退；服务重启从持久事务恢复，驱动恢复失败时保留错误并重试。

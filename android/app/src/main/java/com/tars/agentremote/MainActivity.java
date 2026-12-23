@@ -36,6 +36,7 @@ public final class MainActivity extends Activity {
   private FrameLayout content;
   private TextView connection, notice;
   private LinearLayout root, navigation;
+  private LinearLayout topBar;
   JSONObject status;
   private JSONArray sessions = new JSONArray();
   private String endpoint, page = "工作台", chatId, directory;
@@ -115,6 +116,12 @@ public final class MainActivity extends Activity {
             Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
             Insets ime = insets.getInsets(WindowInsets.Type.ime());
             view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
+            android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+            boolean compactIme = ime.bottom > 0 && metrics.widthPixels > metrics.heightPixels;
+            int visibility = compactIme ? View.GONE : View.VISIBLE;
+            if (topBar != null) topBar.setVisibility(visibility);
+            if (connection != null) connection.setVisibility(visibility);
+            if (navigation != null) navigation.setVisibility(visibility);
           } else
             view.setPadding(
                 insets.getSystemWindowInsetLeft(),
@@ -123,9 +130,11 @@ public final class MainActivity extends Activity {
                 insets.getSystemWindowInsetBottom());
           return insets;
         });
-    LinearLayout bar = ui.actions();
+    LinearLayout bar = new LinearLayout(this);
+    topBar = bar;
+    bar.setGravity(Gravity.CENTER_VERTICAL);
     bar.setPadding(ui.dp(12), ui.dp(4), ui.dp(8), ui.dp(4));
-    bar.addView(ui.title("Tars Agent"), new LinearLayout.LayoutParams(0, ui.dp(56), 1));
+    bar.addView(ui.title("Tars Agent"), new LinearLayout.LayoutParams(0, -2, 1));
     bar.addView(ui.button("刷新", this::refresh));
     bar.addView(ui.button("设置", this::settings));
     root.addView(bar);
@@ -220,6 +229,15 @@ public final class MainActivity extends Activity {
 
   private void show(View view) {
     content.removeAllViews();
+    if (view instanceof LinearLayout) {
+      LinearLayout body = (LinearLayout) view;
+      for (int i = 0; i < body.getChildCount(); i++) {
+        View child = body.getChildAt(i);
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) child.getLayoutParams();
+        if (params.weight > 0 && params.height == 0) params.height = ui.dp(96);
+      }
+      view = ui.scroll(body);
+    }
     content.addView(view, new FrameLayout.LayoutParams(-1, -1));
   }
 
@@ -572,31 +590,41 @@ public final class MainActivity extends Activity {
       }
     TextView text = ui.text(transcript.length() == 0 ? "暂无可读取消息" : transcript.toString(), 15);
     text.setTextIsSelectable(true);
-    ScrollView scroll = new ScrollView(this);
-    scroll.addView(text);
-    body.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    ui.add(body, text);
+    ScrollView scroll = ui.scroll(body);
     chatScroll = scroll;
-    show(body);
+    show(scroll);
     scroll.post(() -> scroll.scrollTo(0, scrollPosition));
   }
 
   private String historyStatus(String status) {
     switch (status) {
-      case "completed": return "已完成";
-      case "inProgress": case "in_progress": return "执行中";
-      case "failed": return "执行失败";
-      case "interrupted": return "已停止";
-      case "历史记录": return "历史记录";
-      default: return "会话记录";
+      case "completed":
+        return "已完成";
+      case "inProgress":
+      case "in_progress":
+        return "执行中";
+      case "failed":
+        return "执行失败";
+      case "interrupted":
+        return "已停止";
+      case "历史记录":
+        return "历史记录";
+      default:
+        return "会话记录";
     }
   }
 
   private String historyRole(String type) {
     switch (type) {
-      case "userMessage": return "你";
-      case "agentMessage": return "Agent";
-      case "historyNotice": return "记录说明";
-      default: return "工具执行";
+      case "userMessage":
+        return "你";
+      case "agentMessage":
+        return "Agent";
+      case "historyNotice":
+        return "记录说明";
+      default:
+        return "工具执行";
     }
   }
 
@@ -1025,19 +1053,19 @@ public final class MainActivity extends Activity {
     TextView label = ui.text("连接中…", 13);
     ui.add(panel, label);
     NativeDesktopView viewport = new NativeDesktopView(this);
-    panel.addView(
-        viewport,
-        new LinearLayout.LayoutParams(
-            -1,
-            Math.max(
-                ui.dp(240),
-                Math.min(
-                    ui.dp(500), getResources().getDisplayMetrics().heightPixels - ui.dp(340)))));
+    viewport.setMinimumHeight(ui.dp(180));
+    panel.addView(viewport, new LinearLayout.LayoutParams(-1, ui.dp(180), 1));
     LinearLayout actions = ui.actions();
-    ui.action(actions, ui.button("实际大小", viewport::fit));
+    Button size = ui.button("适应屏幕", () -> {});
+    size.setOnClickListener(
+        v -> {
+          viewport.fit();
+          size.setText(viewport.fitted() ? "实际大小" : "适应屏幕");
+        });
+    ui.action(actions, size);
     Button mode =
         ui.button(
-            "切回操作",
+            "拖动画面",
             () -> {
               viewport.pan(!viewport.pan());
             });
@@ -1060,6 +1088,7 @@ public final class MainActivity extends Activity {
     ui.add(panel, fill);
     Dialog dialog = sheet(panel);
     DesktopSession session = new DesktopSession(id, viewport, label, fill, dialog);
+    ((NativeSheet) dialog).fillViewport();
     desktop = session;
     full.setOnClickListener(
         v -> {
@@ -1074,6 +1103,7 @@ public final class MainActivity extends Activity {
                     () -> {
                       session.fullscreen = null;
                       mode.setText(viewport.pan() ? "切回操作" : "拖动画面");
+                      size.setText(viewport.fitted() ? "实际大小" : "适应屏幕");
                       ((NativeSheet) dialog).accessibility(true);
                     });
           ((NativeSheet) dialog).accessibility(false);
@@ -1126,6 +1156,9 @@ public final class MainActivity extends Activity {
               openDesktop(id);
             }));
     ui.action(bottom, ui.button("关闭", () -> dismiss(dialog, panel)));
+    ui.action(bottom, ui.button("画质", () -> session.qualitySheet()));
+    ui.action(bottom, ui.button("分辨率", () -> session.displaySheet()));
+    ui.action(bottom, ui.button("更多操作", () -> session.controlsSheet()));
     ui.add(panel, bottom);
     dialog.setOnDismissListener(
         d -> {
@@ -1152,6 +1185,7 @@ public final class MainActivity extends Activity {
     final java.util.concurrent.atomic.AtomicBoolean paintQueued =
         new java.util.concurrent.atomic.AtomicBoolean();
     int retries, connectionGeneration;
+    long lastStatusAt;
     final Runnable retry = () -> connect();
 
     DesktopSession(
@@ -1205,6 +1239,20 @@ public final class MainActivity extends Activity {
                         paintQueued.set(false);
                         if (closed || attempt != connectionGeneration) return;
                         viewport.invalidate();
+                        if (live
+                            && rfb != null
+                            && android.os.SystemClock.elapsedRealtime() - lastStatusAt > 1000) {
+                          lastStatusAt = android.os.SystemClock.elapsedRealtime();
+                          label.setText(
+                              "实时连接 · "
+                                  + id
+                                  + " · "
+                                  + rfb.width()
+                                  + "×"
+                                  + rfb.height()
+                                  + " · "
+                                  + rfb.quality.status());
+                        }
                       });
                 }
 
@@ -1222,6 +1270,11 @@ public final class MainActivity extends Activity {
                 }
               });
       // Callback identity is guarded through this session; old sockets are closed before retry.
+      try {
+        next.quality.choose(Integer.parseInt(store.get("remote-quality")));
+      } catch (Exception ignored) {
+        next.quality.choose(0);
+      }
       rfb = next;
       viewport.bind(next);
       viewport.firstFrame(
@@ -1230,9 +1283,132 @@ public final class MainActivity extends Activity {
             live = true;
             retries = 0;
             label.setText("实时连接 · " + id);
+            label.setContentDescription("实时连接 · " + id);
             fill.setEnabled(true);
           });
       next.connect(MainActivity.this, client.endpoint, lease, store.cookie(), password);
+    }
+
+    void qualitySheet() {
+      LinearLayout panel = ui.column();
+      ui.add(panel, ui.title("远程桌面画质"));
+      ui.add(panel, ui.text("自动按接收耗时调整压缩和帧率，保持 16 位色，静止画面不会误判。省流使用 16 位色；清晰使用 32 位色。", 14));
+      Dialog chooser = sheet(panel, false);
+      for (int i = 0; i < RemoteQuality.NAMES.length; i++) {
+        final int choice = i;
+        ui.add(
+            panel,
+            ui.button(
+                RemoteQuality.NAMES[i],
+                () -> {
+                  store.put("remote-quality", String.valueOf(choice));
+                  dismiss(chooser, panel);
+                  handler.postDelayed(
+                      () -> {
+                        if (!closed) {
+                          handler.removeCallbacks(retry);
+                          retries = 0;
+                          connect();
+                        }
+                      },
+                      220);
+                }));
+      }
+      ui.add(panel, ui.button("取消", () -> dismiss(chooser, panel)));
+      present(chooser, panel);
+    }
+
+    void controlsSheet() {
+      LinearLayout panel = ui.column();
+      ui.add(panel, ui.title("桌面操作"));
+      Dialog chooser = sheet(panel, false);
+      LinearLayout keys = ui.actions();
+      ui.action(keys, ui.button("右键", () -> viewport.wheel(4)));
+      ui.action(keys, ui.button("向上滚动", () -> viewport.wheel(8)));
+      ui.action(keys, ui.button("向下滚动", () -> viewport.wheel(16)));
+      ui.action(keys, ui.button("Tab", () -> viewport.press(0xff09)));
+      ui.action(keys, ui.button("删除", () -> viewport.press(0xffff)));
+      ui.action(keys, ui.button("复制", () -> viewport.shortcut(0x63)));
+      ui.action(keys, ui.button("粘贴", () -> viewport.shortcut(0x76)));
+      ui.add(panel, keys);
+      ui.add(panel, ui.text("直接点击或拖拽操作电脑；双指缩放。拖动画面模式只移动视野。", 14));
+      ui.add(panel, ui.button("关闭", () -> dismiss(chooser, panel)));
+      present(chooser, panel);
+    }
+
+    void displaySheet() {
+      LinearLayout panel = ui.column();
+      ui.add(panel, ui.title("工作机分辨率"));
+      TextView status = ui.text("读取工作机实际支持的模式…", 14);
+      ui.add(panel, status);
+      Dialog chooser = sheet(panel, false);
+      ui.add(panel, ui.button("关闭", () -> dismiss(chooser, panel)));
+      present(chooser, panel);
+      work(
+          () -> (JSONObject) client.json("api/desktop/display", null),
+          data -> {
+            if (closed || !chooser.isShowing()) return;
+            status.setText("更改工作机实际分辨率，20 秒内确认；未确认会自动恢复原设置。");
+            JSONArray outputs = data.optJSONArray("outputs");
+            int count = 0;
+            if (outputs != null)
+              for (int i = 0; i < outputs.length(); i++) {
+                JSONObject output = outputs.optJSONObject(i);
+                if (output == null) continue;
+                JSONArray modes = output.optJSONArray("modes");
+                if (modes == null) continue;
+                for (int j = 0; j < modes.length(); j++) {
+                  JSONObject entry = modes.optJSONObject(j);
+                  if (entry == null) continue;
+                  String mode = entry.optString("id"), out = output.optString("id");
+                  Button button =
+                      ui.button(
+                          out
+                              + " · "
+                              + mode
+                              + (mode.equals(output.optString("current")) ? " · 当前" : ""),
+                          () -> {});
+                  button.setEnabled(!mode.equals(output.optString("current")));
+                  ui.add(panel, button);
+                  count++;
+                  button.setOnClickListener(
+                      v -> {
+                        button.setEnabled(false);
+                        work(
+                            () ->
+                                (JSONObject)
+                                    client.json(
+                                        "api/desktop/display",
+                                        new JSONObject().put("output", out).put("mode", mode)),
+                            result -> {
+                              if (!chooser.isShowing()) return;
+                              status.setText("已切换。请确认保留；未确认将自动恢复。");
+                              ui.add(
+                                  panel,
+                                  ui.button(
+                                      "保留分辨率",
+                                      () ->
+                                          work(
+                                              () ->
+                                                  client.json(
+                                                      "api/desktop/display/confirm",
+                                                      new JSONObject()
+                                                          .put("id", result.optString("id"))),
+                                              ok -> dismiss(chooser, panel),
+                                              error -> status.setText(error.getMessage()))));
+                            },
+                            error -> {
+                              status.setText(error.getMessage());
+                              button.setEnabled(true);
+                            });
+                      });
+                }
+              }
+            if (count <= 1) status.setText("当前显示驱动仅提供一个模式。可切换分辨率取决于工作机显示驱动。");
+          },
+          error -> {
+            if (chooser.isShowing()) status.setText(error.getMessage());
+          });
     }
 
     void release(String value) {

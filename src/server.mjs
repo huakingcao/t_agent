@@ -1,3 +1,4 @@
+import {DisplaySettings} from './display-settings.mjs';
 import http from 'node:http';
 import {adaptBrowserProbe,adaptDisplayBuffer} from './novnc-assets.mjs';
 import {NativeRemote} from './native-remote.mjs';
@@ -27,6 +28,7 @@ const send=(res,code,data)=>{res.writeHead(code,{'Content-Type':'application/jso
 
 export async function createApp(config) {
   const files=new Files(config),history=new History(config),browser=new BrowserTools(config),desktop=process.platform==='win32'?new WindowsDesktopTools(config):new DesktopTools(config),models=new Models(config),happy=new HappyBridge(config,files,models);
+  const displaySettings=new DisplaySettings(desktop,{stateFile:path.join(config.state,'display-pending.json')});
   const codexApp=new CodexApp(config,models);
   const remote=new NativeRemote(config,codexApp,desktop);
   const sessionFile=path.join(config.state,'browser-sessions.json');
@@ -120,6 +122,9 @@ export async function createApp(config) {
           res.setHeader('Content-Type',p.mime);res.setHeader('Content-Disposition',`inline; filename*=UTF-8''${encodeURIComponent(p.name)}`);res.end(p.data);return;
         }
         if(url.pathname==='/api/approvals'&&req.method==='GET')return send(res,200,tools.approvals());
+        if(url.pathname==='/api/desktop/display'&&req.method==='GET')return send(res,200,await displaySettings.list());
+        if(url.pathname==='/api/desktop/display'&&req.method==='POST')return send(res,200,await displaySettings.change(await body(req)));
+        if(url.pathname==='/api/desktop/display/confirm'&&req.method==='POST')return send(res,200,await displaySettings.confirm((await body(req)).id));
         if(url.pathname==='/api/desktop/frame'&&req.method==='GET')return send(res,200,await desktop.frame());
         if(url.pathname==='/api/desktop/windows'&&req.method==='GET')return send(res,200,await desktop.call('windows'));
         if(url.pathname==='/api/desktop/input'&&req.method==='POST'){const d=await body(req);return send(res,200,await desktop.input(d.frameId,d.action,d.arguments||{}));}
@@ -148,7 +153,7 @@ export async function createApp(config) {
   });
   server.on('upgrade',(req,socket,head)=>{try{const url=new URL(req.url,'http://'+req.headers.host);const origin=new URL(req.headers.origin);if(origin.host!==req.headers.host||!['https:','http:'].includes(origin.protocol)||url.pathname!=='/api/remote/socket')throw new Error('跨站连接');remote.upgrade(req,socket,head,url.searchParams.get('lease'),()=>authorized(req));}catch{socket.destroy();}});
   server.requestTimeout=340000;
-  return {server,tools,browser,remote,async close(){remote.close();tools.close();await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}};
+  return {server,tools,browser,remote,async close(){await displaySettings.serial(()=>displaySettings.restore()).catch(()=>{});remote.close();tools.close();await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}};
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)) {
   const config=await loadConfig();const app=await createApp(config);

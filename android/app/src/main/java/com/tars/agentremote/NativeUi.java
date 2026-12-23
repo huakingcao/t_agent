@@ -48,6 +48,7 @@ final class NativeUi {
     button.setTextSize(14);
     button.setAllCaps(false);
     button.setMinHeight(dp(48));
+    button.setMinWidth(0);
     button.setMinimumWidth(0);
     button.setPadding(dp(12), dp(8), dp(12), dp(8));
     button.setBackground(
@@ -64,6 +65,10 @@ final class NativeUi {
     field.setTypeface(NativeFonts.face(context, 400));
     field.setTextColor(AwrPalette.INK);
     field.setTextSize(16);
+    field.setImeOptions(
+        field.getImeOptions()
+            | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
     field.setPadding(dp(14), dp(12), dp(14), dp(12));
     field.setBackground(surface(AwrPalette.INSET, 16));
     field.setSingleLine(!multiline);
@@ -99,13 +104,13 @@ final class NativeUi {
   }
 
   LinearLayout actions() {
-    LinearLayout panel = new LinearLayout(context);
+    LinearLayout panel = new NativeActions(context);
     panel.setGravity(Gravity.CENTER_VERTICAL);
     return panel;
   }
 
   void action(LinearLayout panel, Button button) {
-    LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(0, dp(52), 1);
+    LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-2, -2);
     layout.setMargins(dp(3), dp(4), dp(3), dp(4));
     panel.addView(button, layout);
   }

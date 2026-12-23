@@ -11,7 +11,8 @@ import android.widget.*;
 final class NativeSheet extends Dialog {
   private final MainActivity owner;
   private final LinearLayout panel;
-  private final FrameLayout overlay, host;
+  private final FrameLayout overlay, host, holder;
+  private final ScrollView scroll;
   private boolean showing;
   private DialogInterface.OnDismissListener dismissed;
 
@@ -24,8 +25,8 @@ final class NativeSheet extends Dialog {
     overlay = new FrameLayout(owner);
     overlay.setBackgroundColor(owner.hasSheets() ? Color.TRANSPARENT : Color.argb(72, 37, 52, 68));
     overlay.setFocusableInTouchMode(true);
-    FrameLayout holder = new FrameLayout(owner);
-    ScrollView scroll = new ScrollView(owner);
+    holder = new FrameLayout(owner);
+    scroll = new ScrollView(owner);
     scroll.setFillViewport(false);
     scroll.addView(panel);
     holder.addView(scroll, new FrameLayout.LayoutParams(-1, -2));
@@ -54,6 +55,12 @@ final class NativeSheet extends Dialog {
 
   View panel() {
     return panel;
+  }
+
+  void fillViewport() {
+    scroll.setFillViewport(true);
+    holder.setLayoutParams(new FrameLayout.LayoutParams(-1, -1, Gravity.BOTTOM));
+    scroll.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
   }
 
   void accessibility(boolean visible) {

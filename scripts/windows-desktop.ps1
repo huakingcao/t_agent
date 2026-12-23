@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$RequestBase64)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $request=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($RequestBase64)) | ConvertFrom-Json
-if ($request.action -notin @('geometry','screenshot','windows','click','drag','type','key','scroll','focus')) { throw 'Unsupported desktop action' }
+if ($request.action -notin @('displayModes','setDisplayMode','geometry','screenshot','windows','click','drag','type','key','scroll','focus')) { throw 'Unsupported desktop action' }
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -TypeDefinition @'
 using System;
@@ -10,6 +10,21 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 public class TarsNative {
+ [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] public struct DEVMODE {
+ [MarshalAs(UnmanagedType.ByValTStr,SizeConst=32)] public string device;public ushort spec,driver,size,extra;public uint fields;public int x,y;public uint orientation,fixedOutput;public short color,duplex,yres,tt,collate;
+ [MarshalAs(UnmanagedType.ByValTStr,SizeConst=32)] public string form;public ushort logPixels;public uint bits,width,height,flags,frequency,icmMethod,icmIntent,media,dither,reserved1,reserved2,panningWidth,panningHeight;
+ }
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool EnumDisplaySettings(string device,int mode,ref DEVMODE value);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int ChangeDisplaySettingsEx(string device,ref DEVMODE value,IntPtr hwnd,uint flags,IntPtr param);
+ static DEVMODE Mode(){var m=new DEVMODE();m.size=(ushort)Marshal.SizeOf(typeof(DEVMODE));return m;}
+ public class DisplayMode {public string id;public uint width,height;}
+ public class DisplayOutput {public string id="primary",current;public DisplayMode[] modes;}
+ static string ModeId(DEVMODE m){return m.width+"x"+m.height+"@"+m.frequency;}
+ public static DisplayOutput DisplayModes(){var current=Mode();if(!EnumDisplaySettings(null,-1,ref current))throw new Exception("Display modes unavailable");var result=new List<DisplayMode>();var ids=new HashSet<string>();
+ for(int i=0;i<4096;i++){var m=Mode();if(!EnumDisplaySettings(null,i,ref m))break;if(m.bits!=current.bits||(long)m.width*m.height>16777216)continue;var id=ModeId(m);if(ids.Add(id))result.Add(new DisplayMode{id=id,width=m.width,height=m.height});}
+ return new DisplayOutput{current=ModeId(current),modes=result.ToArray()};}
+ public static void SetDisplayMode(string output,string id){if(output!="primary")throw new Exception("Unsupported display output");var current=Mode();EnumDisplaySettings(null,-1,ref current);
+ for(int i=0;i<4096;i++){var m=Mode();if(!EnumDisplaySettings(null,i,ref m))break;if(m.bits==current.bits&&ModeId(m)==id){if(ChangeDisplaySettingsEx(null,ref m,IntPtr.Zero,2,IntPtr.Zero)!=0)throw new Exception("Windows rejected display test");if(ChangeDisplaySettingsEx(null,ref m,IntPtr.Zero,0,IntPtr.Zero)!=0)throw new Exception("Windows rejected display change");return;}}throw new Exception("Unsupported display mode");}
  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,int data,UIntPtr extra);
@@ -43,6 +58,8 @@ function Move-Pointer($x,$y) {
 function Mouse-Event([uint32]$flag,[int]$data=0){[TarsNative]::mouse_event($flag,0,0,$data,[UIntPtr]::Zero)}
 $result=@{ok=$true}
 switch ($request.action) {
+ 'displayModes' {$o=[TarsNative]::DisplayModes();$result=@{outputs=@($o);supported=($o.modes.Length -gt 1)}}
+ 'setDisplayMode' {[TarsNative]::SetDisplayMode([string]$a.output,[string]$a.mode)}
  'geometry' {$result=@{width=$b.Width;height=$b.Height;originX=$b.X;originY=$b.Y}}
  'screenshot' {
   $bitmap=[Drawing.Bitmap]::new($b.Width,$b.Height);$graphics=[Drawing.Graphics]::FromImage($bitmap);$stream=[IO.MemoryStream]::new()

@@ -48,8 +48,9 @@ public class NativeClientTest {
     NativeStore store = new NativeStore(instrumentation.getTargetContext(), endpoint);
     store.cookie(InstrumentationRegistry.getArguments().getString("pairCookie"));
     for (String key :
-        new String[] {"taskModel", "taskEffort", "pending", "taskDraft", "taskDirectory"})
-      store.remove(key);
+        new String[] {
+          "taskModel", "taskEffort", "pending", "taskDraft", "taskDirectory", "remote-quality"
+        }) store.remove(key);
     Intent launch = new Intent(instrumentation.getTargetContext(), MainActivity.class);
     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     activity = (MainActivity) instrumentation.startActivitySync(launch);
@@ -63,22 +64,75 @@ public class NativeClientTest {
 
   private AccessibilityNodeInfo node(String text) throws Exception {
     long end = System.currentTimeMillis() + 45000;
+    int attempts = 0;
     while (System.currentTimeMillis() < end) {
       AccessibilityNodeInfo root = instrumentation.getUiAutomation().getRootInActiveWindow();
+      AccessibilityNodeInfo found = null;
       if (root != null)
         for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText(text))
-          if (text.contentEquals(node.getText())) return node;
+          if ((android.text.TextUtils.equals(text, node.getText())
+              || android.text.TextUtils.equals(text, node.getContentDescription()))) found = node;
+      if (found != null) return found;
+      if (root != null && ++attempts % 15 == 0) revealScrollable(root, 0);
       Thread.sleep(100);
     }
+    android.graphics.Bitmap failure = instrumentation.getUiAutomation().takeScreenshot();
+    if (failure != null && activity != null) {
+      try (FileOutputStream output =
+          new FileOutputStream(new File(activity.getFilesDir(), "missing-native-ui.png"))) {
+        failure.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output);
+      } finally {
+        failure.recycle();
+      }
+    }
     throw new AssertionError("Missing native UI: " + text);
+  }
+
+  private boolean revealScrollable(AccessibilityNodeInfo node, int depth) {
+    if (depth > 12) return false;
+    if (node.isScrollable()) {
+      if (node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true;
+      if (node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) return true;
+    }
+    for (int i = 0; i < node.getChildCount(); i++) {
+      AccessibilityNodeInfo child = node.getChild(i);
+      if (child != null && revealScrollable(child, depth + 1)) return true;
+    }
+    return false;
   }
 
   private void click(String text) throws Exception {
     AccessibilityNodeInfo control = node(text);
     while (control != null && !control.isClickable()) control = control.getParent();
     assertNotNull("No clickable parent: " + text, control);
-    assertTrue("Click failed: " + text, control.performAction(AccessibilityNodeInfo.ACTION_CLICK));
-    Thread.sleep(100);
+    control.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+    Thread.sleep(150);
+    control.refresh();
+    android.graphics.Rect bounds = new android.graphics.Rect();
+    control.getBoundsInScreen(bounds);
+    assertTrue("Control has no physical hit target: " + text, !bounds.isEmpty());
+    long now = SystemClock.uptimeMillis();
+    android.view.MotionEvent down =
+        android.view.MotionEvent.obtain(
+            now, now, android.view.MotionEvent.ACTION_DOWN, bounds.centerX(), bounds.centerY(), 0);
+    android.view.MotionEvent up =
+        android.view.MotionEvent.obtain(
+            now,
+            now + 50,
+            android.view.MotionEvent.ACTION_UP,
+            bounds.centerX(),
+            bounds.centerY(),
+            0);
+    down.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+    up.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);
+    assertTrue(
+        "Touch down failed: " + text,
+        instrumentation.getUiAutomation().injectInputEvent(down, true));
+    assertTrue(
+        "Touch up failed: " + text, instrumentation.getUiAutomation().injectInputEvent(up, true));
+    down.recycle();
+    up.recycle();
+    Thread.sleep(350); // wait for the actual 200/260 ms sheet transition before the next gesture
   }
 
   private EditText edit(View view, String description) {
@@ -257,14 +311,19 @@ public class NativeClientTest {
       node("原始输入框");
       awaitChatPage(null);
       int pages = 0;
+      java.util.Set<String> seenCursors = new java.util.HashSet<>();
       while (true) {
         String rendered = (String) field("renderedChat");
         JSONObject paging = new JSONObject(rendered).optJSONObject("page");
         if (paging == null
             || paging.isNull("nextCursor")
             || paging.optString("nextCursor").isEmpty()) break;
-        assertTrue("History must reach its terminal page", ++pages < 40);
+        assertTrue("History must reach its terminal page", ++pages < 300);
+        String expectedCursor = paging.optString("nextCursor");
+        assertTrue("History cursor must advance", seenCursors.add(expectedCursor));
         click("更早记录");
+        assertEquals(
+            "Actual touch must advance the requested cursor", expectedCursor, field("chatCursor"));
         awaitChatPage(rendered);
         assertNotEquals("History page actually changed", rendered, field("renderedChat"));
         node("最新记录");
@@ -293,23 +352,63 @@ public class NativeClientTest {
     long end = System.currentTimeMillis() + 20000;
     while (System.currentTimeMillis() < end) {
       AtomicReference<String> value = new AtomicReference<>();
-      instrumentation.runOnMainSync(() -> {
-        try { value.set((String) field("renderedChat")); }
-        catch (Exception error) { throw new RuntimeException(error); }
-      });
+      instrumentation.runOnMainSync(
+          () -> {
+            try {
+              value.set((String) field("renderedChat"));
+            } catch (Exception error) {
+              throw new RuntimeException(error);
+            }
+          });
       if (value.get() != null && !value.get().equals(previous)) return;
       Thread.sleep(100);
     }
     fail("A complete history page was not rendered");
   }
 
+  @Test
+  public void nativeQualityHysteresisAndIdleExclusion() {
+    RemoteQuality q = new RemoteQuality();
+    q.choose(0);
+    assertEquals(2, q.active());
+    for (int i = 0; i < 100; i++) q.sample(100, 20000);
+    assertEquals("Static desktop cannot lower quality", 2, q.active());
+    for (int i = 0; i < 3; i++) q.sample(100000, 500);
+    assertEquals(3, q.active());
+    assertEquals(16, q.bpp());
+    for (int i = 0; i < 60; i++) q.sample(100000, 10);
+    assertEquals(1, q.active());
+    assertEquals("Automatic updates keep a stable wire pixel format", 16, q.bpp());
+    q.choose(1);
+    assertEquals(32, q.bpp());
+    q.choose(3);
+    for (int i = 0; i < 100; i++) q.sample(100000, 1);
+    assertEquals("Manual profile remains fixed", 3, q.active());
+    assertEquals(125, q.interval());
+  }
+
+  private Object fieldFrom(Object owner, String name) throws Exception {
+    Field value = owner.getClass().getDeclaredField(name);
+    value.setAccessible(true);
+    return value.get(owner);
+  }
+
   private void visualShot(String name) throws Exception {
     Thread.sleep(500);
+    instrumentation.runOnMainSync(
+        () -> {
+          int count = NativeLayoutAudit.check(activity.getWindow().getDecorView());
+          assertTrue("No audited buttons: " + name, count > 0);
+          System.out.println("VISUAL_AUDIT " + name + " buttons=" + count);
+        });
     android.graphics.Bitmap bitmap = instrumentation.getUiAutomation().takeScreenshot();
     assertNotNull(bitmap);
-    try (FileOutputStream output = new FileOutputStream(new File(activity.getFilesDir(), "visual-" + name + ".png"))) {
+    try (FileOutputStream output =
+        new FileOutputStream(new File(activity.getFilesDir(), "visual-" + name + ".png"))) {
       assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output));
-    } finally { bitmap.recycle(); }
+    } finally {
+      bitmap.recycle();
+    }
   }
 
   @Test
@@ -318,21 +417,153 @@ public class NativeClientTest {
     launch();
     try {
       visualShot("home");
-      click("会话"); node("Native fixture chat"); visualShot("sessions");
-      click("Native fixture chat"); node("\n已完成\nAgent: NATIVE_RECORD_OK\n\n"); visualShot("history");
-      click("会话列表"); click("发起新任务"); node("创建任务"); visualShot("new-task");
-      click("关闭"); click("文件"); visualShot("files");
-      click("桌面"); visualShot("tools");
-      click("浏览器标签页"); node("Native isolated browser"); visualShot("browser");
-      click("关闭"); click("待确认操作"); node("native-test-operation\n{\"readOnly\":true}"); visualShot("approval"); click("关闭");
+      click("会话");
+      node("Native fixture chat");
+      visualShot("sessions");
+      click("Native fixture chat");
+      node("\n已完成\nAgent: NATIVE_RECORD_OK\n\n");
+      visualShot("history");
+      click("会话列表");
+      click("发起新任务");
+      node("native-test");
+      visualShot("new-task");
+      click("native-test");
+      node("本机模型");
+      visualShot("model-choice");
+      click("native-second");
+      click("默认思考强度");
+      node("思考强度");
+      visualShot("effort-choice");
+      click("low");
+      click("关闭");
+      click("文件");
+      visualShot("files");
+      click("桌面");
+      visualShot("tools");
+      click("开发机实时桌面");
+      node("实时连接 · desktop");
+      visualShot("desktop");
+      node("画质")
+          .performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+      Thread.sleep(350);
+      visualShot("desktop-bottom");
+      click("画质");
+      node("远程桌面画质");
+      visualShot("desktop-quality");
+      click("均衡");
+      click("分辨率");
+      node("工作机分辨率");
+      Thread.sleep(1200);
+      visualShot("desktop-resolution");
+      click("关闭");
+      click("更多操作");
+      node("桌面操作");
+      visualShot("desktop-controls");
+      click("关闭");
+      click("全屏");
+      node("退出全屏");
+      visualShot("fullscreen");
+      click("输入");
+      node("填入原始输入框");
+      visualShot("fullscreen-input");
+      click("返回画面");
+      click("退出全屏");
+      node("全屏");
+      click("关闭");
+      click("浏览器标签页");
+      node("Native isolated browser");
+      visualShot("browser");
+      click("关闭");
+      click("待确认操作");
+      node("native-test-operation\n{\"readOnly\":true}");
+      visualShot("approval");
+      click("关闭");
       String directory = InstrumentationRegistry.getArguments().getString("workDirectory");
-      call("preview", new Class<?>[]{String.class}, directory + "/tests/fixtures/android-smoke.pdf");
-      node("1 / 1"); visualShot("pdf"); click("关闭");
-      click("设置"); visualShot("settings");
-      click("工作台配对"); visualShot("connection"); click("取消");
-      fixture("history-error"); instrumentation.runOnMainSync(() -> activity.openChat("native-fixture-thread"));
-      node("重试读取"); visualShot("history-error");
-    } finally { finish(); fixture("normal"); }
+      call(
+          "preview",
+          new Class<?>[] {String.class},
+          directory + "/tests/fixtures/android-smoke.pdf");
+      node("1 / 1");
+      visualShot("pdf");
+      click("关闭");
+      click("设置");
+      visualShot("settings");
+      click("HTTPS 工作台地址");
+      visualShot("settings-input");
+      instrumentation.runOnMainSync(
+          () -> {
+            EditText address = edit(activity.getWindow().getDecorView(), "HTTPS 工作台地址");
+            ((android.view.inputmethod.InputMethodManager)
+                    activity.getSystemService(Context.INPUT_METHOD_SERVICE))
+                .hideSoftInputFromWindow(address.getWindowToken(), 0);
+            address.clearFocus();
+            activity.getWindow().getDecorView().requestFocus();
+          });
+      Thread.sleep(500);
+      click("重启工作服务");
+      node("取消");
+      visualShot("restart-confirm");
+      click("取消");
+      click("断开此设备");
+      node("取消");
+      visualShot("disconnect-confirm");
+      click("取消");
+      click("工作台配对");
+      visualShot("connection");
+      click("取消");
+      fixture("history-error");
+      instrumentation.runOnMainSync(() -> activity.openChat("native-fixture-thread"));
+      node("重试读取");
+      visualShot("history-error");
+    } finally {
+      finish();
+      fixture("normal");
+    }
+  }
+
+  @Test
+  public void nativeActionLabelsFitAtEverySupportedWidthAndFontScale() throws Exception {
+    instrumentation.runOnMainSync(
+        () -> {
+          int audited = 0;
+          for (int width : new int[] {320, 360, 393, 480})
+            for (float scale : new float[] {1f, 1.3f, 1.6f, 2f}) {
+              android.content.res.Configuration configuration =
+                  new android.content.res.Configuration(
+                      instrumentation.getTargetContext().getResources().getConfiguration());
+              configuration.fontScale = scale;
+              Context context =
+                  instrumentation.getTargetContext().createConfigurationContext(configuration);
+              NativeUi ui = new NativeUi(context);
+              LinearLayout actions = ui.actions();
+              for (String label :
+                  new String[] {
+                    "实际大小", "切回操作", "Enter", "Esc", "全屏", "退出全屏", "重新读取目录模型", "核查原请求", "保存工作机地址"
+                  }) ui.action(actions, ui.button(label, () -> {}));
+              actions.measure(
+                  View.MeasureSpec.makeMeasureSpec(ui.dp(width), View.MeasureSpec.EXACTLY),
+                  View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+              actions.layout(0, 0, actions.getMeasuredWidth(), actions.getMeasuredHeight());
+              audited += NativeLayoutAudit.check(actions);
+            }
+          assertEquals(144, audited);
+          NativeUi ui = new NativeUi(instrumentation.getTargetContext());
+          LinearLayout legacy = new LinearLayout(ui.context);
+          for (String label : new String[] {"实际大小", "切回操作", "Enter", "Esc", "全屏"})
+            legacy.addView(
+                ui.button(label, () -> {}), new LinearLayout.LayoutParams(0, ui.dp(52), 1));
+          legacy.measure(
+              View.MeasureSpec.makeMeasureSpec(ui.dp(288), View.MeasureSpec.EXACTLY),
+              View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+          legacy.layout(0, 0, legacy.getMeasuredWidth(), legacy.getMeasuredHeight());
+          boolean caught = false;
+          try {
+            NativeLayoutAudit.check(legacy);
+          } catch (AssertionError expected) {
+            caught = true;
+          }
+          assertTrue("Audit must detect the shipped fixed-height clipping regression", caught);
+        });
   }
 
   @Test
@@ -642,6 +873,7 @@ public class NativeClientTest {
       Field fullViewport = desktop.getClass().getDeclaredField("viewport");
       fullViewport.setAccessible(true);
       NativeDesktopView expanded = (NativeDesktopView) fullViewport.get(desktop);
+      assertFalse("Remote desktop must default to direct touch interaction", expanded.pan());
       assertTrue("Fullscreen expands the native viewport", expanded.getHeight() > 1500);
       assertSame(client, source.get(desktop));
       assertEquals(preservedLease, fullLease.get(desktop));
@@ -674,7 +906,7 @@ public class NativeClientTest {
       assertTrue(
           "Fullscreen input remains above the keyboard",
           fillBounds.bottom <= activity.getResources().getDisplayMetrics().heightPixels - ime);
-      click("输入");
+      click("返回画面");
       click("退出全屏");
       node("全屏");
       assertSame(client, source.get(desktop));
@@ -695,13 +927,71 @@ public class NativeClientTest {
       node("全屏");
       assertSame(
           "Back exits fullscreen without ending desktop session", client, source.get(desktop));
-      int before = client.pixel(400, 360);
-      client.pointer(400, 360, 1);
-      client.pointer(400, 360, 0);
-      client.pointer(800, 600, 0);
+      android.graphics.Bitmap probe =
+          android.graphics.Bitmap.createBitmap(1000, 700, android.graphics.Bitmap.Config.ARGB_8888);
+      client.viewport(probe, 0, 0);
+      try (FileOutputStream output =
+          new FileOutputStream(new File(activity.getFilesDir(), "rfb-probe.png"))) {
+        probe.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output);
+      }
+      probe.recycle();
+      int before =
+          client.pixel(450, 360); // sample beside the software cursor, not its black center
+      instrumentation.runOnMainSync(
+          () -> {
+            expanded.position(300, 300, 1);
+            expanded.requestRectangleOnScreen(
+                new android.graphics.Rect(0, 0, expanded.getWidth(), expanded.getHeight()), true);
+          });
+      Thread.sleep(300);
+      int[] hit = new int[2];
+      instrumentation.runOnMainSync(() -> expanded.getLocationOnScreen(hit));
+      float density = activity.getResources().getDisplayMetrics().density;
+      long now = SystemClock.uptimeMillis();
+      for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+        MotionEvent event =
+            MotionEvent.obtain(
+                now,
+                SystemClock.uptimeMillis(),
+                action,
+                hit[0] + 100 * density,
+                hit[1] + 60 * density,
+                0);
+        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        assertTrue(instrumentation.getUiAutomation().injectInputEvent(event, true));
+        event.recycle();
+      }
       long end = System.currentTimeMillis() + 5000;
-      while (client.pixel(400, 360) == before && System.currentTimeMillis() < end) Thread.sleep(50);
-      assertNotEquals(before, client.pixel(400, 360));
+      while (client.pixel(450, 360) == before && System.currentTimeMillis() < end) Thread.sleep(50);
+      assertNotEquals(before, client.pixel(450, 360));
+      click("更多操作");
+      for (String action : new String[] {"右键", "向上滚动", "向下滚动", "Tab", "删除", "复制", "粘贴"})
+        click(action);
+      click("关闭");
+      Thread.sleep(500);
+      WorkspaceClient fixtureClient = (WorkspaceClient) field("api");
+      JSONArray events =
+          ((JSONObject) fixtureClient.json("__test/events", null)).getJSONArray("events");
+      java.util.Set<String> buttons = new java.util.HashSet<>(), keys = new java.util.HashSet<>();
+      boolean copy = false, paste = false;
+      for (int i = 0; i < events.length(); i++) {
+        JSONObject event = events.getJSONObject(i);
+        buttons.add(event.optString("num"));
+        String key = event.optString("key");
+        keys.add(key);
+        if ((event.optInt("state") & 4) != 0) {
+          copy |= key.equalsIgnoreCase("c");
+          paste |= key.equalsIgnoreCase("v");
+        }
+      }
+      assertTrue(
+          "Actual remote right-click and wheel events",
+          buttons.containsAll(java.util.Arrays.asList("3", "4", "5")));
+      assertTrue(
+          "Actual remote keyboard events",
+          keys.containsAll(java.util.Arrays.asList("Tab", "Delete")));
+      assertTrue("Actual modifier shortcuts", copy && paste);
+
       instrumentation.runOnMainSync(
           () -> {
             expanded.requestFocus();
@@ -737,25 +1027,39 @@ public class NativeClientTest {
           () ->
               activity.setRequestedOrientation(
                   android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT));
+      String oldLease = (String) fieldFrom(desktop, "lease");
+      click("画质");
+      click("省流");
+      Thread.sleep(2000);
+      RfbClient low = (RfbClient) source.get(desktop);
+      assertEquals(16, low.quality.bpp());
+      click("画质");
+      click("清晰");
+      Thread.sleep(2500);
+      RfbClient high = (RfbClient) source.get(desktop);
+      assertEquals(32, high.quality.bpp());
+      assertTrue(high.frames() > 0);
+      assertSame("Quality switch preserves the desktop controller", desktop, field("desktop"));
+      assertEquals(oldLease, fieldFrom(desktop, "lease"));
       Thread.sleep(31000);
       assertSame(
           "Idle desktop stays connected through native WebSocket heartbeats",
-          client,
+          high,
           source.get(desktop));
       Field leaseField = desktop.getClass().getDeclaredField("lease");
       leaseField.setAccessible(true);
       String originalLease = (String) leaseField.get(desktop);
       Field channelField = RfbClient.class.getDeclaredField("socket");
       channelField.setAccessible(true);
-      ((NativeSocket) channelField.get(client)).close();
+      ((NativeSocket) channelField.get(high)).close();
       long recoveryEnd = System.currentTimeMillis() + 15000;
-      RfbClient replacement = client;
+      RfbClient replacement = high;
       while (System.currentTimeMillis() < recoveryEnd) {
         replacement = (RfbClient) source.get(desktop);
-        if (replacement != client && replacement.width() == 3440) break;
+        if (replacement != high && replacement.width() == 3440) break;
         Thread.sleep(100);
       }
-      assertNotSame("Disconnected socket must be replaced", client, replacement);
+      assertNotSame("Disconnected socket must be replaced", high, replacement);
       assertEquals(
           "Reconnect must retain the exact session lease", originalLease, leaseField.get(desktop));
       node("实时连接 · desktop");

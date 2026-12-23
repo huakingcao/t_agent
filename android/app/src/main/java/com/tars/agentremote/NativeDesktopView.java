@@ -58,6 +58,12 @@ final class NativeDesktopView extends SurfaceView implements SurfaceHolder.Callb
   @Override
   public void invalidate() {
     if (painter == null || dirty == null || disposed) return;
+    if (client != null && client.width() > 0) {
+      if (fit)
+        scale =
+            Math.min(getWidth() / (float) client.width(), getHeight() / (float) client.height());
+      if (scale > 0) clamp();
+    }
     state = new PaintState(client, scale, originX, originY, getWidth(), getHeight());
     dirty.set(true);
     queuePaint();
@@ -89,6 +95,7 @@ final class NativeDesktopView extends SurfaceView implements SurfaceHolder.Callb
       Canvas blank = null;
       try {
         blank = getHolder().lockCanvas();
+        if (blank == null) return;
         blank.drawColor(AwrPalette.BACKGROUND);
       } catch (IllegalStateException | IllegalArgumentException unavailable) {
       } finally {
@@ -121,6 +128,7 @@ final class NativeDesktopView extends SurfaceView implements SurfaceHolder.Callb
     boolean posted = false;
     try {
       canvas = getHolder().lockCanvas();
+      if (canvas == null) return;
       canvas.drawColor(AwrPalette.BACKGROUND);
       destination.set(0, 0, w * frame.scale, h * frame.scale);
       canvas.drawBitmap(bitmap, null, destination, paint);
@@ -159,7 +167,7 @@ final class NativeDesktopView extends SurfaceView implements SurfaceHolder.Callb
   private final float density;
   private long bitmapFrame = -1;
   private int bitmapX = -1, bitmapY = -1;
-  private boolean pan = true, fit;
+  private boolean pan, fit, pressed;
   private final ScaleGestureDetector pinch;
   private final NativeInputQueue input =
       new NativeInputQueue(
@@ -224,11 +232,19 @@ final class NativeDesktopView extends SurfaceView implements SurfaceHolder.Callb
   }
 
   void pan(boolean value) {
+    if (value != pan && pressed) {
+      pointer(lastX, lastY, 0);
+      pressed = false;
+    }
     pan = value;
   }
 
   boolean pan() {
     return pan;
+  }
+
+  boolean fitted() {
+    return fit;
   }
 
   void fit() {
@@ -274,6 +290,7 @@ final class NativeDesktopView extends SurfaceView implements SurfaceHolder.Callb
     input.enqueue(
         () -> {
           try {
+            if (source != client) return;
             source.pointer(dx, dy, buttons);
           } catch (Exception error) {
             throw new IllegalStateException(error);
@@ -284,15 +301,25 @@ final class NativeDesktopView extends SurfaceView implements SurfaceHolder.Callb
 
   @Override
   public boolean onTouchEvent(MotionEvent event) {
+    if (client == null || client.frames() == 0) return true;
     pinch.onTouchEvent(event);
-    if (event.getPointerCount() > 1) return true;
+    if (event.getPointerCount() > 1) {
+      if (pressed) {
+        pointer(lastX, lastY, 0);
+        pressed = false;
+      }
+      return true;
+    }
     float x = event.getX(), y = event.getY();
     switch (event.getActionMasked()) {
       case MotionEvent.ACTION_DOWN:
         lastX = x;
         lastY = y;
         getParent().requestDisallowInterceptTouchEvent(true);
-        if (!pan) pointer(x, y, 1);
+        if (!pan) {
+          pressed = true;
+          pointer(x, y, 1);
+        }
         return true;
       case MotionEvent.ACTION_MOVE:
         if (pan) {
@@ -300,17 +327,24 @@ final class NativeDesktopView extends SurfaceView implements SurfaceHolder.Callb
           originY += (lastY - y) / scale;
           clamp();
           invalidate();
-        } else if (!pinch.isInProgress()) pointer(x, y, 1, true);
+        } else if (pressed && !pinch.isInProgress()) pointer(x, y, 1, true);
         lastX = x;
         lastY = y;
         return true;
       case MotionEvent.ACTION_UP:
-        if (!pan) pointer(x, y, 0);
+        if (pressed) {
+          pointer(x, y, 0);
+          pressed = false;
+        }
         performClick();
         getParent().requestDisallowInterceptTouchEvent(false);
         return true;
       case MotionEvent.ACTION_CANCEL:
-        if (!pan) pointer(x, y, 0);
+        if (pressed) {
+          pointer(x, y, 0);
+          pressed = false;
+        }
+        getParent().requestDisallowInterceptTouchEvent(false);
         return true;
     }
     return true;
@@ -324,10 +358,11 @@ final class NativeDesktopView extends SurfaceView implements SurfaceHolder.Callb
 
   void press(int code) {
     RfbClient source = client;
-    if (source != null)
+    if (source != null && source.frames() > 0)
       input.enqueue(
           () -> {
             try {
+              if (source != client) return;
               source.key(code, true);
               source.key(code, false);
             } catch (Exception error) {
@@ -337,9 +372,31 @@ final class NativeDesktopView extends SurfaceView implements SurfaceHolder.Callb
           false);
   }
 
+  void shortcut(int code) {
+    RfbClient source = client;
+    if (source == null || source.frames() == 0) return;
+    input.enqueue(
+        () -> {
+          if (source != client) return;
+          try {
+            source.key(0xffe3, true);
+            try {
+              source.key(code, true);
+              source.key(code, false);
+            } finally {
+              source.key(0xffe3, false);
+            }
+          } catch (Exception error) {
+            throw new IllegalStateException(error);
+          }
+        },
+        false);
+  }
+
   void wheel(int button) {
-    pointer(getWidth() / 2f, getHeight() / 2f, button);
-    pointer(getWidth() / 2f, getHeight() / 2f, 0);
+    if (client == null || client.frames() == 0) return;
+    pointer(lastX, lastY, button);
+    pointer(lastX, lastY, 0);
   }
 
   String inputError() {

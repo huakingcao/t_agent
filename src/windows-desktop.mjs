@@ -20,6 +20,8 @@ export class WindowsDesktopTools extends DesktopTools {
     const {stdout}=await run(this.config.powershellExecutable||'powershell.exe',['-NoProfile','-NonInteractive','-STA','-File',worker,'-RequestBase64',request],{timeout:20000,maxBuffer:32*1024*1024,windowsHide:true,encoding:'utf8'});
     return JSON.parse(stdout.trim());
   }
+  async displayModes(){return this.worker('displayModes');}
+  async setDisplayMode(output,mode){const data=await this.displayModes();if(!data.outputs.some(o=>o.id===output&&o.modes.some(m=>m.id===mode)))throw new Error('显示模式已不可用');return this.worker('setDisplayMode',{output,mode});}
   async geometry(){return this.worker('geometry');}
   async status(){try{return {configured:true,available:true,...await this.geometry()};}catch(e){return {configured:true,available:false,error:'Windows 交互桌面不可用：'+e.message};}}
   async execute(action,args={}){

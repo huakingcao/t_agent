@@ -51,10 +51,17 @@ final class NativeFullscreen implements AutoCloseable {
     overlay.setFocusableInTouchMode(true);
     overlay.addView(viewport, new FrameLayout.LayoutParams(-1, -1));
     LinearLayout toolbar = owner.ui.column();
+    toolbar.setTag("fullscreen-toolbar");
     toolbar.setBackground(owner.ui.surface(AwrPalette.BACKGROUND, 16));
     LinearLayout actions = owner.ui.actions();
     owner.ui.action(actions, owner.ui.button("退出全屏", this::close));
-    owner.ui.action(actions, owner.ui.button("实际大小", viewport::fit));
+    Button size = owner.ui.button(viewport.fitted() ? "实际大小" : "适应屏幕", () -> {});
+    size.setOnClickListener(
+        v -> {
+          viewport.fit();
+          size.setText(viewport.fitted() ? "实际大小" : "适应屏幕");
+        });
+    owner.ui.action(actions, size);
     Button mode = owner.ui.button(viewport.pan() ? "切回操作" : "拖动画面", () -> {});
     mode.setOnClickListener(
         v -> {
@@ -63,31 +70,45 @@ final class NativeFullscreen implements AutoCloseable {
         });
     owner.ui.action(actions, mode);
     LinearLayout editor = owner.ui.column();
+    editor.setTag("fullscreen-editor");
     editor.setBackground(owner.ui.surface(AwrPalette.BACKGROUND, 16));
+    ScrollView editorScroll = owner.ui.scroll(editor);
+    editorScroll.setVisibility(View.GONE);
+    Runnable returnToDesktop =
+        () -> {
+          hideKeyboard();
+          text.clearFocus();
+          overlay.requestFocus();
+          editorScroll.setVisibility(View.GONE);
+          toolbar.setVisibility(View.VISIBLE);
+        };
+    LinearLayout editorActions = owner.ui.actions();
+    owner.ui.action(editorActions, owner.ui.button("返回画面", returnToDesktop));
+    owner.ui.action(editorActions, owner.ui.button("退出全屏", this::close));
+    owner.ui.add(editor, editorActions);
+    owner.ui.add(editor, owner.ui.title("填入电脑原始输入框"));
     owner.ui.add(editor, text);
     owner.ui.add(editor, fill);
-    editor.setVisibility(View.GONE);
     owner.ui.action(
         actions,
         owner.ui.button(
             "输入",
             () -> {
-              boolean open = editor.getVisibility() != View.VISIBLE;
-              editor.setVisibility(open ? View.VISIBLE : View.GONE);
-              if (open) {
-                text.requestFocus();
-                text.post(
-                    () ->
-                        ((InputMethodManager)
-                                owner.getSystemService(
-                                    android.content.Context.INPUT_METHOD_SERVICE))
-                            .showSoftInput(text, InputMethodManager.SHOW_IMPLICIT));
-              } else hideKeyboard();
+              toolbar.setVisibility(View.GONE);
+              editorScroll.setVisibility(View.VISIBLE);
+              text.requestFocus();
+              text.post(
+                  () -> {
+                    if (editorScroll.getVisibility() != View.VISIBLE) return;
+                    ((InputMethodManager)
+                            owner.getSystemService(android.content.Context.INPUT_METHOD_SERVICE))
+                        .showSoftInput(text, InputMethodManager.SHOW_IMPLICIT);
+                  });
             }));
     owner.ui.add(toolbar, actions);
     owner.ui.add(toolbar, status);
     overlay.addView(toolbar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
-    overlay.addView(editor, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+    overlay.addView(editorScroll, new FrameLayout.LayoutParams(-1, -1));
     overlay.setOnApplyWindowInsetsListener(
         (v, insets) -> {
           if (Build.VERSION.SDK_INT >= 30) {

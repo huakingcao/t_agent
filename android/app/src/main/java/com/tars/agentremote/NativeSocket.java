@@ -16,6 +16,12 @@ final class NativeSocket extends InputStream {
   private final SecureRandom random = new SecureRandom();
   private long remaining;
   private int opcode;
+  private long received;
+
+  long received() {
+    return received;
+  }
+
   private boolean fragmented;
   private volatile boolean closed;
   private java.util.concurrent.ScheduledExecutorService heartbeat;
@@ -239,6 +245,7 @@ final class NativeSocket extends InputStream {
     next();
     int value = byteValue();
     remaining--;
+    received++;
     return value;
   }
 
@@ -249,6 +256,7 @@ final class NativeSocket extends InputStream {
     int count = input.read(buffer, offset, (int) Math.min(length, remaining));
     if (count < 0) throw new EOFException();
     remaining -= count;
+    received += count;
     return count;
   }
 

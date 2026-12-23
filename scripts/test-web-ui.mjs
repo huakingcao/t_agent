@@ -11,8 +11,8 @@ try{
   await page.route('**/api/models?*',route=>route.fulfill({json:{source:'UI test',provider:'fixture',defaultModel:'model-a',defaultEffort:'medium',models:[{id:'model-a',name:'Model A',efforts:['medium'],defaultEffort:'medium'},{id:'model-b',name:'Model B',efforts:['high'],defaultEffort:'high'}]}}));
   let releaseTask;const pending=new Promise(resolve=>releaseTask=resolve);let requested;const arrived=new Promise(resolve=>requested=resolve);
   await page.route('**/api/tasks',async route=>{assert.equal(route.request().method(),'POST');requested();await pending;await route.fulfill({json:{threadId:'fake-ui-task',model:'model-a',effort:'medium'}});});
-  await page.goto(base+'/#sessions');await page.locator('#new-task').waitFor();
-  const open=async()=>{await page.locator('#new-task').click();await page.waitForFunction(()=>!document.querySelector('#task-model')?.disabled);};
+  await page.goto(base+'/#sessions');await page.waitForFunction(()=>document.querySelector('#connection-label')?.textContent==='开发机在线');await page.locator('#new-task').waitFor();
+  const open=async()=>{await page.locator('#new-task').click();await page.waitForFunction(()=>document.querySelector('#task-model')?.disabled===false);};
   const close=async()=>{await page.locator('#close-sheet').click();await page.waitForFunction(()=>document.querySelector('#overlay').hidden);};
   await open();await page.locator('#task-prompt').fill('UI only; intercepted');await page.locator('#task-submit').click();await arrived;await close();await open();releaseTask();await page.waitForTimeout(350);
   assert.equal(await page.locator('#task-result').textContent(),'');assert.equal(await page.locator('#task-submit').isEnabled(),false);assert.equal(await page.locator('#task-check-request').count(),1);await page.route('**/api/tasks/receipt?*',route=>route.fulfill({json:{found:true,result:{threadId:'fake-ui-task'}}}));await page.locator('#task-check-request').click();await page.locator('#task-open-chat').waitFor();await page.evaluate(()=>localStorage.removeItem('tars-agent.workflow-v1'));assert.equal(await page.locator('#task-open-chat').count(),1);

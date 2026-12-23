@@ -1,12 +1,21 @@
 import { promisify } from 'node:util';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import {parseRandr} from './display-settings.mjs';
 const run=promisify(execFile);
 export class DesktopTools {
   constructor(config) { this.config=config; this.frames=new Map(); this.queue=Promise.resolve(); }
   options() {
     if (!this.config.desktopDisplay) throw new Error('桌面尚未连接：需要配置当前图形会话 DISPLAY 并核对权限');
     return {env:{...process.env,DISPLAY:this.config.desktopDisplay,XAUTHORITY:this.config.desktopXauthority||process.env.XAUTHORITY},timeout:10000,maxBuffer:20*1024*1024,encoding:'buffer'};
+  }
+  async displayModes() {
+    const {stdout}=await run('xrandr',['--query'],this.options());return parseRandr(stdout.toString());
+  }
+  async setDisplayMode(output,mode) {
+    const data=await this.displayModes();
+    if(!data.outputs.some(o=>o.id===output&&o.modes.some(m=>m.id===mode)))throw new Error('显示模式已不可用');
+    await run('xrandr',['--output',output,'--mode',mode],this.options());return this.geometry();
   }
   async geometry() {
     const {stdout}=await run(this.config.xdotool||'xdotool',['getdisplaygeometry'],this.options());

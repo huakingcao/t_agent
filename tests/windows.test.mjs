@@ -28,6 +28,7 @@ test('Windows worker captures interactive desktop without changing input', {skip
  const desktop=new WindowsDesktopTools({});const geometry=await desktop.geometry();assert.ok(geometry.width>0&&geometry.height>0);
  const shot=await desktop.execute('screenshot');assert.equal(shot.mime,'image/png');assert.equal(shot.image.subarray(1,4).toString(),'PNG');
  const windows=await desktop.execute('windows');assert.ok(Array.isArray(windows));
+ const displays=await desktop.displayModes();assert.ok(Array.isArray(displays.outputs));assert.ok(displays.outputs.some(o=>o.current&&o.modes.some(m=>m.id===o.current)));await assert.rejects(desktop.setDisplayMode('primary','99999x99999@60'),/不可用/);
 });
 test('Windows input sends Unicode and Return to an isolated test window', {skip:process.platform!=='win32'},async()=>{
  const script=`import ctypes,tkinter as tk,json

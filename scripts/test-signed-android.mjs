@@ -94,7 +94,7 @@ try{
  await until(source=>source.includes('退出全屏'));
  await wait(700);
  await screenshot('signed-fullscreen-before.png');
- click(nodes(xml()).find(n=>n.text==='切回操作'));
+ // Direct interaction is the default; no mode switch is required.
  run(['shell','input','tap','600','600']);await wait(700);
  await screenshot('signed-fullscreen-after.png');
  execFileSync(process.env.TARS_TEST_PYTHON||'python3',['-c',"from PIL import Image; import sys; a=Image.open(sys.argv[1]).getpixel((500,700));b=Image.open(sys.argv[2]).getpixel((500,700));assert a!=b,(a,b);print('Signed TLS/RFB fullscreen pixels and pointer input verified')",path.join(results,'signed-fullscreen-before.png'),path.join(results,'signed-fullscreen-after.png')],{stdio:'inherit'});

@@ -24,7 +24,9 @@ final class RfbClient implements AutoCloseable {
   private int width, height;
   private int[] pixels, committed;
   private long frames;
-  private boolean finishedHandshake;
+  private volatile boolean finishedHandshake;
+  final RemoteQuality quality = new RemoteQuality();
+  private int pixelBytes = 4, appliedProfile;
 
   RfbClient(Listener listener) {
     this.listener = listener;
@@ -78,43 +80,14 @@ final class RfbClient implements AutoCloseable {
                 byte[] name = new byte[nameLength];
                 input.readFully(name);
                 resize(w, h);
-                // little-endian 32 bpp, RGB 8/8/8; decoder byte order is B,G,R,unused.
-                channel.send(
-                    new byte[] {
-                      0,
-                      0,
-                      0,
-                      0,
-                      32,
-                      24,
-                      0,
-                      1,
-                      0,
-                      (byte) 255,
-                      0,
-                      (byte) 255,
-                      0,
-                      (byte) 255,
-                      16,
-                      8,
-                      0,
-                      0,
-                      0,
-                      0
-                    });
-                ByteArrayOutputStream enc = new ByteArrayOutputStream();
-                DataOutputStream output = new DataOutputStream(enc);
-                int[] encodings = {6, 5, 1, 0, -223, -224, -23};
-                output.writeByte(2);
-                output.writeByte(0);
-                output.writeShort(encodings.length);
-                for (int value : encodings) output.writeInt(value);
-                channel.send(enc.toByteArray());
+                configure(channel);
                 finishedHandshake = true;
                 request(false);
                 while (!closed) {
                   int type = input.readUnsignedByte();
                   if (type == 0) {
+                    long updateStart = android.os.SystemClock.elapsedRealtime(),
+                        startBytes = channel.received();
                     input.readUnsignedByte();
                     int rectangles = input.readUnsignedShort();
                     boolean changed = false;
@@ -143,7 +116,7 @@ final class RfbClient implements AutoCloseable {
                           throw new IOException("桌面压缩块过大");
                         byte[] compressed = new byte[length];
                         input.readFully(compressed);
-                        int expected = Math.multiplyExact(Math.multiplyExact(rw, rh), 4);
+                        int expected = Math.multiplyExact(Math.multiplyExact(rw, rh), pixelBytes);
                         byte[] decoded = new byte[expected];
                         if (inflater.finished()) inflater.reset();
                         inflater.setInput(compressed);
@@ -174,7 +147,16 @@ final class RfbClient implements AutoCloseable {
                       }
                       listener.frame();
                     }
-                    request(true);
+                    quality.sample(
+                        channel.received() - startBytes,
+                        android.os.SystemClock.elapsedRealtime() - updateStart);
+                    boolean reconfigure = appliedProfile != quality.active();
+                    if (reconfigure) configure(channel);
+                    long delay =
+                        quality.interval()
+                            - (android.os.SystemClock.elapsedRealtime() - updateStart);
+                    if (delay > 0) Thread.sleep(delay);
+                    request(!reconfigure);
                   } else if (type == 2) {
                     /* bell */
                   } else if (type == 3) {
@@ -198,6 +180,33 @@ final class RfbClient implements AutoCloseable {
     thread.start();
   }
 
+  private void configure(NativeSocket channel) throws IOException {
+    appliedProfile = quality.active();
+    pixelBytes = quality.bpp() / 8;
+    ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+    DataOutputStream out = new DataOutputStream(bytes);
+    out.writeInt(0);
+    out.writeByte(pixelBytes * 8);
+    out.writeByte(pixelBytes == 2 ? 16 : 24);
+    out.writeByte(0);
+    out.writeByte(1);
+    out.writeShort(pixelBytes == 2 ? 31 : 255);
+    out.writeShort(pixelBytes == 2 ? 63 : 255);
+    out.writeShort(pixelBytes == 2 ? 31 : 255);
+    out.writeByte(pixelBytes == 2 ? 11 : 16);
+    out.writeByte(pixelBytes == 2 ? 5 : 8);
+    out.writeByte(0);
+    out.write(new byte[3]);
+    channel.send(bytes.toByteArray());
+    bytes.reset();
+    int[] encodings = {6, 5, 1, 0, -223, -224, -256 + quality.compression()};
+    out.writeByte(2);
+    out.writeByte(0);
+    out.writeShort(encodings.length);
+    for (int value : encodings) out.writeInt(value);
+    channel.send(bytes.toByteArray());
+  }
+
   private void resize(int w, int h) throws IOException {
     if (w <= 0 || h <= 0 || (long) w * h > 16 * 1024 * 1024) throw new IOException("桌面尺寸超过客户端上限");
     if ((long) w * h * 12 > Runtime.getRuntime().maxMemory() * .65)
@@ -216,7 +225,12 @@ final class RfbClient implements AutoCloseable {
     if (w <= 0 || h <= 0 || x + w > width || y + h > height) throw new IOException("桌面矩形越界");
   }
 
-  private static int color(DataInputStream input) throws IOException {
+  private int color(DataInputStream input) throws IOException {
+    if (pixelBytes == 2) {
+      int value = input.readUnsignedByte() | (input.readUnsignedByte() << 8);
+      int r = (value >> 11) & 31, g = (value >> 5) & 63, b = value & 31;
+      return 0xff000000 | ((r * 255 / 31) << 16) | ((g * 255 / 63) << 8) | (b * 255 / 31);
+    }
     int b = input.readUnsignedByte(), g = input.readUnsignedByte(), r = input.readUnsignedByte();
     input.readUnsignedByte();
     return 0xff000000 | r << 16 | g << 8 | b;
