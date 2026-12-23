@@ -1,3 +1,4 @@
+import {FramebufferPacer} from './rfb-pacing.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
@@ -7,7 +8,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {WebSocketServer,WebSocket} from 'ws';
 const run=promisify(execFile);
 export class NativeRemote {
-  constructor(config,codex,desktop){this.config=config;this.codex=codex;this.desktop=desktop;this.controllers=new Map();this.queue=Promise.resolve();this.generation=0;this.lease=null;this.child=null;this.wss=new WebSocketServer({noServer:true,maxPayload:4*1024*1024,perMessageDeflate:false});}
+  constructor(config,codex,desktop){this.config=config;this.codex=codex;this.desktop=desktop;this.metrics={pacedUpdates:0};this.controllers=new Map();this.queue=Promise.resolve();this.generation=0;this.lease=null;this.child=null;this.wss=new WebSocketServer({noServer:true,maxPayload:4*1024*1024,perMessageDeflate:false});}
   async start(){
     if(this.ready)return this.ready;
     this.ready=this.boot().catch(e=>{this.ready=null;throw e;});return this.ready;
@@ -57,11 +58,11 @@ export class NativeRemote {
   upgrade(req,socket,head,key,authorized){
     let lease;try{lease=this.check(key);if(!authorized())throw new Error('未认证');}catch{socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');socket.destroy();return;}
     this.wss.handleUpgrade(req,socket,head,ws=>{
-      lease.sockets.add(ws);const tcp=net.connect(this.port,'127.0.0.1');const active=()=>this.lease===lease&&authorized()&&Date.now()<lease.expiry;
-      const timer=setInterval(()=>{if(!active())ws.close(1008,'连接已过期');},15000);timer.unref();
-      ws.on('message',(data,binary)=>{if(!active()||!binary)return ws.close(1008,'连接已过期');if(tcp.writableLength>4*1024*1024)return ws.close(1009,'输入积压');tcp.write(data);});
+      lease.sockets.add(ws);const pacer=new FramebufferPacer();const tcp=net.connect(this.port,'127.0.0.1');const active=()=>this.lease===lease&&authorized()&&Date.now()<lease.expiry;
+      const timer=setInterval(()=>{if(!active())ws.close(1008,'连接已过期');},15000);timer.unref();const updates=setInterval(()=>pacer.tick(data=>{tcp.write(data);this.metrics.pacedUpdates++;},active(),!tcp.writable||tcp.writableLength>256*1024||ws.bufferedAmount>512*1024),10);updates.unref();
+      ws.on('message',(data,binary)=>{if(!active()||!binary)return ws.close(1008,'连接已过期');if(tcp.writableLength>4*1024*1024)return ws.close(1009,'输入积压');pacer.observe(data);tcp.write(data);});
       tcp.on('data',data=>{if(!active())return ws.close(1008,'连接已过期');if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>8*1024*1024)return ws.close(1009,'画面积压');ws.send(data);}});
-      tcp.on('error',()=>ws.close(1011,'桌面不可用'));tcp.on('close',()=>ws.close());ws.on('error',()=>tcp.destroy());ws.on('close',()=>{clearInterval(timer);tcp.destroy();lease.sockets.delete(ws);});
+      tcp.on('error',()=>ws.close(1011,'桌面不可用'));tcp.on('close',()=>ws.close());ws.on('error',()=>tcp.destroy());ws.on('close',()=>{clearInterval(timer);clearInterval(updates);tcp.destroy();lease.sockets.delete(ws);});
     });
   }
   close(){this.invalidate();this.child?.kill();this.wss.close();}

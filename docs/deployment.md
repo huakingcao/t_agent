@@ -38,7 +38,7 @@ scripts/start.sh
 
 ## 构建 APK
 
-安装 JDK 17、Android SDK platform 37、build-tools 36.1.0。设置 `JAVA_HOME`、`ANDROID_HOME` 后执行 `node scripts/build-android.mjs`。Windows/Linux 均直接使用 Java Gradle Wrapper 和 apksigner JAR；首次允许下载 Gradle/依赖，离线缓存齐全时设置 `TARS_ANDROID_OFFLINE=1`。输出 `dist/Tars-Agent-0.1.4.apk`，安装包不内置模型密钥、配对密钥或 GitHub 凭据。
+安装 JDK 17、Android SDK platform 37、build-tools 36.1.0。设置 `JAVA_HOME`、`ANDROID_HOME` 后执行 `node scripts/build-android.mjs`。Windows/Linux 均直接使用 Java Gradle Wrapper 和 apksigner JAR；首次允许下载 Gradle/依赖，离线缓存齐全时设置 `TARS_ANDROID_OFFLINE=1`。输出 `dist/Tars-Agent-0.1.6.apk`，安装包不内置模型密钥、配对密钥或 GitHub 凭据。
 
 ## 验证
 
@@ -79,7 +79,7 @@ Android 只保留一组原生底部导航，旧 Happy WebView 按需创建。移
 独立性能门槛：网页动画 P95≤20 ms、P99≤34 ms、超过33 ms帧≤1%；Android 原生弹窗 P50≤17 ms、P95≤25 ms、P99≤34 ms，HWUI deadline missed 比例≤15%。这是本项目 GPU 模拟器的发布门槛，保留原始帧计数并明确环境；不宣称所有实体硬件零掉帧。0.1.4 本轮网页 P95≈16.8 ms，360 帧中超过33 ms为1；Android 独立弹窗 P50/P95/P99=16/24/32 ms，HWUI deadline missed=12.41%，全部门槛通过。功能混合流程不能作为独立动画成绩。
 
 
-## 独立恢复服务（开发中，未发布 APK）
+## 独立恢复服务
 
 `node scripts/install-recovery.mjs` 安装工作服务和独立恢复服务，并启用 systemd 开机运行、崩溃重启和 15 秒停止超时。两者均以当前普通用户运行。恢复服务通过精确的 sudoers 规则只能执行 `/bin/systemctl restart happy-local-core.service`；不保存管理员密码、不提供任意 shell 或整机重启接口。Ubuntu/Debian 需要安装时已有管理员 sudo 认证。
 
@@ -103,3 +103,12 @@ Android 功能验收先运行 `node scripts/start-isolated-desktop.mjs`（:98）
 `node scripts/test-recovery-ui.mjs` 用浏览器接口故障注入验证主服务正常不误重启、主服务异常自愈、恢复入口缺失和首次配对恢复。它不会重启实际服务。主进程/恢复进程的强制退出以及 systemd 停止恢复另用本机故障注入检查。
 
 部署前参见 [0.1.5 验收记录](acceptance-0.1.5.md)。Xiaomi 实体设备和 Windows 用户桌面全链路未实测，不能从模拟器或 CI 推断这些环境已全部通过。代码保留原工作机配置、身份与技能；外部飞书/Jenkins 账号本身的登录状态不属于自动迁移内容。
+
+
+## 0.1.6 发布门槛与恢复
+
+当前检查入口为 `scripts/release-check.mjs`：要求真实 Tailscale HTTPS、独立 Xvfb 桌面、保序限速代理和 GPU 模拟器。检查实际模型任务、本机工具读取指定技能的存在性、运行中同一聊天追加、任务回执恢复、120 秒桌面更新、视口坐标及 Android 生命周期。Android 额外检查真实 renderer 终止、进程 force-stop 后草稿恢复，以及持续桌面传输时原生弹窗动画；不能用空闲弹窗替代联合负载。完整结果见 [0.1.6 验收](acceptance-0.1.6.md)。
+
+远程画面保留完整桌面帧缓冲，仅将当前可见矩形合成到手机 canvas，减少大面积 GPU 绘制；不裁掉网络中的其他桌面区域。noVNC 固定为 1.7.0，升级时必须重验其 Display 内部接口、点击坐标、平移、缩放与重连。原生弹窗使用位置和缩放动画，保留灰蓝遮罩，减少整面板透明度及额外硬件层。
+
+草稿按聊天隔离并存储到当前端点的本地存储；任务提交后先核查原请求回执，再允许使用相同请求 ID 重试。WebView renderer 连续 5 分钟超过 3 次失败时显示可操作的重试面板，避免无限恢复循环。PDF 下载与渲染使用有界线程池、独立取消线程和 24 MB 页面缓存；关闭预览释放连接、临时文件及位图。

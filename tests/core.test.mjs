@@ -92,3 +92,17 @@ test('RFB tunnel requires pairing and origin and revokes live access on logout',
   const socket=new WebSocket(base.replace('http:','ws:')+'/api/remote/socket?lease=test-lease',{origin:base,headers:{Cookie:cookie}});await once(socket,'open');const echoed=once(socket,'message');socket.send(Buffer.from('binary'));assert.equal((await echoed)[0].toString(),'binary');
   await fetch(base+'/api/logout',{method:'POST',headers:{Cookie:cookie},body:'{}'});const closed=once(socket,'close');socket.send(Buffer.from('revoked'));assert.equal((await closed)[0],1008);
 });
+
+test('delivery hold blocks APK download while acceptance is incomplete',async t=>{const {config}=await fixture(t);await fs.writeFile(path.join(config.state,'delivery-hold'),'');const app=await createApp(config);await new Promise(r=>app.server.listen(0,'127.0.0.1',r));t.after(()=>app.close());const r=await fetch('http://127.0.0.1:'+app.server.address().port+'/downloads/Tars-Agent.apk');assert.equal(r.status,503);assert.match((await r.json()).error,/验收/);});
+
+test('valid mobile pairings do not consume the invalid-key rate limit or remain locked out',async t=>{
+ const {config}=await fixture(t),app=await createApp(config);await new Promise(r=>app.server.listen(0,'127.0.0.1',r));t.after(()=>app.close());
+ const base='http://127.0.0.1:'+app.server.address().port,login=token=>fetch(base+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})});
+ for(let i=0;i<12;i++)assert.equal((await login(config.token)).status,200);
+ for(let i=0;i<10;i++)assert.equal((await login('invalid')).status,401);
+ assert.equal((await login('invalid')).status,429);
+ assert.equal((await login(config.token)).status,200);
+ assert.equal((await login('invalid')).status,401);
+ assert.equal((await login('好'.repeat(64))).status,401);
+ assert.equal((await login(['invalid'])).status,401);
+});

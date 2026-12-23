@@ -64,16 +64,20 @@ export class CodexApp {
     const result=await this.send(id,prompt,selection);
     await fs.writeFile(record,JSON.stringify({id,prompt,result}),{mode:0o600});return result;
   }
+  async receipt(requestId){
+    if(!/^[\w-]{10,100}$/.test(requestId))throw new Error('任务请求 ID 无效');
+    try{const value=JSON.parse(await fs.readFile(path.join(this.config.state,'desktop-requests',requestId+'.json'),'utf8'));return {found:true,phase:value.phase,result:value.result||null};}catch(error){if(error.code==='ENOENT')return {found:false};throw new Error('任务回执暂时无法读取，请查看本机会话，勿重复提交');}
+  }
   async create(directory,prompt,requestId,selection={}){
     if(typeof prompt!=='string'||!prompt.trim()||prompt.length>50000||!/^[\w-]{10,100}$/.test(requestId))throw new Error('新任务参数无效');
     const ledger=path.join(this.config.state,'desktop-requests');await fs.mkdir(ledger,{recursive:true,mode:0o700});const record=path.join(ledger,requestId+'.json');
-    try{const saved=JSON.parse(await fs.readFile(record,'utf8'));if(saved.result)return saved.result;throw new Error('任务已有未确认的创建请求，请检查桌面会话列表，勿重复创建');}catch(e){if(e.code!=='ENOENT')throw e;}
+    try{const saved=JSON.parse(await fs.readFile(record,'utf8'));if((saved.directory&&saved.directory!==directory)||(saved.prompt&&saved.prompt!==prompt))throw new Error('任务请求 ID 已用于其他内容');if(saved.result)return saved.result;throw new Error('任务已有未确认的创建请求，请检查桌面会话列表，勿重复创建');}catch(e){if(e.code!=='ENOENT')throw e;}
     const projects=await this.call('list_projects');
     const project=(projects.projects||[]).filter(p=>p.projectKind==='local'&&p.hostId==='local'&&typeof p.path==='string'&&withinProject(directory,p.path)).sort((a,b)=>b.path.length-a.path.length)[0];
     if(!project)throw new Error('该目录不属于 Codex 的本机项目。请先在桌面 Codex 添加此项目。');
     const selected=await this.models.select(directory,selection.model,selection.effort);
-    await fs.writeFile(record,JSON.stringify({phase:'creating',directory,time:Date.now()}),{flag:'wx',mode:0o600});
+    await fs.writeFile(record,JSON.stringify({phase:'creating',directory,prompt,time:Date.now()}),{flag:'wx',mode:0o600});
     const result=await this.call('create_thread',{title:prompt.trim().split('\n')[0].slice(0,90),prompt:directory===project.path?prompt:`工作目录：${directory}。请在此目录开展以下任务。\n\n${prompt}`,model:selected.model,thinking:selected.effort,target:{type:'project',projectId:project.projectId,environment:{type:'local'}}});
-    const accepted={...result,accepted:true,backend:'desktop',model:selected.model,effort:selected.effort};await fs.writeFile(record,JSON.stringify({phase:'accepted',result:accepted}),{mode:0o600});return accepted;
+    const accepted={...result,accepted:true,backend:'desktop',model:selected.model,effort:selected.effort};await fs.writeFile(record,JSON.stringify({phase:'accepted',directory,prompt,result:accepted}),{mode:0o600});return accepted;
   }
 }

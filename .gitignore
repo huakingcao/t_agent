@@ -15,6 +15,8 @@ docs/*
 !docs/windows.md
 !docs/architecture.md
 !docs/acceptance-0.1.5.md
+!docs/acceptance-0.1.6.md
+!docs/acceptance-remediation.md
 .env
 .env.*
 !.env.example
@@ -26,3 +28,5 @@ docs/*
 *.log
 
 android/app/src/main/assets/workbench/
+
+tests/fixtures/generated-*.pdf

@@ -15,3 +15,6 @@ Before publishing an APK:
 - Keep claims limited to tested conditions. Simulator or network shaping results do not establish universal zero-jank performance or physical Windows interoperability.
 
 Use docs/deployment.md for detailed acceptance and deployment steps. Static assets may increase installation size when that improves reliable startup.
+
+
+The APK size is not an acceptance metric; never add filler to meet an arbitrary size. Explain reliance on the system WebView. Acceptance must separately cover actual renderer termination, Android target process death, client drafts and pending task receipts across restarts, sustained desktop updates/memory, and realistic connection faults. A passed smoke test or idle settings animation sample does not establish end-to-end desktop fluidity. Keep `.state/delivery-hold` present until the expanded checks have passed and the matching package is reviewed.

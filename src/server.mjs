@@ -17,7 +17,7 @@ import {Models} from './models.mjs';
 import {CodexApp} from './codex-app.mjs';
 
 const PAIRING_SECONDS=30*24*3600;
-const same=(a,b)=>typeof a==='string'&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const same=(a,b)=>{if(typeof a!=='string'||typeof b!=='string')return false;const left=Buffer.from(a),right=Buffer.from(b);return left.length===right.length&&timingSafeEqual(left,right);};
 async function body(req) {
   const chunks=[];let size=0;
   for await(const chunk of req){size+=chunk.length;if(size>1024*1024)throw new Error('请求过大');chunks.push(chunk);}
@@ -74,16 +74,23 @@ export async function createApp(config) {
       }
       if(url.pathname==='/api/health'&&req.method==='GET')return send(res,200,{ok:true,version:APP_VERSION});
       if(url.pathname==='/downloads/Tars-Agent.apk'&&req.method==='GET') {
+        if(await fs.access(path.join(config.state,'delivery-hold')).then(()=>true,()=>false))return send(res,503,{error:'当前安装包仍在补充验收，暂不提供下载'});
         const apk=await fs.readFile(path.join(ROOT,'dist',`Tars-Agent-${APP_VERSION}.apk`));
         res.setHeader('Content-Type','application/vnd.android.package-archive');
         res.setHeader('Content-Disposition',`attachment; filename="Tars-Agent-${APP_VERSION}.apk"`);
         res.setHeader('Content-Length',apk.length);return res.end(apk);
       }
       if(url.pathname==='/api/login'&&req.method==='POST') {
-        const ip=req.socket.remoteAddress;const old=loginAttempts.get(ip)||{time:Date.now(),count:0};
-        if(Date.now()-old.time>60000){old.time=Date.now();old.count=0;}
-        old.count++;loginAttempts.set(ip,old);if(old.count>10)return send(res,429,{error:'登录请求过多，请稍后重试'});
-        const data=await body(req);if(!same(data.token,config.token))return send(res,401,{error:'配对密钥无效'});
+        const ip=req.socket.remoteAddress,data=await body(req);
+        if(!same(data.token,config.token)){
+          const old=loginAttempts.get(ip)||{time:Date.now(),count:0};
+          if(Date.now()-old.time>60000){old.time=Date.now();old.count=0;}
+          old.count++;loginAttempts.set(ip,old);
+          return send(res,old.count>10?429:401,{error:old.count>10?'登录请求过多，请稍后重试':'配对密钥无效'});
+        }
+        // Valid reconnects must not exhaust the failed-pairing budget, including
+        // several clients sharing one Tailscale Serve address.
+        loginAttempts.delete(ip);
         const key=randomBytes(32).toString('hex');sessions.set(sessionHash(key),Date.now()+PAIRING_SECONDS*1000);await saveSessions();
         res.setHeader('Set-Cookie',`happy_core=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${PAIRING_SECONDS}${req.socket.encrypted||req.headers['x-forwarded-proto']==='https'?'; Secure':''}`);
         return send(res,200,{ok:true});
@@ -98,6 +105,7 @@ export async function createApp(config) {
         if(url.pathname==='/api/remote/text'&&req.method==='POST')return send(res,200,await remote.text(await body(req)));
         if(url.pathname==='/api/remote/close'&&req.method==='POST')return send(res,200,remote.cancel(await body(req)));
         if(url.pathname==='/api/status'&&req.method==='GET')return send(res,200,await capabilities());
+        if(url.pathname==='/api/tasks/receipt'&&req.method==='GET')return send(res,200,await codexApp.receipt(url.searchParams.get('requestId')));
         if(url.pathname==='/api/models'&&req.method==='GET'){const directory=url.searchParams.get('directory')||config.roots[0];await files.resolve(directory,true);return send(res,200,await models.catalog(directory));}
         if(url.pathname==='/api/sessions'&&req.method==='GET')return send(res,200,await happy.catalog());
         if(url.pathname==='/api/codex/threads'&&req.method==='GET')return send(res,200,await codexApp.call('list_threads',{limit:50}));
@@ -132,7 +140,7 @@ export async function createApp(config) {
         return send(res,404,{error:'接口不存在'});
       }
       if(url.pathname.startsWith('/novnc/')){const relative=decodeURIComponent(url.pathname.slice(7));if(!/^(?:core|vendor)\/[a-zA-Z0-9_/.-]+\.js$/.test(relative)||relative.split('/').includes('..'))return send(res,404,{error:'文件不存在'});res.setHeader('Content-Type','text/javascript');const source=await fs.readFile(path.join(ROOT,'node_modules','@novnc','novnc',relative),'utf8');return res.end(relative==='core/util/browser.js'?adaptBrowserProbe(source):source);}
-      const staticFiles={'/':'index.html','/boot.js':'boot.js','/app.js':'app.js','/styles.css':'styles.css','/motion.js':'motion.js','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/icon.svg':'icon.svg'};
+      const staticFiles={'/':'index.html','/boot.js':'boot.js','/app.js':'app.js','/workflow-state.js':'workflow-state.js','/remote-viewport.js':'remote-viewport.js','/styles.css':'styles.css','/motion.js':'motion.js','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js','/icon.svg':'icon.svg'};
       const target=staticFiles[url.pathname];if(!target)return send(res,404,{error:'页面不存在'});
       const mime=target.endsWith('.css')?'text/css':target.endsWith('.js')?'text/javascript':target.endsWith('.svg')?'image/svg+xml':target.endsWith('.webmanifest')?'application/manifest+json':'text/html';
       res.setHeader('Content-Type',mime+'; charset=utf-8');res.end(await fs.readFile(path.join(ROOT,'public',target)));

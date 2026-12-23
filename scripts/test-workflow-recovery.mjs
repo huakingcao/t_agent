@@ -1,0 +1,18 @@
+// Task receipts are injected; these tests never create tasks or navigate a desktop.
+import assert from 'node:assert/strict';import {chromium} from 'playwright';import {loadConfig} from '../src/config.mjs';
+const config=await loadConfig(),base=`http://127.0.0.1:${config.port}`,browser=await chromium.launch({headless:true,executablePath:config.browserExecutable});
+try {
+ for(const mode of ['accepted','pending','not-received']) {
+  const context=await browser.newContext({viewport:{width:430,height:900},isMobile:true,hasTouch:true});await context.request.post(base+'/api/login',{data:{token:config.token}});
+  const page=await context.newPage();let posts=0;await page.route('**/api/tasks',route=>{posts++;return route.abort();});
+  await page.route('**/api/tasks/receipt?*',route=>route.fulfill({json:mode==='accepted'?{found:true,result:{threadId:'recovered-chat-123'}}:mode==='pending'?{found:true,phase:'creating'}:{found:false}}));
+  await page.goto(base+'/#sessions');await page.locator('#new-task').click();await page.waitForFunction(()=>!document.querySelector('#task-model')?.disabled);await page.locator('#task-prompt').fill('Persistent marker draft 🧩');
+  await page.locator('#task-submit').click();await page.locator('#task-check-request').waitFor();assert.equal(posts,1);
+  const original=await page.evaluate(()=>JSON.parse(localStorage.getItem('tars-agent.workflow-v1')).pending.requestId);await page.reload();await page.locator('#new-task').click();await page.locator('#task-check-request').waitFor();assert.equal(await page.locator('#task-prompt').inputValue(),'Persistent marker draft 🧩');assert.equal(await page.locator('#task-submit').isDisabled(),true);
+  await page.locator('#task-check-request').click();
+  if(mode==='accepted'){await page.locator('#task-open-chat').waitFor();assert.equal(await page.locator('#task-open-chat').getAttribute('data-thread'),'recovered-chat-123');assert.equal(posts,1);}
+  if(mode==='pending'){await page.waitForFunction(()=>document.querySelector('#task-recovery')?.textContent.includes('结果仍待确认'));assert.equal(await page.locator('#task-submit').isDisabled(),true);assert.equal(posts,1);}
+  if(mode==='not-received'){await page.waitForFunction(()=>!document.querySelector('#task-submit').disabled);assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('tars-agent.workflow-v1')).draft.prompt),'Persistent marker draft 🧩');await page.route('**/api/tasks',route=>{posts++;assert.equal(route.request().postDataJSON().requestId,original);return route.fulfill({json:{threadId:'retry-chat-123'}});});await page.locator('#task-submit').click();await page.locator('#task-open-chat').waitFor();assert.equal(posts,2);}
+  console.log('Workflow recovery passed:',mode);await context.close();
+ }
+}finally{await browser.close();}

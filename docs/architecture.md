@@ -19,3 +19,12 @@ Web UI 不重建 Codex 输入控件，也不借助第二套 CLI backend 接管�
 
 
 原始桌面连接依赖 [noVNC](https://github.com/novnc/noVNC)（MPL-2.0）和 ws，均锁定在 package-lock.json；可选 H.264 检测通过 src/novnc-assets.mjs 兼容适配，注明修改和 MPL-2.0 来源；包内包含 noVNC 许可证。
+
+
+## 有界渲染与任务恢复
+
+`public/remote-viewport.js` 基于锁定的 noVNC 1.7.0。完整 backing framebuffer 保留在 noVNC Display 中；手机 canvas 只绘制当前视口，输入坐标映射回原桌面。缩放与滚动按 requestAnimationFrame 合并，真实像素帧完成后才启用填入按钮。工作站增量请求按 33 ms 调度并检查背压和当前租约；不生成用户输入。网络异常后保留有效租约，不自动导航到旧聊天。
+
+`public/workflow-state.js` 将草稿与待确认请求存储在端点对应的本地存储中，每个聊天各自保存文字。服务记录请求 ID 与原始内容，拒绝同 ID 的内容冲突。客户端断响应后查询 `/api/tasks/receipt`，不盲目重新创建任务；迟到回执不能清除后续草稿或新请求。
+
+Android renderer 终止后重建 WebView，并保留同源 URL；有限次数失败后提供统一风格重试面板。原生 PDF 下载、渲染与取消有独立线程边界和有界缓存。Activity 生命周期与目标进程 force-stop 均进入发布验收。 systemd 工作服务和独立恢复服务各自重启，恢复入口不依赖主服务在线。
