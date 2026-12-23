@@ -7,17 +7,17 @@ const config=await loadConfig(),adb=path.join(process.env.ANDROID_HOME||path.joi
 const device=process.env.TARS_TEST_ANDROID_DEVICE||'emulator-5556';
 const run=args=>execFileSync(adb,['-s',device,...args],{encoding:'utf8'});
 for(const apk of ['android/app/build/outputs/apk/debug/app-debug.apk','android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'])console.log(run(['install','-r',path.join(ROOT,apk)]));
-run(['reverse','tcp:3088','tcp:3088']);
-const response=await fetch(`http://127.0.0.1:${config.port}/api/login`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:config.token})});
+const endpoint=process.env.TARS_TEST_ENDPOINT||'http://127.0.0.1:3088/';const authEndpoint=process.env.TARS_TEST_AUTH_ENDPOINT||`http://127.0.0.1:${config.port}`;for(const port of new Set([3088,Number(new URL(endpoint).port||443)]))run(['reverse',`tcp:${port}`,`tcp:${port}`]);
+const response=await fetch(authEndpoint+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:config.token})});
 if(!response.ok)throw new Error('测试工作台认证失败');
 const cookie=response.headers.get('set-cookie').split(';')[0];
-const output=run(['shell','am','instrument','-w','-e','endpoint',process.env.TARS_TEST_ENDPOINT||'http://127.0.0.1:3088/','-e','pairCookie',cookie,'-e','activeThread',process.env.TARS_TEST_THREAD||(()=>{throw new Error('Set TARS_TEST_THREAD to a dedicated desktop test chat; never use a real work chat.');})(),'-e','workDirectory',ROOT,'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner']);
-await fs.writeFile(path.join(ROOT,'docs',`android-${APP_VERSION.replaceAll('.','')}-instrumentation.txt`),output);
+const output=run(['shell','am','instrument','-w','-e','endpoint',process.env.TARS_TEST_ENDPOINT||'http://127.0.0.1:3088/','-e','pairCookie',cookie,'-e','isolatedDesktop',process.env.TARS_TEST_ISOLATED_DESKTOP||'false','-e','activeThread',process.env.TARS_TEST_THREAD||(()=>{throw new Error('Set TARS_TEST_THREAD to a dedicated desktop test chat; never use a real work chat.');})(),'-e','workDirectory',ROOT,'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner']);
+await fs.writeFile(path.join(ROOT,process.env.TARS_TEST_REPORT_DIRECTORY||'docs',`android-${APP_VERSION.replaceAll('.','')}-instrumentation.txt`),output);
 console.log(output);if(!output.includes('OK (2 tests)'))process.exitCode=1;
 
 if(output.includes('OK (2 tests)')){
   const frames=run(['shell','run-as','com.tars.agentremote','cat','files/animation-framestats.txt']);
-  await fs.writeFile(path.join(ROOT,'docs',`android-${APP_VERSION.replaceAll('.','')}-animation-frames.txt`),frames);
+  await fs.writeFile(path.join(ROOT,process.env.TARS_TEST_REPORT_DIRECTORY||'docs',`android-${APP_VERSION.replaceAll('.','')}-animation-frames.txt`),frames);
   const value=name=>Number(frames.match(new RegExp(name+': ([0-9.]+)'))?.[1]);
   const metrics={p50:value('50th percentile'),p95:value('95th percentile'),p99:value('99th percentile'),jankyPercent:Number(frames.match(/Janky frames: \d+ \(([0-9.]+)%\)/)?.[1])};
   console.log('Android animation release gate:',metrics);

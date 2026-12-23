@@ -42,3 +42,8 @@ GitHub Windows Runner 可验证脚本解析、Win32 截图、命名管道和路�
 0.1.3 的原始桌面输入界面使用 noVNC/RFB，因此 Windows 另需兼容的本机 VNC 服务（例如 UltraVNC）。使用它的设置将服务限制为 loopback、端口 5903，并配置随机强密码；用 `Get-NetTCPConnection -LocalPort 5903` 核实只监听 127.0.0.1/::1。不要开放公网或 tailnet 的 VNC 端口。设置运行工作台进程的环境变量 `TARS_VNC_PASSWORD`（或私有 config.json 的 vncPassword），重启工作台；vncPort 可调整本机端口。密码不得提交仓库。
 
 Windows CI 验证了认证代理、租约竞态及 Win32 适配，尚未验证真实 UltraVNC + Windows Codex + Android 的完整链路。普通 Win32 截图工具仍保留给 Agent；手机会话主界面使用 RFB。VNC 缺失时明确报错，不静默换为另一套 Agent 后端。
+
+
+## 独立恢复任务
+
+新版 install-windows-task.ps1 同时注册 TarsAgentLocal 和 TarsAgentRecovery，均以当前普通用户在交互登录时启动。恢复任务通过固定脚本 restart-work-service.ps1 停止/启动当前用户的 TarsAgentLocal，不运行任意命令。connect-private.ps1 将 `/control` 代理到 loopback3090。Windows 的桌面能力必须等用户图形登录后才可用，不能把登录触发器描述为 Windows 无人登录前即可操控桌面。任务操作和真实重启恢复尚需 Windows 实机验证，Linux 的故障测试不能代替它。

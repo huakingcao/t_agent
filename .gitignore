@@ -14,6 +14,7 @@ docs/*
 !docs/deployment.md
 !docs/windows.md
 !docs/architecture.md
+!docs/acceptance-0.1.5.md
 .env
 .env.*
 !.env.example

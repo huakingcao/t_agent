@@ -13,3 +13,9 @@ $settings=New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-Tim
 Register-ScheduledTask -TaskName 'TarsAgentLocal' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 if($Start){Start-ScheduledTask -TaskName 'TarsAgentLocal'}
 Write-Host 'Installed TarsAgentLocal for the current signed-in user. Keep Codex desktop open.'
+
+$recoveryEntry=Join-Path $project 'src\service-control.mjs'
+$recoveryAction=New-ScheduledTaskAction -Execute $node -Argument ('"'+$recoveryEntry+'"') -WorkingDirectory $project
+Register-ScheduledTask -TaskName 'TarsAgentRecovery' -Action $recoveryAction -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+if($Start){Start-ScheduledTask -TaskName 'TarsAgentRecovery'}
+Write-Host 'Installed independent TarsAgentRecovery controller for the same interactive user.'

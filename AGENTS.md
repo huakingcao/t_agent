@@ -2,11 +2,13 @@
 
 Prioritize responsiveness, smooth UI and recovery over adding features or reducing APK size. Preserve the user's original desktop chats, configurations and skills. Never commit private credentials, cookies, signing keys, workstation screenshots or runtime state.
 
+Desktop UI tests must use an isolated display (for example Xvfb :97). Never place test windows or overlays on the user's real desktop (DISPLAY=:1), or send test clicks, typing or navigation to it. Clean up isolated test processes after each run.
+
 Before publishing an APK:
 
 - Bundle public UI and noVNC assets through scripts/stage-android-assets.mjs; retain upstream licensing and the bounded codec compatibility adapter.
-- Build debug and instrumentation APKs and use a dedicated test chat, never an active work chat.
-- Run scripts/release-check.mjs with TARS_TEST_THREAD and a real Tailscale HTTPS TARS_TEST_ENDPOINT, a GPU-capable emulator, and the loopback cellular proxy. Check the documented network, startup, authentication, asynchronous view, actual task execution, and performance cases.
+- Build debug and instrumentation APKs. Desktop rendering/input tests use scripts/start-isolated-desktop.mjs and scripts/test-desktop-quality.mjs; never navigate real desktop chats during automated acceptance. Marker-only model roundtrip tests may create a dedicated background chat without opening it.
+- Run scripts/release-check.mjs with TARS_TEST_THREAD, real Tailscale HTTPS TARS_TEST_ENDPOINT, TARS_TEST_ISOLATED_DESKTOP=true, isolated TARS_TEST_ANDROID_ENDPOINT=http://127.0.0.1:3098/ and TARS_TEST_AUTH_ENDPOINT=http://127.0.0.1:3097, a GPU-capable emulator, and the loopback cellular proxy. Check the documented network, startup, authentication, asynchronous view, actual task execution, and performance cases.
 - Android and web performance thresholds in the test scripts are mandatory. Do not weaken them just to get a release through. Record the environment and raw results. A failing gate blocks publishing.
 - Build/sign and verify the release APK; confirm its fresh startup and pairing in the emulator. Run Linux/Windows CI on the exact source commit, then publish the matching APK, source archive and checksums.
 - The developer owns release validation. Do not ask the user to install intermediate APKs or perform testing on behalf of the developer. Normal installation or first authentication is not a substitute for pre-release verification.

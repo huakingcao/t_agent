@@ -2,12 +2,12 @@ import { genie } from './motion.js';
 let rfbModule;const loadRfb=()=>rfbModule||(rfbModule=import('/novnc/core/rfb.js').catch(error=>{rfbModule=null;throw new Error('桌面组件加载失败，请检查连接后重试');}));
 const $=selector=>document.querySelector(selector);
 const escape=text=>String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const state={page:'home',status:null,history:[],directory:null,authenticated:false,connectionError:null,connectionState:'loading',anchor:null,sheetVersion:0,renderVersion:0,fileRequest:0,chatIntent:0,activeChat:null,toastTimer:null,desktopTimer:null,desktopBusy:false};
+const state={page:'home',status:null,history:[],directory:null,authenticated:false,connectionError:null,connectionState:'loading',recoveryFailures:0,recoveryTimer:null,autoRecoveryId:null,anchor:null,sheetVersion:0,renderVersion:0,fileRequest:0,chatIntent:0,activeChat:null,toastTimer:null,desktopTimer:null,desktopBusy:false};
 document.documentElement.classList.toggle('native-app',navigator.userAgent.includes('TarsAgentAndroid/'));
 const titles={home:'工作台',sessions:'本机会话',history:'已有工作',files:'文件预览',tools:'本机工具',settings:'连接设置'};
 class ApiError extends Error{constructor(message,status){super(message);this.status=status;}}
 async function api(url,options={}) {
-  let response;try{response=await fetch(url,{...options,signal:options.signal||AbortSignal.timeout(options.method==='POST'?120000:20000),headers:{'Content-Type':'application/json',...options.headers}});}catch(error){throw new ApiError(error.name==='TimeoutError'?'开发机响应超时，请重试':'无法连接开发机，请检查 Tailscale VPN',0);}
+  let response;try{response=await fetch(url,{...options,signal:options.signal||AbortSignal.timeout(options.method==='POST'?120000:url==='/api/status'?5000:20000),headers:{'Content-Type':'application/json',...options.headers}});}catch(error){throw new ApiError(error.name==='TimeoutError'?'开发机响应超时，请重试':'无法连接开发机，请检查 Tailscale VPN',0);}
   let data;try{data=await response.json();}catch{throw new ApiError('开发机返回异常，请刷新重试',response.status);}
   if(!response.ok)throw new ApiError(response.status===401?'配对已过期或尚未配对，请重新连接开发机':data.error||'请求失败',response.status);return data;
 }
@@ -39,7 +39,7 @@ document.addEventListener('keydown',e=>{
 async function connect(anchor) {
   const version=await openSheet('连接你的开发机',`<p>输入电脑端的工作台配对密钥。密钥保存在电脑上，不是大模型 API Key。</p><form id="pair-form"><div class="fields"><label>工作台配对密钥<input type="password" id="pair-token" autocomplete="off" required placeholder="输入配对密钥"></label></div><div class="actions"><button class="primary" type="submit">配对并进入</button></div></form>`,anchor,'DEVICE PAIRING');
   if(version!==state.sheetVersion)return;const view=$('#sheet-body'),form=view.querySelector('#pair-form'),input=view.querySelector('#pair-token');
-  form.onsubmit=async e=>{e.preventDefault();try{await api('/api/login',{method:'POST',body:JSON.stringify({token:input.value})});state.authenticated=true;if(version!==state.sheetVersion)return;await closeSheet();await refresh();}catch(error){toast(error.message);}};
+  form.onsubmit=async e=>{e.preventDefault();try{try{await api('/api/login',{method:'POST',body:JSON.stringify({token:input.value})});}catch(error){if(![0,502,503,504].includes(error.status))throw error;const headers={Authorization:'Bearer '+input.value};const service=await api('/control/api/status',{headers});if(!service.ok)await api('/control/api/restart',{method:'POST',headers,body:JSON.stringify({requestId:crypto.randomUUID(),reason:'manual'})});await new Promise(r=>setTimeout(r,1500));await api('/api/login',{method:'POST',body:JSON.stringify({token:input.value})});}state.authenticated=true;if(version!==state.sheetVersion)return;await closeSheet();await refresh();}catch(error){toast(error.message);}};
 }
 $('#connection-button').onclick=e=>state.connectionState==='offline'?refresh():state.authenticated?navigate('settings'):connect(e.currentTarget);
 function row(title,meta,action,label='查看'){return `<div class="card row"><div><div class="row-title">${escape(title)}</div><div class="row-meta">${escape(meta)}</div></div><button class="soft-button" ${action}>${label}<span>↗</span></button></div>`;}
@@ -68,12 +68,14 @@ async function render() {
     content.innerHTML=`<div class="fields"><label>工作目录<input id="file-directory" value="${escape(state.directory||state.status.roots[0])}"></label></div><div class="actions wrap"><button class="soft-button" id="load-directory">打开目录</button><button class="soft-button" id="parent-directory">上一级</button></div><div id="file-list" class="list"></div>`;await loadFiles();
   } else if(state.page==='tools') {
     content.innerHTML=`<div class="notice">浏览器与桌面操作在开发机执行。现有浏览器登录不会自动复制到独立浏览器。</div><div class="grid"><button class="card feature" id="browser-tabs"><span class="glyph">◎</span><h3>浏览器标签页</h3><p>查看受控浏览器与页面画面</p></button><button class="card feature" id="desktop-screen"><span class="glyph">▣</span><h3>开发机桌面</h3><p>${state.status.desktop.configured?'桌面已配置，等待现场验证':'图形会话尚未接通'}</p></button><button class="card feature" id="load-approvals"><span class="glyph">✓</span><h3>待确认操作</h3><p>批准或拒绝 Agent 请求</p></button></div><div class="section-head"><h3>能力与连接状态</h3></div><div class="card">${state.status.integrations.map(x=>`<div class="state-line"><span>${escape(x.name)}</span><span>${escape(x.state)}</span></div>`).join('')}</div><div id="approval-list" class="list"></div>`;
-  } else if(state.page==='settings')content.innerHTML=`<div class="card"><h2>手机接入，电脑执行</h2><p>会话直接连接电脑的 Codex 桌面应用。两端可以同时打开，无需 Happy 登录。</p><div class="state-line"><span>工作台</span><span>${state.connectionState==='offline'?'连接失败':state.authenticated?'已配对':'未配对'}</span></div><div class="state-line"><span>桌面 Codex</span><span>${state.status?.codexApp?.connected?'已连接同一应用':'请打开电脑上的 Codex'}</span></div><div class="state-line"><span>模型与工具</span><span>使用开发机 Codex 配置</span></div><div class="state-line"><span>已有数据</span><span>原位保留</span></div><div class="actions wrap"><button class="primary" id="pair-now">${state.authenticated?'重新配对':'连接开发机'}</button>${state.authenticated?'<button class="soft-button" id="logout">断开此设备</button>':''}</div><div class="notice">手机在外网访问需保持 Tailscale 在线；电脑须开机并保持 Codex 桌面应用打开。</div></div>`;
+  } else if(state.page==='settings')content.innerHTML=`<div class="card"><h2>手机接入，电脑执行</h2><p>会话直接连接电脑的 Codex 桌面应用。两端可以同时打开，无需 Happy 登录。</p><div class="state-line"><span>工作台</span><span>${state.connectionState==='offline'?'连接失败':state.authenticated?'已配对':'未配对'}</span></div><div class="state-line"><span>桌面 Codex</span><span>${state.status?.codexApp?.connected?'已连接同一应用':'请打开电脑上的 Codex'}</span></div><div class="state-line"><span>模型与工具</span><span>使用开发机 Codex 配置</span></div><div class="state-line"><span>已有数据</span><span>原位保留</span></div><div class="actions wrap"><button class="primary" id="pair-now">${state.authenticated?'重新配对':'连接开发机'}</button>${state.authenticated?'<button class="soft-button" id="logout">断开此设备</button>':''}</div><div class="notice">手机在外网访问需保持 Tailscale 在线；电脑须开机并保持 Codex 桌面应用打开。</div><div class="actions wrap"><button id="service-status" class="soft-button">工作服务状态</button><button id="service-restart" class="soft-button">重启工作服务</button></div><p id="service-result" role="status"></p></div>`;
   if(renderVersion===state.renderVersion)bind();
 }
 function historyRows(items){return items.map(x=>row(x.title||'未命名会话',(x.is_pinned?'已置顶 · ':'')+(x.archived?'已归档 · ':'')+x.cwd,`data-history="${escape(x.id)}"`)).join('')||'<div class="empty">没有匹配的工作记录</div>';}
 async function navigate(page){state.chatIntent++;state.page=page;history.replaceState(null,'',location.pathname+'#'+page);try{await render();}catch(e){toast(e.message);}}
 function bind() {
+  if($('#service-status'))$('#service-status').onclick=async()=>{try{const data=await api('/control/api/status');$('#service-result').textContent=data.ok?'工作服务正常 · 独立恢复服务在线':'工作服务不可用 · 恢复服务在线';}catch(error){$('#service-result').textContent=error.message;}};
+  if($('#service-restart'))$('#service-restart').onclick=e=>confirmServiceRestart(e.currentTarget).catch(error=>toast(error.message));
   if($('#refresh-sessions'))$('#refresh-sessions').onclick=()=>navigate('sessions');
   if($('#legacy-sessions'))$('#legacy-sessions').onclick=async e=>{try{const sessions=await api('/api/sessions');await openSheet('旧 Happy 记录',sessions.map(s=>`<div class="card"><h3>${escape(s.model||s.agent)}</h3><p>${escape(s.directory)}</p><a class="soft-button" href="${escape(s.url)}" target="_blank" rel="noopener noreferrer">查看 Happy 记录</a></div>`).join(''),e.currentTarget);}catch(e){toast(e.message);}};
   document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>navigate(b.dataset.page));
@@ -126,24 +128,32 @@ async function showDesktopChat(id,anchor){return showDesktop(anchor,{threadId:id
 async function showDesktop(anchor,{threadId}={}){
   threadId=threadId||'desktop';
   const seq=++remoteSequence;
-  const version=await openSheet(threadId==='desktop'?'开发机实时桌面':'桌面原始会话',`<div class="notice">直接操作电脑上的 Codex。附件、模型、权限和发送按钮均来自桌面。</div><div class="desktop-toolbar"><button id="remote-fit" class="soft-button">实际大小</button><button id="remote-pan" class="soft-button">拖动画面</button><button id="remote-history" class="soft-button" ${threadId==='desktop'?'hidden':''}>只读记录</button><span id="remote-status" role="status">连接中…</span></div><div id="remote-screen" class="remote-screen" aria-label="开发机 Codex 实时画面"></div><p class="row-meta">放大后点击原始输入框。手机文字只填入已聚焦的电脑输入框，发送请点桌面原始 ↑。</p><form id="remote-text-form" class="desktop-input"><textarea id="remote-text" maxlength="10000" aria-label="填入原始输入框" placeholder="在手机输入文字"></textarea><button id="remote-fill" class="primary" type="submit" disabled>填入</button></form>`,anchor,'NATIVE CODEX');
+  const version=await openSheet(threadId==='desktop'?'开发机实时桌面':'桌面原始会话',`<div class="notice">直接操作电脑上的 Codex。附件、模型、权限和发送按钮均来自桌面。</div><div class="desktop-toolbar"><button id="remote-fit" class="soft-button">实际大小</button><button id="remote-pan" class="soft-button">拖动画面</button><button id="remote-history" class="soft-button" ${threadId==='desktop'?'hidden':''}>只读记录</button><button id="remote-retry" class="soft-button" hidden>重新连接</button><span id="remote-status" role="status">连接中…</span></div><label class="remote-zoom">画面大小<input id="remote-zoom" type="range" min="100" max="1200" step="25" value="100" aria-label="远程画面缩放"></label><div id="remote-screen" class="remote-screen" aria-label="开发机 Codex 实时画面"><div id="remote-surface" class="remote-surface"></div></div><p class="row-meta">放大后点击原始输入框。手机文字只填入已聚焦的电脑输入框，发送请点桌面原始 ↑。</p><form id="remote-text-form" class="desktop-input"><textarea id="remote-text" maxlength="10000" aria-label="填入原始输入框" placeholder="在手机输入文字"></textarea><button id="remote-fill" class="primary" type="submit" disabled>填入</button></form>`,anchor,'NATIVE CODEX');
   if(version!==state.sheetVersion)return;
-  const view=$('#sheet-body'),screen=view.querySelector('#remote-screen'),status=view.querySelector('#remote-status'),fill=view.querySelector('#remote-fill');let rfb=null,lease=null,closed=false;
+  const view=$('#sheet-body'),screen=view.querySelector('#remote-screen'),surface=view.querySelector('#remote-surface'),zoomControl=view.querySelector('#remote-zoom'),status=view.querySelector('#remote-status'),fill=view.querySelector('#remote-fill');let rfb=null,lease=null,closed=false,retryTimer=null,retryCount=0,resizeObserver=null,reconnect=null;
   const current=()=>!closed&&version===state.sheetVersion&&!$('#overlay').hidden;
-  const offline=()=>{if(!current())return;rfb?.disconnect();fill.disabled=true;status.textContent='网络已断开，恢复后自动重连';};const online=()=>{if(current())showDesktop(anchor,{threadId}).catch(error=>toast(error.message));};window.addEventListener('offline',offline);window.addEventListener('online',online);
-  const cleanup=()=>{if(closed)return;closed=true;window.removeEventListener('offline',offline);window.removeEventListener('online',online);rfb?.disconnect();api('/api/remote/close',{method:'POST',body:JSON.stringify({controllerId:remoteController,seq,lease})}).catch(()=>{});};state.remoteCleanup=cleanup;
+  const offline=()=>{if(!current())return;clearTimeout(retryTimer);rfb?.disconnect();fill.disabled=true;status.textContent='网络已断开，恢复后自动重连';};const online=()=>{if(current()&&reconnect){clearTimeout(retryTimer);retryCount=0;reconnect();}};const visible=()=>{if(!document.hidden&&current()&&fill.disabled)online();};window.addEventListener('offline',offline);window.addEventListener('online',online);document.addEventListener('visibilitychange',visible);
+  const cleanup=()=>{if(closed)return;closed=true;clearTimeout(retryTimer);resizeObserver?.disconnect();window.removeEventListener('offline',offline);window.removeEventListener('online',online);document.removeEventListener('visibilitychange',visible);rfb?.disconnect();api('/api/remote/close',{method:'POST',body:JSON.stringify({controllerId:remoteController,seq,lease})}).catch(()=>{});};state.remoteCleanup=cleanup;
   view.querySelector('#remote-history').onclick=e=>{if(current())showDesktopHistory(threadId,e.currentTarget).catch(x=>toast(x.message));};
   try{
     const connection=await api('/api/remote/open',{method:'POST',body:JSON.stringify({id:threadId,controllerId:remoteController,seq})});lease=connection.lease;
     if(!current()){cleanup();return;}
     if(connection.threadId!==threadId)throw new Error('桌面连接的会话不一致');
     const url=new URL('/api/remote/socket',location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';url.searchParams.set('lease',lease);
-    const {default:RFB}=await loadRfb();if(!current())return;rfb=new RFB(screen,url.href,{credentials:{password:connection.password}});rfb.scaleViewport=true;rfb.resizeSession=false;rfb.background='#edf0f5';rfb.qualityLevel=6;rfb.compressionLevel=2;
-    rfb.addEventListener('connect',()=>{if(current()){status.textContent='实时连接 · '+threadId.slice(0,8);fill.disabled=false;}});
-    rfb.addEventListener('disconnect',()=>{if(current()){status.textContent=navigator.onLine?'连接已断开，请重新打开会话':'网络已断开，恢复后自动重连';fill.disabled=true;}});
-    let fit=true,pan=false;
-    view.querySelector('#remote-fit').onclick=e=>{if(!current())return;fit=!fit;rfb.scaleViewport=fit;rfb.clipViewport=!fit;e.currentTarget.textContent=fit?'实际大小':'适应屏幕';};
-    view.querySelector('#remote-pan').onclick=e=>{if(!current())return;pan=!pan;rfb.dragViewport=pan;e.currentTarget.classList.toggle('primary',pan);};
+    const {default:RFB}=await loadRfb();if(!current())return;
+    let pan=false,desktopWidth=state.status?.desktop?.width||3440,desktopHeight=state.status?.desktop?.height||1440,zoom=100,initialized=false;
+    const setZoom=percentage=>{zoom=Math.min(1200,Math.max(100,percentage));const width=Math.max(1,screen.clientWidth*zoom/100);surface.style.width=width+'px';surface.style.height=(width*desktopHeight/desktopWidth)+'px';zoomControl.value=String(zoom);view.querySelector('#remote-fit').textContent=zoom<=100?'实际大小':'适应屏幕';};setZoom(100);
+    resizeObserver=new ResizeObserver(()=>{if(current())setZoom(zoom);});resizeObserver.observe(screen);
+    const retry=view.querySelector('#remote-retry');retry.onclick=()=>{if(current())showDesktop(anchor,{threadId}).catch(error=>toast(error.message));};
+    reconnect=()=>{
+      if(!current()||!navigator.onLine)return;clearTimeout(retryTimer);const previous=rfb;rfb=null;previous?.disconnect();surface.replaceChildren();fill.disabled=true;
+      const next=new RFB(surface,url.href,{credentials:{password:connection.password}});rfb=next;next.scaleViewport=true;next.resizeSession=false;next.background='#edf0f5';next.qualityLevel=6;next.compressionLevel=2;
+      next.addEventListener('connect',()=>{if(current()&&rfb===next){retryCount=0;retry.hidden=true;status.textContent='实时连接 · '+threadId.slice(0,8);fill.disabled=false;const canvas=surface.querySelector('canvas');desktopWidth=canvas?.width||desktopWidth;desktopHeight=canvas?.height||desktopHeight;if(!initialized&&innerWidth<700){setZoom(desktopWidth/screen.clientWidth*100);screen.scrollLeft=Math.max(0,(surface.clientWidth-screen.clientWidth)/2);screen.scrollTop=Math.max(0,surface.clientHeight-screen.clientHeight);}else setZoom(zoom);initialized=true;}});
+      next.addEventListener('disconnect',()=>{if(!current()||rfb!==next)return;fill.disabled=true;retry.hidden=false;if(!navigator.onLine){status.textContent='网络已断开，恢复后自动重连';return;}if(++retryCount>5){status.textContent='连接未恢复，请重新连接当前会话';return;}status.textContent='连接中断，正在重连（'+retryCount+'/5）';retryTimer=setTimeout(reconnect,Math.min(15000,1000*2**(retryCount-1)));});
+    };reconnect();
+    zoomControl.oninput=e=>{if(current())setZoom(Number(e.target.value));};
+    view.querySelector('#remote-fit').onclick=()=>{if(current())setZoom(zoom>100?100:desktopWidth/screen.clientWidth*100);};
+    view.querySelector('#remote-pan').onclick=e=>{if(!current())return;pan=!pan;surface.style.pointerEvents=pan?'none':'auto';e.currentTarget.classList.toggle('primary',pan);e.currentTarget.textContent=pan?'切回操作':'拖动画面';};
     view.querySelector('#remote-text-form').onsubmit=async e=>{e.preventDefault();if(!current()||fill.disabled)return;const input=view.querySelector('#remote-text'),text=input.value;if(!text)return;fill.disabled=true;try{const receipt=await api('/api/remote/text',{method:'POST',body:JSON.stringify({lease,text})});if(receipt.threadId!==threadId)throw new Error('输入目标不一致');if(current()){input.value='';status.textContent='文字已填入；点击桌面原始发送按钮';}}catch(error){if(current())toast(error.message);}finally{if(current())fill.disabled=false;}};
   }catch(e){if(current()){status.textContent=e.message;fill.disabled=true;}cleanup();throw e;}
 }
@@ -152,12 +162,12 @@ let refreshing=null;
 function connectionLabel(){const labels={loading:'连接中…',unpaired:'需要配对',offline:'连接失败 · 重试',connected:state.status?.codexApp?.connected?'开发机在线':'已配对 · Codex 未连接'};$('#connection-label').textContent=labels[state.connectionState];$('.connection-pill .live-dot').classList.toggle('pending',state.connectionState!=='connected');$('#connection-button').title=state.connectionError||'开发机连接';}
 async function refresh(){
   if(refreshing)return refreshing;
-  refreshing=(async()=>{state.connectionState='loading';connectionLabel();
-    try{state.status=await api('/api/status');state.authenticated=true;state.connectionState='connected';state.connectionError=null;}
+  refreshing=(async()=>{state.connectionState='loading';connectionLabel();if(!state.status)await render();
+    try{state.status=await api('/api/status');state.authenticated=true;state.connectionState='connected';state.connectionError=null;state.recoveryFailures=0;state.autoRecoveryId=null;clearTimeout(state.recoveryTimer);}
     catch(error){state.connectionError=error.message;state.connectionState=error.status===401?'unpaired':'offline';if(error.status===401){state.authenticated=false;state.status=null;state.history=[];}}
     if(state.connectionState==='connected'){try{state.history=await api('/api/history');}catch(error){toast('已有记录暂时不可用：'+error.message);}}
     await render();connectionLabel();
-    if(state.connectionState==='offline')toast(state.connectionError);
+    if(state.connectionState==='offline'){toast(state.connectionError);scheduleRecovery();}
   })().finally(()=>refreshing=null);return refreshing;
 }
 const fragment=new URLSearchParams(location.hash.slice(1));if(fragment.has('pair')){const token=fragment.get('pair');history.replaceState(null,'',location.pathname);try{await api('/api/login',{method:'POST',body:JSON.stringify({token})});}catch(e){toast(e.message);}}
@@ -184,3 +194,15 @@ document.addEventListener('keydown',e=>{if(e.target instanceof HTMLSelectElement
 
 document.documentElement.classList.toggle('native-app',navigator.userAgent.includes('TarsAgentAndroid/'));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&$('#overlay').hidden)refresh();});
+
+function scheduleRecovery(){
+  if(document.hidden||!navigator.onLine)return;
+  clearTimeout(state.recoveryTimer);state.recoveryFailures++;
+  if(state.recoveryFailures<3){const retry=()=>{if($('#overlay').hidden)refresh();else state.recoveryTimer=setTimeout(retry,2000);};state.recoveryTimer=setTimeout(retry,state.recoveryFailures*2000);return;}
+  state.autoRecoveryId=state.autoRecoveryId||crypto.randomUUID();
+  (async()=>{try{const service=await api('/control/api/status');if(service.ok){state.recoveryTimer=setTimeout(refresh,15000);return;}if(service.recovering||service.cooldownMs>0){toast('工作服务正在恢复，稍后自动重连');}else{await api('/control/api/restart',{method:'POST',body:JSON.stringify({requestId:state.autoRecoveryId,reason:'auto'})});toast('已启动工作服务恢复');}state.recoveryTimer=setTimeout(refresh,3000);}catch(error){toast('独立恢复服务：'+error.message);state.recoveryTimer=setTimeout(refresh,15000);}})();
+}
+async function confirmServiceRestart(anchor){
+  const version=await openSheet('重启工作服务',`<p>远程画面会暂时断开。电脑上的 Codex 会话继续保留，恢复后重新连接。此操作只重启工作台服务。</p><div class="actions"><button id="restart-cancel" class="soft-button">取消</button><button id="restart-confirm" class="primary">重启服务</button></div><p id="restart-result" role="status"></p>`,anchor,'SERVICE RECOVERY');if(version!==state.sheetVersion)return;const view=$('#sheet-body'),button=view.querySelector('#restart-confirm'),result=view.querySelector('#restart-result'),requestId=crypto.randomUUID();view.querySelector('#restart-cancel').onclick=closeSheet;
+  button.onclick=async()=>{if(version!==state.sheetVersion||button.disabled)return;button.disabled=true;result.textContent='正在重启工作服务…';try{await api('/control/api/restart',{method:'POST',body:JSON.stringify({requestId,reason:'manual'})});if(version!==state.sheetVersion)return;result.textContent='工作服务已重启，正在重新连接…';await new Promise(r=>setTimeout(r,1500));if(version!==state.sheetVersion)return;await closeSheet();await refresh();}catch(error){if(version===state.sheetVersion){result.textContent=error.message;button.disabled=false;}}};
+}

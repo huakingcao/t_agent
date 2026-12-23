@@ -77,3 +77,29 @@ Android 只保留一组原生底部导航，旧 Happy WebView 按需创建。移
 0.1.4 发布检查入口为 `TARS_TEST_THREAD=专用测试聊天 TARS_TEST_ENDPOINT=真实HTTPS地址 node scripts/release-check.mjs`，需要预先构建 debug/instrumentation APK、启动 GPU 模拟器及测试网络代理。Node 回归、认证/启动异常、任务异步、弱网断连恢复、实际任务执行、网页动画、Android 功能与原生动画检查全部成功后，才允许构建签名并等待 CI。
 
 独立性能门槛：网页动画 P95≤20 ms、P99≤34 ms、超过33 ms帧≤1%；Android 原生弹窗 P50≤17 ms、P95≤25 ms、P99≤34 ms，HWUI deadline missed 比例≤15%。这是本项目 GPU 模拟器的发布门槛，保留原始帧计数并明确环境；不宣称所有实体硬件零掉帧。0.1.4 本轮网页 P95≈16.8 ms，360 帧中超过33 ms为1；Android 独立弹窗 P50/P95/P99=16/24/32 ms，HWUI deadline missed=12.41%，全部门槛通过。功能混合流程不能作为独立动画成绩。
+
+
+## 独立恢复服务（开发中，未发布 APK）
+
+`node scripts/install-recovery.mjs` 安装工作服务和独立恢复服务，并启用 systemd 开机运行、崩溃重启和 15 秒停止超时。两者均以当前普通用户运行。恢复服务通过精确的 sudoers 规则只能执行 `/bin/systemctl restart happy-local-core.service`；不保存管理员密码、不提供任意 shell 或整机重启接口。Ubuntu/Debian 需要安装时已有管理员 sudo 认证。
+
+Tailscale Serve 通过 `/control` 代理 loopback3090，主服务仍通过 `/` 代理 loopback3088。运行 connect-private.sh/ps1 配置两个入口。主服务不可用时，独立入口仍能验证持久化的配对 Cookie 或工作台密钥。恢复服务不解析主服务 config.json，避免主配置错误使恢复入口也崩溃；可用 TARS_CONTROLLER_PORT 与 TARS_WORKBENCH_PORT 指定端口。
+
+恢复服务启动后保留 60 秒宽限期；每 5 秒检查主服务健康，连续 3 次失败才重启。每分钟最多一次、每小时最多 3 次，失败也计入限制，结果和请求 ID 保存在私人 .state/service-recovery.json 中。健康的主服务不会因手机断网被重启。正常关闭 systemd 单元不会触发 Restart=always，但独立守护会对停止的主服务进行恢复；维护时先停止 happy-local-recovery，再停止 happy-local-core。
+
+手机页面连续连接失败后调用独立入口核查，只有确认主服务异常才请求自愈；“连接设置”提供状态和带确认的“重启工作服务”。它会断开远程画面，原桌面 Codex 进程和聊天数据保持原位。首次配对时主服务不可用，已输入的有效工作台密钥可用于独立恢复后重试配对。手机、网络或整台电脑离线时无法靠远程请求唤醒物理机器；电脑重新启动后 systemd 拉起服务，桌面工具仍需要用户图形会话可用。
+
+本机故障测试需使用私人的 .state 脚本/日志，避免上传桌面内容。检查强制结束主进程、强制结束恢复进程、停止主服务、恢复入口认证/同源限制、请求去重/频率限制以及 systemd enabled 状态。不要把 enabled 检查称为已经实际重启了整台电脑。
+
+
+## 0.1.5 验收与隔离测试
+
+所有桌面测试窗口都运行于独立 Xvfb，禁止向用户 DISPLAY=:1 创建测试窗口、点击、输入或导航。`node scripts/test-desktop-quality.mjs` 自建 :97、3440×1440 的独立桌面，以每向 2 Mbps、80 ms 延迟检查 RFB 画面、点击坐标、拖动、旋转、断线重连及关闭后取消重试。初次 5 次操作与后续 40 次稳定样本分别记录，不把稳定采样称为首次连接延迟。
+
+手机默认按桌面实际大小显示，滑条与“适应屏幕”提供缩放，“拖动画面”临时停用远程点击以支持本地滚动。断线重试最多 5 次，按 1、2、4、8、15 秒退避，保留原有租约；不能重连旧租约时要求重新打开当前会话，避免自动重新导航到旧会话。
+
+Android 功能验收先运行 `node scripts/start-isolated-desktop.mjs`（:98），再使用 `TARS_TEST_THREAD=isolated-desktop TARS_TEST_ENDPOINT=http://127.0.0.1:3098/ TARS_TEST_AUTH_ENDPOINT=http://127.0.0.1:3097 TARS_TEST_ISOLATED_DESKTOP=true node scripts/test-android.mjs`。此流程不需要改变真实 Codex 桌面。完整检查入口还使用真实 Tailscale HTTPS 检查认证、目录与无副作用模型任务；模型任务仅要求回复标记且不调用工具，不打开它的实际桌面页面。
+
+`node scripts/test-recovery-ui.mjs` 用浏览器接口故障注入验证主服务正常不误重启、主服务异常自愈、恢复入口缺失和首次配对恢复。它不会重启实际服务。主进程/恢复进程的强制退出以及 systemd 停止恢复另用本机故障注入检查。
+
+部署前参见 [0.1.5 验收记录](acceptance-0.1.5.md)。Xiaomi 实体设备和 Windows 用户桌面全链路未实测，不能从模拟器或 CI 推断这些环境已全部通过。代码保留原工作机配置、身份与技能；外部飞书/Jenkins 账号本身的登录状态不属于自动迁移内容。

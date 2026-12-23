@@ -72,6 +72,7 @@ export async function createApp(config) {
         const origin=new URL(req.headers.origin);
         if(origin.host!==req.headers.host||!['http:','https:'].includes(origin.protocol))return send(res,403,{error:'跨站请求被拒绝'});
       }
+      if(url.pathname==='/api/health'&&req.method==='GET')return send(res,200,{ok:true,version:APP_VERSION});
       if(url.pathname==='/downloads/Tars-Agent.apk'&&req.method==='GET') {
         const apk=await fs.readFile(path.join(ROOT,'dist',`Tars-Agent-${APP_VERSION}.apk`));
         res.setHeader('Content-Type','application/vnd.android.package-archive');
