@@ -397,6 +397,11 @@ public class NativeClientTest {
     Thread.sleep(500);
     instrumentation.runOnMainSync(
         () -> {
+          if (name.equals("settings-input")) {
+            assertTrue(
+                "Settings editor must retain input focus while keyboard is visible",
+                activity.getCurrentFocus() instanceof EditText);
+          }
           int count = NativeLayoutAudit.check(activity.getWindow().getDecorView());
           assertTrue("No audited buttons: " + name, count > 0);
           System.out.println("VISUAL_AUDIT " + name + " buttons=" + count);
@@ -964,17 +969,19 @@ public class NativeClientTest {
       long end = System.currentTimeMillis() + 5000;
       while (client.pixel(450, 360) == before && System.currentTimeMillis() < end) Thread.sleep(50);
       assertNotEquals(before, client.pixel(450, 360));
+      WorkspaceClient fixtureClient = (WorkspaceClient) field("api");
+      int earlierEvents =
+          ((JSONObject) fixtureClient.json("__test/events", null)).getJSONArray("events").length();
       click("更多操作");
       for (String action : new String[] {"右键", "向上滚动", "向下滚动", "Tab", "删除", "复制", "粘贴"})
         click(action);
       click("关闭");
       Thread.sleep(500);
-      WorkspaceClient fixtureClient = (WorkspaceClient) field("api");
       JSONArray events =
           ((JSONObject) fixtureClient.json("__test/events", null)).getJSONArray("events");
       java.util.Set<String> buttons = new java.util.HashSet<>(), keys = new java.util.HashSet<>();
       boolean copy = false, paste = false;
-      for (int i = 0; i < events.length(); i++) {
+      for (int i = earlierEvents; i < events.length(); i++) {
         JSONObject event = events.getJSONObject(i);
         buttons.add(event.optString("num"));
         String key = event.optString("key");

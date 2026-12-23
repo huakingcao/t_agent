@@ -117,7 +117,10 @@ public final class MainActivity extends Activity {
             Insets ime = insets.getInsets(WindowInsets.Type.ime());
             view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime.bottom));
             android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
-            boolean compactIme = ime.bottom > 0 && metrics.widthPixels > metrics.heightPixels;
+            boolean compactIme =
+                ime.bottom > 0
+                    && (metrics.widthPixels > metrics.heightPixels
+                        || getResources().getConfiguration().fontScale >= 1.6f);
             int visibility = compactIme ? View.GONE : View.VISIBLE;
             if (topBar != null) topBar.setVisibility(visibility);
             if (connection != null) connection.setVisibility(visibility);

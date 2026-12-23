@@ -23,6 +23,21 @@ final class NativeLayoutAudit {
         assertFalse("Fullscreen editor overlaps toolbar", android.graphics.Rect.intersects(a, b));
       }
     }
+    if (view instanceof EditText && view.hasFocus()) {
+      WindowInsets insets = view.getRootWindowInsets();
+      if (insets != null && insets.isVisible(WindowInsets.Type.ime())) {
+        android.graphics.Rect visible = new android.graphics.Rect();
+        float density = view.getResources().getDisplayMetrics().density;
+        assertTrue(
+            "Focused input is hidden by keyboard/navigation", view.getGlobalVisibleRect(visible));
+        assertTrue(
+            "Focused input has no usable visible height",
+            visible.height() >= Math.min(view.getHeight(), Math.round(48 * density)));
+        assertTrue(
+            "Focused input has no usable visible width",
+            visible.width() >= Math.min(view.getWidth(), Math.round(96 * density)));
+      }
+    }
     if (view instanceof TextView && !(view instanceof EditText)) {
       TextView text = (TextView) view;
       Layout layout = text.getLayout();
