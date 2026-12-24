@@ -56,6 +56,7 @@ if(action==='uninstall'){
  const sandboxStat=await fs.lstat(sandbox);
  if(!sandboxStat.isFile()||sandboxStat.uid!==0||(sandboxStat.mode&0o022))throw new Error('Sandbox helper must be a protected root-owned regular file');
  await fs.chmod(sandbox,0o4755);
+ const sandboxFile=await fs.open(sandbox,'r');try{await sandboxFile.sync()}finally{await sandboxFile.close()}
  await fs.access('/dev/net/tun');
  const userBus=await fs.access('/run/user/'+owner+'/bus').then(()=>true,()=>false);
  if(!deferred)await userCommand(['show-environment']);

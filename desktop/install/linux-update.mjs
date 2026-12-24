@@ -88,8 +88,12 @@ async function services(profile,action,deferred=false){
  await checked(await trustedExecutable(profile),[path.join(GUARD,'install/linux-services.mjs'),action,profile.installation,String(profile.owner),profile.ownerHome,profile.display,profile.xauthority,profile.state,...deferred?['--defer-user-readiness']:[]],
   {timeout:120000,env:{...process.env,ELECTRON_RUN_AS_NODE:'1'}});
  await syncDirectory('/etc/systemd/system');
+ const systemActivation='/etc/systemd/system/multi-user.target.wants';
+ if(await exists(systemActivation))await syncDirectory(systemActivation);
  const userDirectory=path.join(profile.ownerHome,'.config/systemd/user');
  if(await exists(userDirectory))await syncDirectory(userDirectory);
+ const userActivation=path.join(userDirectory,'graphical-session.target.wants');
+ if(await exists(userActivation))await syncDirectory(userActivation);
 }
 function bootstrap(profile){
  const quote=value=>"'"+value.replaceAll("'","'\\''")+"'";

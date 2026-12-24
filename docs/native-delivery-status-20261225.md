@@ -124,3 +124,11 @@ Linux 当前更新器使用精确 `07cf41d` CI 归档进行实际更新，通过
 另补独立登录顺序验收：自有 Ubuntu VM 关闭测试用户 linger，在 `new-moved` 检查点强制重启；只通过临时 root SSH 检查，确认没有 `/run/user/1000/bus`、没有 X98、user@1000 未启动，网络服务已就绪且工作服务保持待登录注册。之后真实普通用户 PAM 登录，工作服务自动启动并认证，配置/配对哈希不变。临时 root authorized_keys 及 linger 已恢复；证据 `.state/linux-vm/before-login-recovery-acceptance.log` 和 `before-login-recovery-report.json`。这证明该自有 Linux fixture 的登录顺序，不表示 Windows 登录前交互桌面或所有显示管理器支持。
 
 VP8 优先的解码对照实验也失败且撤回：运行 `a713c175-83a0-433a-b0f8-4e3405984f4b`，P95 22.931727 ms、P99 33.407609 ms、长帧 1.27551%；126261 ms 实际呈现 29.0034 fps，无五秒级冻结/模式丢失。证据 `.state/vp8-first-product-native-*`。Android 源码恢复原始实现，再构建并计划轻量图形跟踪；没有放松门禁。
+
+元数据耐久复核增加系统/用户启动链接目录 fsync 和 chrome-sandbox 模式变更后的文件 fsync。当前辅助程序再次通过坏哈希、路径越界、不完整包与完整 CI 包更新；六个真实硬重启点全部通过，额外覆盖提交后旧备份的 libffmpeg/ICU 文件已清理后断电，仍由已认证新版本完成恢复。日志 `.state/linux-vm/final-fsync-six-phase-interruption.log`，脚本 `scripts/test-installed-linux-update-interruption.py` 要求显式自有 VM 开关和已核验归档哈希。
+
+同版还通过登录前只有网络、登录后实际工作服务认证的重验；可复用入口 `scripts/test-installed-linux-before-login.py`，私有日志 `.state/linux-vm/final-fsync-before-login.log`。脚本拒绝非预期初始 linger 状态，并恢复临时 root SSH 公钥配置，防止测试改变用户登录策略。测试归档 SHA256 `a63fabab87ff8864239b9c5df4895ab15818cd9874424121a81acac7ef928848` 是旧 `07cf41d` CI 包，不表示当前源码最终安装包。
+
+`ae07ffb` 的 Linux/Windows CI `51661231550`、`cfefa00` 的 CI `51662287982` 均通过。当前元数据补充仍需新精确提交 CI。
+
+弹层阴影取消实验 `3d31dad6-e362-4f89-92ee-d03c0ae84ffd` 失败后撤回：P95 21.530463 ms、P99 33.423163 ms、长帧 1.27551%，126170 ms 实际呈现 28.9530 fps、无五秒冻结及模式丢失；证据 `.state/flat-sheet-product-native-*`。轻量 gfx 跟踪的原始构建 `b2d4298e-38cb-4330-9873-43dbaab0f603` 也未通过，P95 18.633292 ms；跟踪 `.state/owned-gfx-minimal.perfetto-trace` 仅供诊断，不代替未跟踪验收。
