@@ -25,6 +25,17 @@ try{
  await page.getByRole('button',{name:'应用更新',exact:true}).click();
  await page.getByText('等待选择发布清单',{exact:true}).waitFor();
  if(!await page.getByRole('button',{name:'安装已验证更新',exact:true}).isDisabled()||!await page.getByRole('button',{name:'取消准备',exact:true}).isDisabled())throw new Error('Update controls enabled without a verified artifact');
+ await application.evaluate(({dialog})=>{globalThis.ownedPendingDialog=null;globalThis.ownedDialogCalls=0;dialog.showOpenDialog=()=>{globalThis.ownedDialogCalls++;return new Promise(resolve=>{globalThis.ownedPendingDialog=resolve})}});
+ const prepareButton=page.getByRole('button',{name:'选择清单并准备',exact:true});
+ await prepareButton.click();
+ await page.waitForTimeout(1000); // Allow multiple actual update-status polls while the native picker stays open.
+ if(!await prepareButton.isDisabled())throw new Error('Polling re-enabled a pending native file picker');
+ if(await application.evaluate(()=>globalThis.ownedDialogCalls)!==1)throw new Error('Duplicate native file picker opened');
+ await application.evaluate(()=>{globalThis.ownedPendingDialog({canceled:true,filePaths:[]});globalThis.ownedPendingDialog=null});
+ await page.getByRole('status').filter({hasText:'cancelled'}).waitFor();
+ await prepareButton.waitFor({state:'visible'});
+ await page.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(button=>button.textContent==='选择清单并准备').disabled);
+ if(!await page.getByRole('button',{name:'安装已验证更新',exact:true}).isDisabled())throw new Error('Picker cancellation enabled an unavailable installation');
  await application.evaluate(({dialog})=>{dialog.showOpenDialog=async()=>({canceled:true,filePaths:[]})});
  await page.getByRole('button',{name:'选择清单并准备',exact:true}).click();
  await page.getByRole('status').filter({hasText:'cancelled'}).waitFor();

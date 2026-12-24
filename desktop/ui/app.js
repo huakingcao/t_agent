@@ -1,7 +1,14 @@
 const title=document.querySelector('#title'),content=document.querySelector('#content'),status=document.querySelector('#status');
 let pageCleanup=()=>{};
 const message=error=>status.textContent=String(error?.message||error);
-const action=(label,call)=>{const button=document.createElement('button');button.textContent=label;button.onclick=async()=>{button.disabled=true;try{const result=await call();status.textContent=JSON.stringify(result,null,2);}catch(error){message(error);}finally{button.disabled=false;}};return button;};
+const actionStates=new WeakMap();
+function unavailable(button,value){const state=actionStates.get(button);state.unavailable=value;button.disabled=state.busy||value;}
+const action=(label,call)=>{const button=document.createElement('button');const state={busy:false,unavailable:false};actionStates.set(button,state);button.textContent=label;button.onclick=async()=>{
+ if(state.busy||state.unavailable)return;
+ state.busy=true;button.disabled=true;
+ try{const result=await call();status.textContent=JSON.stringify(result,null,2);}catch(error){message(error);}
+ finally{state.busy=false;button.disabled=state.unavailable;}
+};return button;};
 function render(page){pageCleanup();pageCleanup=()=>{};content.replaceChildren();status.textContent='';
  if(page==='home'){title.textContent='一体化电脑应用';const cards=document.createElement('div');cards.className='cards';for(const [name,text] of [['内嵌私有组网','产品随包管理核心，首次账号登录与系统授权由向导完成。'],['开发机 Agent','保持原Codex任务、模型与skills，兼容适配器连接原始执行域。'],['远程桌面服务','捕获与媒体运行于用户图形会话，网络服务独立托管。']]){const card=document.createElement('section');card.className='card';const heading=document.createElement('h2');heading.textContent=name;const paragraph=document.createElement('p');paragraph.textContent=text;card.append(heading,paragraph);cards.append(card);}content.append(cards);return;}
  if(page==='updates'){
@@ -10,14 +17,14 @@ function render(page){pageCleanup();pageCleanup=()=>{};content.replaceChildren()
   const details=document.createElement('pre');details.setAttribute('aria-live','polite');
   let alive=true,polling=false;
   const prepare=action('选择清单并准备',()=>window.tars.prepareUpdate()),cancel=action('取消准备',()=>window.tars.cancelUpdate()),install=action('安装已验证更新',()=>window.tars.installUpdate());
-  details.textContent='正在检查已有更新缓存…';cancel.disabled=true;install.disabled=true;
+  details.textContent='正在检查已有更新缓存…';unavailable(cancel,true);unavailable(install,true);
   const phases={idle:'等待选择发布清单',verifying:'正在验证发布者',downloading:'正在下载并验证归档',prepared:'更新准备就绪',installing:'系统正在更新，请等待完成',failed:'准备失败，可以重试',cancelled:'已取消准备'};
   async function poll(){if(polling||!alive)return;polling=true;try{
    const state=await window.tars.updateStatus();if(!alive)return;
    details.textContent=[phases[state.phase]||state.phase,state.version?'版本：'+state.version:'',state.sourceCommit?'源码：'+state.sourceCommit:'',
     state.total?'下载：'+Math.floor(state.bytes/state.total*100)+'%':'',state.error?'说明：'+state.error:'',state.message||'',state.system?'系统：'+JSON.stringify(state.system):''].filter(Boolean).join('\n');
-   prepare.disabled=['verifying','downloading','installing'].includes(state.phase);cancel.disabled=!['verifying','downloading'].includes(state.phase);
-   install.disabled=state.phase!=='prepared'||!state.managed||state.platform!=='linux';
+   unavailable(prepare,['verifying','downloading','installing'].includes(state.phase));unavailable(cancel,!['verifying','downloading'].includes(state.phase));
+   unavailable(install,state.phase!=='prepared'||!state.managed||state.platform!=='linux');
   }catch(error){if(alive)message(error)}finally{polling=false}}
   const buttons=document.createElement('div');buttons.className='actions';buttons.append(prepare,cancel,install);card.append(note,details,buttons);content.append(card);
   const timer=setInterval(poll,300);pageCleanup=()=>{alive=false;clearInterval(timer)};poll();return;
