@@ -28,10 +28,13 @@ if(mode==='network'){
  host=new WorkstationHost({root:runtime.root,stateDirectory:state,runtimeDefaults:{mediaPython:runtime.python,mediaDirectory:runtime.mediaDirectory,browserExecutable:runtime.browser,windowsCaptureDirectory:runtime.windowsCaptureDirectory}});
  await host.prepare();
  const {ServiceManager,createController}=await import(pathToFileURL(path.join(runtime.root,'src/service-control.mjs')));
- const manager=new ServiceManager(state,{probe:async()=>{try{return await host.request('GET','api/health')}catch{return {ok:false}}},restart:()=>host.restart()});
- await manager.init();controller=createController({token:host.pairingKey(),state,manager});
+ let paused=false;
+ const manager=new ServiceManager(state,{probe:async()=>{try{return await host.request('GET','api/health')}catch{return {ok:false,paused}}},restart:()=>{paused=false;return host.restart()}});
+ await manager.init();controller=createController({token:host.pairingKey(),state,manager,workstation:{
+  start:()=>{paused=false;return host.start()},stop:()=>{paused=true;return host.stop()},configure:values=>host.configure(values)
+ }});
  await new Promise((resolve,reject)=>{controller.once('error',reject);controller.listen(3190,'127.0.0.1',resolve)});
- let checking=false;watchdog=setInterval(async()=>{if(checking||stopping)return;checking=true;try{await manager.tick()}finally{checking=false}},5000);watchdog.unref();
+ let checking=false;watchdog=setInterval(async()=>{if(checking||stopping||paused)return;checking=true;try{await manager.tick()}finally{checking=false}},5000);watchdog.unref();
  // Recovery is reachable even when the adapter fails its startup checks.
  await host.start().catch(()=>{});
 }

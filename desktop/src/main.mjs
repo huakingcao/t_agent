@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {NetworkCore} from './network.mjs';
 import {WorkstationHost} from './workstation.mjs';
+import {InstalledWorkstationClient} from './installed-workstation.mjs';
 import {installedRuntime} from './runtime.mjs';
 import {enablePrivateServe} from './private-serve.mjs';
 import {execFile} from 'node:child_process';
@@ -15,12 +16,13 @@ if(!prototype)throw new Error('Desktop application is an unfinished architecture
 if(process.platform==='linux'&&!/^:(9[5-9])$/.test(process.env.DISPLAY||''))throw new Error('Prototype UI must use an isolated test display.');
 const runtimeDirectory=app.isPackaged?path.join(process.resourcesPath,'tars-runtime'):process.env.TARS_DESKTOP_TEST_RUNTIME;
 const runtime=runtimeDirectory?await installedRuntime(runtimeDirectory):null;
+const installedService=app.isPackaged&&await fs.access(path.join(process.resourcesPath,'tars-service/workstation-launch.vbs')).then(()=>true,()=>false);
 function handle(channel,callback){ipcMain.handle(channel,async(event,...args)=>{
   if(!window||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame)throw new Error('Untrusted desktop IPC sender');
   return callback(...args);
 });}
 handle('product:status',async()=>({stage:'architecture-prototype',network:core?.supervisor?.phase||'not-prepared',platform:process.platform,requiresSeparateTailscale:false}));
-const workstation=()=>host ||= new WorkstationHost({root:runtime?.root||path.resolve(directory,'../..'),stateDirectory:path.join(app.getPath('userData'),'workstation'),
+const workstation=()=>host ||= new (installedService?InstalledWorkstationClient:WorkstationHost)({root:runtime?.root||path.resolve(directory,'../..'),stateDirectory:path.join(app.getPath('userData'),'workstation'),
  ...(runtime?{runtimeDefaults:{mediaPython:runtime.python,mediaDirectory:runtime.mediaDirectory,browserExecutable:runtime.browser,windowsCaptureDirectory:runtime.windowsCaptureDirectory}}:{}),
  ...(process.env.TARS_DESKTOP_TEST_PORT?{port:Number(process.env.TARS_DESKTOP_TEST_PORT)}:{})});
 handle('host:start',()=>workstation().start());
@@ -65,5 +67,5 @@ app.whenReady().then(()=>{
   window.loadFile(path.join(directory,'../ui/index.html'));window.once('ready-to-show',()=>window.show());
 });
 let quitting=false;
-app.on('before-quit',event=>{if(quitting)return;event.preventDefault();quitting=true;Promise.allSettled([core?.stop(),host?.stop()]).finally(()=>app.quit());});
+app.on('before-quit',event=>{if(quitting)return;event.preventDefault();quitting=true;Promise.allSettled([core?.stop(),host?.managedExternally?undefined:host?.stop()]).finally(()=>app.quit());});
 app.on('window-all-closed',()=>app.quit());

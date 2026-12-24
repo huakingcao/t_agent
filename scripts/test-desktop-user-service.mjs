@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
+import {InstalledWorkstationClient} from '../desktop/src/installed-workstation.mjs';
 if(process.platform!=='linux'||process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Owned isolated Linux service test required');
 const root=process.cwd(),target=JSON.parse(await fs.readFile(path.join(root,'.state/isolated-desktop-target.json')));
 if(target.display!==':98')throw new Error('Refusing user desktop');process.kill(target.pid,0);
@@ -26,6 +27,15 @@ async function launch(){
 async function stop(){if(child?.exitCode===null&&child?.signalCode===null){child.kill('SIGTERM');let timer;await Promise.race([exit,new Promise((_,reject)=>{timer=setTimeout(()=>{child.kill('SIGKILL');reject(new Error('User service did not terminate cleanly'))},10000)})]).finally(()=>clearTimeout(timer))}}
 try{
  const first=await launch();
+ const ui=new InstalledWorkstationClient({root:path.join(runtime,'adapter'),stateDirectory:state});
+ if(!(await ui.status()).managedExternally)throw new Error('UI did not attach to the existing service');
+ await ui.stop();if(await probe(first))throw new Error('Managed UI failed to pause actual adapter');
+ if((await ui.status()).phase!=='stopped')throw new Error('Managed UI pause state missing');
+ await ui.configure({directory:state,display:':98'});await ui.start();
+ if(!await probe(first))throw new Error('Managed UI failed to resume actual adapter');
+ if(await ui.pairingKey()!==first)throw new Error('Managed UI created a different pairing identity');
+ await assertConfigBlocked();
+ async function assertConfigBlocked(){try{await ui.configure({directory:state});throw new Error('Active service configuration unexpectedly accepted')}catch(error){if(!error.message.includes('先停止'))throw error}}
  const control=async(method,route,token,body)=>fetch('http://127.0.0.1:3190/control/api/'+route,{method,headers:{Authorization:'Bearer '+token,...body?{'Content-Type':'application/json'}:{}},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(20000)});
  if((await control('GET','status','bad')).status!==401)throw new Error('Unauthenticated recovery request accepted');
  const before=await(await control('GET','status',first)).json();if(!before.ok)throw new Error('Independent controller could not probe adapter');

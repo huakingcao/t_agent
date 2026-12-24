@@ -23,7 +23,7 @@ export class ServiceManager {
   }
   async tick(){if(this.pending||this.clock()-this.started<60000)return;try{if((await this.probe()).ok){this.failures=0;return;}}catch{}this.failures++;if(this.failures>=3)try{await this.restart('watchdog-'+this.clock(),'watchdog');}catch{} }
 }
-export function createController({token,state,manager}){
+export function createController({token,state,manager,workstation=null}){
   const server=http.createServer(async(req,res)=>{
     const send=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
     try{
@@ -34,6 +34,13 @@ export function createController({token,state,manager}){
       if(!valid)return send(401,{error:'恢复服务需要有效配对认证'});
       if(pathname==='/api/status'&&req.method==='GET')return send(200,await manager.status());
       if(pathname==='/api/restart'&&req.method==='POST'){let size=0,chunks=[];for await(const chunk of req){size+=chunk.length;if(size>4096)return send(413,{error:'恢复请求过大'});chunks.push(chunk);}const data=JSON.parse(Buffer.concat(chunks).toString());return send(200,await manager.restart(data.requestId,data.reason));}
+      if(workstation&&req.method==='POST'&&['/api/workstation/start','/api/workstation/stop','/api/workstation/configure'].includes(pathname)){
+        let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>16384)return send(413,{error:'服务操作输入过大'});chunks.push(chunk)}
+        const data=JSON.parse(Buffer.concat(chunks).toString()||'{}');
+        if(pathname.endsWith('/start'))return send(200,await workstation.start());
+        if(pathname.endsWith('/stop'))return send(200,await workstation.stop());
+        return send(200,await workstation.configure(data));
+      }
       return send(404,{error:'恢复接口不存在'});
     }catch(error){send(400,{error:error.message});}
   });return server;
