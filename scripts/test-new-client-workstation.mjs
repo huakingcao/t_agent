@@ -8,7 +8,7 @@ try{
  await run(adb,['-s','emulator-5556','push',file,external]);await fs.unlink(file);
  const result=await run(adb,['-s','emulator-5556','shell','am','instrument','-w','-r','-e','ownedMarkerTask','true','-e','class','com.tars.agent.mobile.NativeWorkstationRoundtripTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:240000,maxBuffer:4*1024*1024});
  await fs.writeFile(config.state+'/native-real-workstation-roundtrip.log',result.stdout+result.stderr);
- const created=await run(adb,['-s','emulator-5556','shell','run-as','com.tars.agentremote','cat','files/native-workstation-created.json']).catch(()=>null);
+ const created=await run(adb,['-s','emulator-5556','shell',...process.env.TARS_TEST_OPTIMIZED_NATIVE==='true'?['su','0','cat','/data/user/0/com.tars.agentremote/files/native-workstation-created.json']:['run-as','com.tars.agentremote','cat','files/native-workstation-created.json']]).catch(()=>null);
  if(created)await fs.writeFile(config.state+'/native-workstation-created.json',created.stdout,{mode:0o600});
  if(!result.stdout.includes('OK (1 test)'))throw new Error('Native real workstation roundtrip failed; inspect owned log');
  console.log('Native UI created and read a real original-Codex marker task using workstation models over HTTPS.');
