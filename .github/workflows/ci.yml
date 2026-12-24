@@ -60,6 +60,19 @@ jobs:
           name: windows-workstation-runtime-acceptance
           path: .state/desktop-bundle/win32-x64
           retention-days: 3
+      - name: Install desktop packaging dependencies
+        if: runner.os == 'Windows'
+        run: npm ci --prefix desktop
+      - name: Package Windows companion with bundled workstation runtime
+        if: runner.os == 'Windows'
+        run: npm run pack:prototype --prefix desktop
+      - name: Preserve Windows companion for actual installer acceptance
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-desktop-packaged-acceptance
+          path: desktop/dist/win-unpacked
+          retention-days: 3
       - name: Verify Linux service unit grammar
         if: runner.os == 'Linux'
         run: node scripts/test-desktop-service-plan.mjs
