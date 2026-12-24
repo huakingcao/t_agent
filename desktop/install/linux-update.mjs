@@ -24,11 +24,11 @@ export async function writeJournal(file,value){
 }
 export function validateProfile(profile){
  if(!profile||profile.schema!==1||!/^[a-f0-9]{32}$/.test(profile.transaction)||!['staging','prepared','committed'].includes(profile.phase)||!/^[a-f0-9]{64}$/.test(profile.identityHash))throw new Error('Invalid Linux update journal');
- if(typeof profile.installation!=='string'||path.dirname(profile.installation)!=='/opt/tars-agent'||!/^[-A-Za-z0-9_. ]+$/.test(path.basename(profile.installation))||path.basename(profile.installation).startsWith('.'))throw new Error('Update installation must be a direct protected product directory');
- if(!Number.isInteger(profile.owner)||profile.owner<1||typeof profile.ownerHome!=='string'||!path.isAbsolute(profile.ownerHome)||path.normalize(profile.ownerHome)!==profile.ownerHome)throw new Error('Invalid update owner');
+ if(typeof profile.installation!=='string'||path.posix.dirname(profile.installation)!=='/opt/tars-agent'||!/^[-A-Za-z0-9_. ]+$/.test(path.posix.basename(profile.installation))||path.posix.basename(profile.installation).startsWith('.'))throw new Error('Update installation must be a direct protected product directory');
+ if(!Number.isInteger(profile.owner)||profile.owner<1||typeof profile.ownerHome!=='string'||!path.posix.isAbsolute(profile.ownerHome)||path.posix.normalize(profile.ownerHome)!==profile.ownerHome)throw new Error('Invalid update owner');
  for(const name of ['state','xauthority']){
   const value=profile[name];
-  if(typeof value!=='string'||!path.isAbsolute(value)||path.normalize(value)!==value||/[\r\n\0]/.test(value)||
+  if(typeof value!=='string'||!path.posix.isAbsolute(value)||path.posix.normalize(value)!==value||/[\r\n\0]/.test(value)||
    !(value.startsWith(profile.ownerHome+'/')||name==='xauthority'&&value.startsWith('/run/user/'+profile.owner+'/')))throw new Error('Update user path escapes its owner');
  }
  if(!/^:\d+$/.test(profile.display)||profile.ownerHome==='/'||/[\r\n\0]/.test(profile.ownerHome))throw new Error('Invalid update graphical identity');

@@ -116,3 +116,7 @@ Android 对视频重复垂直同步等待的单独实验未通过：运行 `d21e
 此前移除同步器和缓存全屏 scrim 图层的两次实验均失败并撤回，不能作为性能修复交付。Linux 事务更新正在自有 VM 验证；新增解包前日志、受限复制、提交后新运行时恢复，相关单测与 33 项电脑端测试通过，真实中断验收未完成。
 
 Linux 当前更新器使用精确 `07cf41d` CI 归档进行实际更新，通过坏哈希、路径越界、不完整包拒绝及完整更新，配置/配对哈希不变。首次五点硬重启在提交后发现 systemd 生成绝对启动链接被误拒绝，已修复并新增真实文件系统回归，电脑端现为 34 项通过。修复后五点硬重启从头通过（暂存、服务停止、旧目录移走、新目录就位、提交），每次核对新 boot ID、实际认证、原版本标记、身份/配置哈希及 guardian 清理。私有证据 `.state/linux-vm/fixed-activation-interruption-matrix.log`。更新器及服务辅助程序来自当前未提交源码，归档为精确旧 CI 包，不能冒称最终精确源码安装包验收。随后新版本实际认证就绪失败的注入也通过：旧版本标记保留、原配置/配对哈希不变、原服务重新认证；日志 `.state/linux-vm/current-readiness-rollback-acceptance.log`。
+
+`c7258f5` CI `51659919081` 的 Linux 通过，Windows 在 Linux 日志格式单测失败：校验误用宿主 Windows path 规则。改为明确 POSIX 路径解析；没有跳过该跨平台格式校验或降低条件，修复后的 CI 仍需确认。
+
+两个后续 Android 性能实验均已撤回：按 UI traversal 之后提交视频（`f6f1b267-ceb9-448e-a68c-98f0a02006da`）P95 18.783278 ms，126188 ms 实际呈现 28.9489 fps；Android 34 Surface alpha 调暗（`3f99bd2f-f26b-4ace-8d23-eee05144e5b0`）P95 24.732282 ms，126126 ms 实际呈现 29.0820 fps。两轮均无五秒级冻结、无原生模式丢失，但均未达到严格交互门禁。证据分别为私有 `.state/ui-phase-product-native-*`、`.state/surface-scrim-product-native-*`，不能作为发布通过记录。
