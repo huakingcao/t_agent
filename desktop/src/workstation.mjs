@@ -71,8 +71,15 @@ export class WorkstationHost {
   return this.publicConfig();
  }
  publicConfig(){return {port:this.port,directories:this.config?.roots||[],display:this.config?.desktopDisplay||null,mediaConfigured:!!this.config?.mediaPython,codexConfigured:!!this.config?.codexAppContextThreadId};}
+ async health(){
+  const result=await this.request('GET','api/health');
+  // Public health can belong to a stale or different process occupying the port.
+  // Require this profile's authenticated endpoint before reporting a usable host.
+  await this.request('GET','api/tasks/receipt?requestId=companion-readiness-check');
+  return result;
+ }
  async start(){await this.prepare();this.stopping=false;this.supervisor.start();const deadline=Date.now()+15000;
-  while(Date.now()<deadline&&!this.stopping){if(this.supervisor.phase==='failed')break;try{const result=await this.request('GET','api/health');await this.request('GET','api/tasks/receipt?requestId=companion-readiness-check');if(result.ok===true)return this.status()}catch{}await new Promise(resolve=>setTimeout(resolve,100));}
+  while(Date.now()<deadline&&!this.stopping){if(this.supervisor.phase==='failed')break;try{if((await this.health()).ok===true)return this.status()}catch{}await new Promise(resolve=>setTimeout(resolve,100));}
   throw new Error('电脑工作服务未就绪，请查看连接状态后重试');
  }
  async stop(){this.stopping=true;await this.supervisor?.stop();return this.status();}

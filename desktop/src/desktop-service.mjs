@@ -29,7 +29,7 @@ if(mode==='network'){
  await host.prepare();
  const {ServiceManager,createController}=await import(pathToFileURL(path.join(runtime.root,'src/service-control.mjs')));
  let paused=false;
- const manager=new ServiceManager(state,{probe:async()=>{try{return await host.request('GET','api/health')}catch{return {ok:false,paused}}},restart:()=>{paused=false;return host.restart()}});
+ const manager=new ServiceManager(state,{probe:async()=>{try{return await host.health()}catch{return {ok:false,paused}}},restart:()=>{paused=false;return host.restart()}});
  await manager.init();controller=createController({token:host.pairingKey(),state,manager,workstation:{
   start:()=>{paused=false;return host.start()},stop:()=>{paused=true;return host.stop()},configure:values=>host.configure(values)
  }});

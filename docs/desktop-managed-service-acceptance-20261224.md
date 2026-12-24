@@ -24,6 +24,21 @@ Official Ubuntu 24.04 cloud image, SHA256 `8b30889c4dd7210ebb9a875fb57ea0a678064
 
 Private receipts, screenshot, VM state and installation logs remain under `.state/linux-vm/`; none are committed.
 
+## Actual isolated Windows acceptance
+
+Owned Windows Server 2025 Evaluation desktop VM, KVM, two CPUs and 6 GiB RAM. The protected Electron installation includes the staged product network core, Wintun, Python, Chromium and capture binaries. This VM result does not establish physical Windows 11 acceptance. Runtime binaries came from an earlier CI artifact; the service JavaScript and installer were updated in the guest for these tests, so final exact-commit packaged acceptance remains required.
+
+- The actual privileged installer registered the SCM network service and limited interactive workstation task, then waited for authenticated controller and network readiness.
+- The packaged interactive UI attached to these services. Closing it preserved the workstation and pairing identity.
+- Actual process crashes exposed two installer defects: GUI subsystem exit status was not reliably collected through PowerShell's invocation operator, and a completed WScript action was not restarted despite Task Scheduler restart settings.
+- The installer now waits explicitly for child completion. Its protected launcher owns three bounded crash retries per hour, with increasing backoff; normal exit does not trigger a retry. Scheduler retries are disabled so they cannot reset the launcher's budget.
+- A repeat exposed surviving Electron descendants after stopping the scheduled task. Reinstallation, restart and removal now terminate the exact installed service process trees before replacing registration, and check process identity before killing a PID.
+- `scripts/test-installed-windows-recovery.ps1` is restricted to the explicitly owned acceptance VM. A complete run killed the installed workstation four times: three new authenticated processes recovered, the fourth remained stopped after exhausting the budget, and an explicit restart restored service with the same pairing identity.
+- Active reinstallation replaced exactly one workstation process. Uninstallation removed both registrations and left no workstation process. Reinstallation recovered authenticated readiness without changing pairing identity.
+- Rechecked Linux installation after the read-only identity and authenticated health refinements: the actual installed services became ready successfully.
+
+Private raw evidence is under `.state/windows-vm/` and `.state/linux-vm/`; it is excluded from Git.
+
 ## Still required
 
-Windows full packaged installer/interactive-user acceptance, update/rollback and fault coverage remain incomplete. The new Windows registration/readiness changes have syntax validation, not full runtime verification yet. The desktop UI remains explicitly gated as an architecture prototype. Native Android live-video interaction performance remains below its required P95 threshold; no APK is released. Broader final-client functionality, network, UI, signed-build and exact-commit CI gates still apply.
+Windows reboot/logon, update rollback, further fault coverage, and final exact-source packaged acceptance remain incomplete. The desktop UI remains explicitly gated as an architecture prototype. Native Android live-video interaction performance remains below its required P95 threshold; no APK is released. Broader final-client functionality, network, UI, signed-build and exact-commit CI gates still apply.

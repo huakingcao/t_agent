@@ -59,8 +59,8 @@ if(action==='uninstall'){
    path.join(installation,'resources/tars-service/installation-health.mjs'),path.join(installation,'resources/tars-runtime'),userState],{timeout:75000});
   const metadata=JSON.stringify({schema:1,platform:'linux',owner,workstationState:path.normalize(userState)});
   const temporary=registration+'.installing';
-  try{await fs.writeFile(temporary,metadata,{mode:0o644,flag:'wx'});await fs.rename(temporary,registration)}
-  finally{await fs.rm(temporary,{force:true})}
+  await fs.writeFile(temporary,metadata,{mode:0o644,flag:'wx'});
+  try{await fs.rename(temporary,registration)}finally{await fs.rm(temporary,{force:true})}
  }catch(error){
   if(created.includes(userUnit)){await userCommand(['disable','--now',plan.workstation.name]).catch(()=>{});await run('runuser',['-u',username,'--','rm','-f','--',userUnit])}
   if(created.includes(systemUnit)){await run('systemctl',['disable','--now',plan.network.name]).catch(()=>{});await fs.rm(systemUnit,{force:true})}

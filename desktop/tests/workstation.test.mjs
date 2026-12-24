@@ -9,6 +9,18 @@ import {fileURLToPath} from 'node:url';
 import {WorkstationHost} from '../src/workstation.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 async function freePort(){const server=net.createServer();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port;}
+test('health rejects a stale process with public health but a different workstation identity',async()=>{
+ const state=await fs.mkdtemp(path.join(os.tmpdir(),'tars-companion-health-'));
+ const server=http.createServer((request,response)=>{
+  response.setHeader('Content-Type','application/json');
+  if(request.url==='/api/health')response.end('{"ok":true}');
+  else{response.statusCode=401;response.end('{"error":"different identity"}')}
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const host=new WorkstationHost({root,stateDirectory:state,port:server.address().port});
+ try{await host.prepare();await assert.rejects(host.health(),/different identity/)}
+ finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await fs.rm(state,{recursive:true,force:true})}
+});
 test('owned companion daemon keeps pairing identity across actual process crash and rejects arbitrary renderer commands',async()=>{
  const state=await fs.mkdtemp(path.join(os.tmpdir(),'tars-companion-test-'));
  const host=new WorkstationHost({root,stateDirectory:state,port:await freePort()});
