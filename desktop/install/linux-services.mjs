@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 const moduleRoot=path.basename(path.dirname(fileURLToPath(import.meta.url)))==='install'?'../src/':'../tars-service/';
 const {linuxServicePlan}=await import(new URL(moduleRoot+'linux-service-plan.mjs',import.meta.url));
 const {installedRuntime}=await import(new URL(moduleRoot+'runtime.mjs',import.meta.url));
@@ -39,18 +39,26 @@ if(action==='uninstall'){
  await fs.rm(registration,{force:true});
  console.log('Removed product service registration; pairing, task receipts and original Codex data preserved.');
 }else{
- await installedRuntime(path.join(installation,'resources/tars-runtime'));
+ const runtime=await installedRuntime(path.join(installation,'resources/tars-runtime'));
+ const storeUrl=pathToFileURL(path.join(runtime.root,'src/durable-state.mjs'));
+ const {writeDurable}=await import(storeUrl);
+ // Ubuntu can restrict unprivileged user namespaces. Configure Chromium's
+ // bundled helper during privileged installation instead of disabling sandboxing.
+ const sandbox=path.join(installation,'chrome-sandbox');
+ const sandboxStat=await fs.lstat(sandbox);
+ if(!sandboxStat.isFile()||sandboxStat.uid!==0||(sandboxStat.mode&0o022))throw new Error('Sandbox helper must be a protected root-owned regular file');
+ await fs.chmod(sandbox,0o4755);
  await fs.access('/dev/net/tun');
  await userCommand(['show-environment']);
  await run('runuser',['-u',username,'--','mkdir','-p',userDirectory]);
  const actual=await fs.realpath(userDirectory);if(actual!==userDirectory)throw new Error('Symlink user service directory not accepted');
  const created=[];
- const write=async(file,text,uid,gid)=>{const next=file+'.tars-installing';await fs.writeFile(next,text,{mode:0o644,flag:'wx'});try{await fs.chown(next,uid,gid);await fs.rename(next,file)}catch(error){await fs.rm(next,{force:true});throw error}created.push(file)};
+ const write=async(file,text,uid,gid)=>{await writeDurable(file,text,{mode:0o644,exclusive:true});created.push(file);await fs.chown(file,uid,gid)};
  try{
   if(!hadSystem)await write(systemUnit,plan.network.content,0,0);
   if(!hadUser){
-   const script='import fs from \'node:fs/promises\';await fs.writeFile(process.argv[1],process.argv[2],{mode:0o644,flag:\'wx\'});';
-   await run('runuser',['-u',username,'--',process.execPath,'--input-type=module','-e',script,userUnit,plan.workstation.content]);created.push(userUnit);
+   const script='const {writeDurable}=await import(process.argv[1]);await writeDurable(process.argv[2],process.argv[3],{mode:0o644,exclusive:true});';
+   await run('runuser',['-u',username,'--',process.execPath,'--input-type=module','-e',script,storeUrl.href,userUnit,plan.workstation.content]);created.push(userUnit);
   }
   await run('systemctl',['daemon-reload']);await userCommand(['daemon-reload']);
   await run('systemctl',['enable','--now',plan.network.name],{timeout:30000});
@@ -58,9 +66,7 @@ if(action==='uninstall'){
   await run('runuser',['-u',username,'--','env','ELECTRON_RUN_AS_NODE=1',path.join(installation,'tars-agent-desktop'),
    path.join(installation,'resources/tars-service/installation-health.mjs'),path.join(installation,'resources/tars-runtime'),userState],{timeout:75000});
   const metadata=JSON.stringify({schema:1,platform:'linux',owner,workstationState:path.normalize(userState)});
-  const temporary=registration+'.installing';
-  await fs.writeFile(temporary,metadata,{mode:0o644,flag:'wx'});
-  try{await fs.rename(temporary,registration)}finally{await fs.rm(temporary,{force:true})}
+  await writeDurable(registration,metadata,{mode:0o644});
  }catch(error){
   if(created.includes(userUnit)){await userCommand(['disable','--now',plan.workstation.name]).catch(()=>{});await run('runuser',['-u',username,'--','rm','-f','--',userUnit])}
   if(created.includes(systemUnit)){await run('systemctl',['disable','--now',plan.network.name]).catch(()=>{});await fs.rm(systemUnit,{force:true})}

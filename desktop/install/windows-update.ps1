@@ -35,7 +35,19 @@ $identityHash=(Get-FileHash -LiteralPath $identity -Algorithm SHA256).Hash
 $suffix=[Guid]::NewGuid().ToString('N')
 $incoming=Join-Path $parent ('.tars-update-'+$suffix)
 $backup=Join-Path $parent ('.tars-previous-'+$suffix)
-$servicesTouched=$false;$oldMoved=$false;$newMoved=$false;$keepRecovery=$false
+$servicesTouched=$false;$oldMoved=$false;$newMoved=$false;$keepRecovery=$false;$recovery=$null
+. (Join-Path $PSScriptRoot 'windows-update-recovery.ps1') -FunctionsOnly
+function Test-TarsUpdateCheckpoint([string]$Name){
+ if(-not $env:TARS_TEST_UPDATE_CHECKPOINT){return}
+ if($env:TARS_TEST_OWNED_WINDOWS_VM -ne 'true' -or $env:COMPUTERNAME -ne 'TARS-ACCEPTANCE'){throw 'Update fault injection requires an explicitly owned acceptance VM'}
+ if($env:TARS_TEST_UPDATE_CHECKPOINT -eq $Name){
+  $path=Join-Path $PSScriptRoot 'tars-update-checkpoint.json'
+  [IO.File]::WriteAllText($path,(@{phase=$Name;process=$PID}|ConvertTo-Json -Compress))
+  # The external acceptance controller cuts guest power after observing this.
+  Start-Sleep -Seconds 120
+  throw 'Acceptance checkpoint was not interrupted by the external controller'
+ }
+}
 function StopInstalledProcesses {
  # Older installers could unregister a failed task while leaving its wrapper alive.
  # Reap only executables inside this exact installation and its exact VBS launcher.
@@ -99,18 +111,32 @@ try{
  foreach($relative in @('tars-agent-desktop.exe','resources\app.asar','resources\tars-runtime\manifest.json','resources\tars-install\windows-services.ps1','resources\tars-service\installation-health.mjs')){
   if(-not(Test-Path -LiteralPath (Join-Path $payload $relative) -PathType Leaf)){throw ('Update package is incomplete: '+$relative)}
  }
+ $recovery=Initialize-TarsUpdateRecovery $installation $state $InteractiveUser $suffix $identityHash
  # The existing installer's ownership checks run before it changes registration.
  $servicesTouched=$true
  & $oldInstaller -Action Uninstall -InstallDirectory $installation
  StopInstalledProcesses
+ Sync-TarsRecoveryRegistry 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache'
+ Sync-TarsRecoveryRegistry 'SYSTEM\CurrentControlSet\Services'
+ Test-TarsUpdateCheckpoint 'services-stopped'
  Move-Item -LiteralPath $installation -Destination $backup;$oldMoved=$true
+ Test-TarsUpdateCheckpoint 'old-moved'
  Move-Item -LiteralPath $payload -Destination $installation;$newMoved=$true
+ Test-TarsUpdateCheckpoint 'new-moved'
  & (Join-Path $installation 'resources\tars-install\windows-services.ps1') -Action Install -InstallDirectory $installation -UserStateDirectory $state -InteractiveUser $InteractiveUser
+ Sync-TarsInstalledRegistration $installation
  if((Get-FileHash -LiteralPath $identity -Algorithm SHA256).Hash -ne $identityHash){throw 'Update changed persistent workstation identity'}
+ $recovery.journal.phase='committed';Write-TarsUpdateJournal $recovery.directory $recovery.journal
+ Test-TarsUpdateCheckpoint 'committed'
  Remove-Item -LiteralPath $backup -Recurse -Force
+ Remove-TarsUpdateRecovery $recovery.directory
  [pscustomobject]@{Updated=$true;AuthenticatedReady=$true;IdentityPreserved=$true;ArchiveSha256=$ArchiveSha256.ToLowerInvariant()}|ConvertTo-Json -Compress
 }catch{
  $failure=$_
+ if($recovery -and $recovery.journal.phase -eq 'committed'){
+  $keepRecovery=$true
+  throw ('Update is authenticated; deferred cleanup preserved for recovery: '+$failure.Exception.Message)
+ }
  if($servicesTouched){
   try{
    if($newMoved){
@@ -122,6 +148,7 @@ try{
    if($oldMoved){Move-Item -LiteralPath $backup -Destination $installation}
    & (Join-Path $installation 'resources\tars-install\windows-services.ps1') -Action Install -InstallDirectory $installation -UserStateDirectory $state -InteractiveUser $InteractiveUser
    if((Get-FileHash -LiteralPath $identity -Algorithm SHA256).Hash -ne $identityHash){throw 'Rollback identity verification failed'}
+   if($recovery){Remove-TarsUpdateRecovery $recovery.directory}
    throw [InvalidOperationException]::new('Update failed; previous version restored and authenticated: '+$failure.Exception.Message,$failure.Exception)
   }catch{
    if($_.Exception.Message.StartsWith('Update failed; previous version restored and authenticated:')){throw}
@@ -131,5 +158,6 @@ try{
  }
  throw $failure
 }finally{
+ if($recovery){$recovery.lock.Dispose()}
  if(-not $keepRecovery -and (Test-Path -LiteralPath $incoming)){Remove-Item -LiteralPath $incoming -Recurse -Force -ErrorAction SilentlyContinue}
 }

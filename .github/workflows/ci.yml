@@ -63,11 +63,19 @@ jobs:
           path: .state/desktop-bundle/win32-x64
           retention-days: 3
       - name: Install desktop packaging dependencies
-        if: runner.os == 'Windows'
         run: npm ci --prefix desktop
-      - name: Package Windows companion with bundled workstation runtime
-        if: runner.os == 'Windows'
+      - name: Package companion with bundled workstation runtime
         run: npm run pack:prototype --prefix desktop
+      - name: Archive Linux companion retaining executable permissions and links
+        if: runner.os == 'Linux'
+        run: tar -C desktop/dist/linux-unpacked -czf desktop/dist/linux-companion-acceptance.tar.gz .
+      - name: Preserve Linux companion for actual installer acceptance
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-desktop-packaged-acceptance
+          path: desktop/dist/linux-companion-acceptance.tar.gz
+          retention-days: 3
       - name: Preserve Windows companion for actual installer acceptance
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4

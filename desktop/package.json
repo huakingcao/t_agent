@@ -15,6 +15,7 @@
     "electron-builder": "26.18.0"
   },
   "build": {
+    "afterPack": "build/after-pack.cjs",
     "appId": "com.tars.agent.desktop",
     "productName": "Tars Agent",
     "executableName": "tars-agent-desktop",

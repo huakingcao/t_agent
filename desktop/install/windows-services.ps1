@@ -2,11 +2,13 @@ param(
  [Parameter(Mandatory=$true)][ValidateSet('Install','Uninstall','Restart')][string]$Action,
  [Parameter(Mandatory=$true)][string]$InstallDirectory,
  [string]$UserStateDirectory,
- [string]$InteractiveUser
+ [string]$InteractiveUser,
+ [switch]$DeferUserReadiness
 )
 $ErrorActionPreference='Stop'
 $principal=[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if(-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Administrator rights required for the product network service'}
+if($DeferUserReadiness -and [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -ne 'S-1-5-18'){throw 'Deferred readiness is reserved for the SYSTEM boot recovery task'}
 $installation=[IO.Path]::GetFullPath($InstallDirectory)
 if(-not [IO.Path]::IsPathRooted($InstallDirectory) -or $installation -match '[\r\n"]'){throw 'Invalid installation directory'}
 $programFiles=[IO.Path]::GetFullPath([Environment]::GetFolderPath('ProgramFiles')).TrimEnd('\')+'\'
@@ -85,6 +87,9 @@ if($Action -eq 'Uninstall'){
  if($task){Unregister-ScheduledTask $taskName -Confirm:$false}
  if($service){Checked $network @('uninstall-system-daemon')}
  if(Test-Path $registration){Remove-Item -LiteralPath $registration}
+ . (Join-Path $PSScriptRoot 'windows-update-recovery.ps1') -FunctionsOnly
+ Sync-TarsRecoveryRegistry 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache'
+ Sync-TarsRecoveryRegistry 'SYSTEM\CurrentControlSet\Services'
  # Preserve pairing, receipts, model credentials and Codex history. Never remove shared Wintun.
  return
 }
@@ -136,15 +141,29 @@ try{
  $trigger=New-ScheduledTaskTrigger -AtLogOn -User $InteractiveUser
  $identity=New-ScheduledTaskPrincipal -UserId $ownerSid -LogonType Interactive -RunLevel Limited
  $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+ # A power cut during an older uninstall can preserve TaskCache while losing
+ # the task XML. Replacing that orphaned definition may keep the missing file;
+ # remove only the already ownership-checked registration before recreating it.
+ $taskFile=Join-Path $env:SystemRoot 'System32\Tasks\TarsAgentWorkstation'
+ if($task -and -not [IO.File]::Exists($taskFile)){
+  Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+  $task=$null
+ }
  Register-ScheduledTask -TaskName $taskName -Action $actionObject -Trigger $trigger -Principal $identity -Settings $settings -Force|Out-Null
- $taskCreated=$true;Start-Service $serviceName;Start-ScheduledTask $taskName
+ $taskCreated=$true;Start-Service $serviceName
+ try{Start-ScheduledTask $taskName}catch{
+  # SCHED_E_USER_NOT_LOGGED_ON is expected before the owner's next logon.
+  if(-not $DeferUserReadiness -or ($_.Exception.HResult -band 0xffffffffL) -ne 0x80041320L){throw}
+ }
  $previousRunAsNode=$env:ELECTRON_RUN_AS_NODE
  try{
   $env:ELECTRON_RUN_AS_NODE='1'
-  Checked $electron @((Join-Path $installation 'resources/tars-service/installation-health.mjs'),$runtime,$UserStateDirectory)
+  if(-not $DeferUserReadiness){Checked $electron @((Join-Path $installation 'resources/tars-service/installation-health.mjs'),$runtime,$UserStateDirectory)}
  }finally{$env:ELECTRON_RUN_AS_NODE=$previousRunAsNode}
  $metadata=@{schema=1;platform='win32';owner=$ownerSid;workstationState=[IO.Path]::GetFullPath($UserStateDirectory)}|ConvertTo-Json -Compress
  [IO.File]::WriteAllText($registration,$metadata,(New-Object Text.UTF8Encoding($false)))
+ . (Join-Path $PSScriptRoot 'windows-update-recovery.ps1') -FunctionsOnly
+ Sync-TarsInstalledRegistration $installation
 }catch{
  if($taskCreated -and -not $task){
   StopWorkstationTask
@@ -153,4 +172,5 @@ try{
  if($networkCreated){& $network uninstall-system-daemon|Out-Null}
  throw
 }
+if($DeferUserReadiness){Write-Output 'Recovered network and registered workstation logon task; authenticated user readiness pending.';return}
 Write-Output 'Installed product network service and limited interactive workstation task; user history and identity preserved.'
