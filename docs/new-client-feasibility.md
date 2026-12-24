@@ -123,3 +123,9 @@ WebRTC原生接收端通过该VPN接收1280宽H264视频，实际RTC统计video/
 Linux与Windows amd64新二进制构建通过，分别约31.1MB/26.8MB；这不是安装包或已完成系统服务。Windows每用户私有管道显式使用上游 `--windows-mode=dev`，修复默认管理员管道校验拒绝原自定义管道的真实配置问题；Linux系统模式使用tarsagent0。8项适配器单测通过，Linux新二进制实际独立LocalAPI启动/停止与进程SIGKILL恢复、重复启动、取消恢复、有限失败通过。测试未加入任何新tailnet节点。
 
 CI新增两平台固定Go构建与包内用户态核心实际启动/状态/停止；尚待精确新提交结果。新客户端检查点 `25667cd` Linux/Windows CI通过（run 51535622909），不包含本段新增系统适配。正式Windows SCM安装、Wintun权限、真正TUN/VPN、UAC/锁屏/卸载及Ubuntu开机托管未通过，delivery hold继续保留。
+
+后续真实Windows CI发现两处问题并保持失败记录：Windows不支持POSIX0700验收，现通过whoami SID/icacls移除身份目录继承权限、明确授予用户/System/Administrators访问；随后Windows核心构建与8项适配器测试通过，但Node原生named pipe连接没有上游要求的identification impersonation，真实LocalAPI启动测试失败。新增Go私有管道桥使用上游ConnectCurrentUserContext，验证服务端owner/DACL并获得正确识别级别；接口限定已知LocalAPI、输入64KB/输出2MB/15秒/禁止重定向，错误不返回上游身份数据。辅助二进制交叉构建通过，仍待新WindowsCI真实运行结论，不能把修复代码当作已通过。
+
+### 开发机历史与创建界面
+
+新历史页展示用户/Agent/工具消息，提供更早记录分页与读取重试；任务列表支持当前结果搜索、刷新和空状态。创建界面显示真实工作目录模型及思考强度。回执必须包含有效threadId且未明确拒绝才清pending；成功后只清已提交原草稿，等待期间编辑的新内容保留。`RemoteTaskInteractionTest`在test-only服务验证真实Compose历史翻页、模型/思考强度与一次POST，连同旧请求隔离共5项4.302秒通过（`remote-task-accepted-regression.log`）；未新建真实Codex聊天，不冒称最终真实任务完成。测试曾将标题和按钮同名节点混用，以及清理草稿时先恢复endpoint导致清错地址，已明确点击Button并按原endpoint清理。

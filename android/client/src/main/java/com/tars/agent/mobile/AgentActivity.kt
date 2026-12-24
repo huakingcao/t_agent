@@ -114,12 +114,32 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
-            "remote" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                item {Text("当前电脑：${selectedHost?.record?.name ?: "默认工作机"}",color=Awr.muted);Notice(remote.error,remote.result);Action("配对开发机",Modifier.fillMaxWidth()){sheet="pair"};Action("新建开发机任务",Modifier.fillMaxWidth()){sheet="new-task"}}
-                items(remote.threads,key={it.optString("id")}) { row -> Panel(Modifier.fillMaxWidth()) {Text(row.optString("title"));Action("查看开发机任务",Modifier.fillMaxWidth()){chat=row.optString("id");screen="history";vm.remote.history(chat)}} }
+            "remote" -> {
+                var query by rememberSaveable {mutableStateOf("")}
+                val shown=remember(remote.threads,query){remote.threads.filter{query.isBlank()||it.optString("title").contains(query,true)||it.optString("cwd").contains(query,true)}}
+                LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(bottom=24.dp)) {
+                    item {Text("当前电脑：${selectedHost?.record?.name ?: "默认工作机"}",color=Awr.muted);Notice(remote.error,remote.result)
+                        Action("配对开发机",Modifier.fillMaxWidth(),!remote.busy){sheet="pair"};Action("新建开发机任务",Modifier.fillMaxWidth()){sheet="new-task"}
+                        OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("搜索当前电脑的任务")})
+                        Action("刷新开发机任务",Modifier.fillMaxWidth(),!remote.busy){vm.remote.list()}}
+                    if(shown.isEmpty()&&!remote.busy)item{Text(if(query.isBlank())"当前没有可显示的开发机任务。" else "没有匹配此搜索的任务。")}
+                    items(shown,key={it.optString("id")}) { row -> Panel(Modifier.fillMaxWidth()) {Text(row.optString("title"),style=MaterialTheme.typography.titleMedium);Text(row.optString("cwd"),color=Awr.muted)
+                        Action("查看开发机任务",Modifier.fillMaxWidth()){chat=row.optString("id");screen="history";vm.remote.history(chat)}} }
+                }
             }
-            "history" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp)) {
-                item { Notice(remote.error);Action("电脑原始输入框",Modifier.fillMaxWidth()){vm.desktop.open(chat);screen="desktop"};Text(remote.history?.toString(2) ?: "读取原始任务…") }
+            "history" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(bottom=24.dp)) {
+                item { Notice(remote.error);Text(remote.history?.optJSONObject("thread")?.optString("title") ?: "开发机历史",style=MaterialTheme.typography.titleLarge)
+                    Action("电脑原始输入框",Modifier.fillMaxWidth()){vm.desktop.open(chat);screen="desktop"}
+                    Action("重新读取此任务",Modifier.fillMaxWidth(),!remote.busy){vm.remote.history(chat)}
+                    if(remote.history==null)Text(if(remote.busy)"读取原始任务…" else "读取失败时可重试，原任务保留。") }
+                remote.history?.optJSONArray("turns").objects().forEach{turn->
+                    item{Text(turn.optString("status"),color=Awr.muted);Notice(turn.optJSONObject("error")?.optString("message"))}
+                    items(turn.optJSONArray("items").objects()){message->Panel(Modifier.fillMaxWidth()){
+                        Text(when(message.optString("type")){"userMessage"->"你";"agentMessage"->"Agent";"historyNotice"->"历史提示";else->"工具 · ${message.optString("type")}"},color=Awr.accent)
+                        Text(message.optString("text"))
+                    }}
+                }
+                remote.history?.optJSONObject("page")?.optString("nextCursor")?.takeIf{it.isNotBlank()}?.let{cursor->item{Action("读取更早的记录",Modifier.fillMaxWidth(),!remote.busy){vm.remote.history(chat,cursor)}}}
             }
             "desktop" -> Box(Modifier.fillMaxSize().padding(padding)){DesktopScreen(vm.desktop,desktopFullscreen,{desktopFullscreen=it})}
         }
@@ -186,12 +206,20 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 @Composable private fun NewTaskPanel(remote: RemoteTasks) {
     val state by remote.state.collectAsStateWithLifecycle()
     var directory by rememberSaveable {mutableStateOf(remote.host.draft("directory"))};var prompt by rememberSaveable{mutableStateOf(remote.host.draft("new"))};var model by rememberSaveable{mutableStateOf("")}
+    var effort by rememberSaveable {mutableStateOf("")}
+    LaunchedEffect(state.createdRequest?.optString("requestId")){
+        val accepted=state.createdRequest ?: return@LaunchedEffect
+        if(prompt==accepted.optString("prompt"))prompt=""
+    }
     Text("创建开发机任务",style=MaterialTheme.typography.titleLarge)
     OutlinedTextField(directory,{directory=it;model="";remote.invalidateModels();remote.host.draft("directory",it)},Modifier.fillMaxWidth(),label={Text("开发机工作目录")})
     Action("读取当前目录模型",Modifier.fillMaxWidth(),!state.busy){remote.models(directory)}
-    state.models.forEach { item -> Action(item.optString("id"),Modifier.fillMaxWidth()){model=item.optString("id")} }
+    state.models.forEach { item -> Action((if(model==item.optString("id"))"已选 · " else "")+item.optString("id"),Modifier.fillMaxWidth()){model=item.optString("id");effort=item.optString("defaultEffort")} }
+    state.models.firstOrNull{it.optString("id")==model}?.optJSONArray("efforts")?.let{values->
+        for(i in 0 until values.length()){val value=values.optString(i);Action((if(effort==value)"已选 · " else "")+"思考强度：$value",Modifier.fillMaxWidth()){effort=value}}
+    }
     OutlinedTextField(prompt,{prompt=it;remote.host.draft("new",it)},Modifier.fillMaxWidth(),label={Text("开发机任务内容")},maxLines=5)
-    Action("创建开发机任务",Modifier.fillMaxWidth(),!state.busy && model.isNotEmpty()){remote.create(directory,prompt,model,"")}
+    Action("创建开发机任务",Modifier.fillMaxWidth(),!state.busy && model.isNotEmpty()){remote.create(directory,prompt,model,effort)}
     Action("创建工作目录",Modifier.fillMaxWidth(),!state.busy){remote.createDirectory(directory)}
     Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(12.dp)){Action("查询原回执",Modifier.weight(1f).fillMaxHeight(),!state.busy){remote.receipt(false)};Action("解除失败请求",Modifier.weight(1f).fillMaxHeight(),!state.busy){remote.receipt(true)}}
     Notice(state.error,state.result)

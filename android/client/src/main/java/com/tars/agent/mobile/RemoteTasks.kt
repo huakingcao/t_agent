@@ -7,7 +7,7 @@ import java.util.UUID
 
 data class RemoteState(val online: Boolean = false, val busy: Boolean = false, val error: String? = null,
     val threads: List<JSONObject> = emptyList(), val history: JSONObject? = null,
-    val models: List<JSONObject> = emptyList(), val result: String? = null)
+    val models: List<JSONObject> = emptyList(), val result: String? = null,val createdRequest:JSONObject?=null)
 
 /** This scope owns only workstation tasks; phone work never shares its state or cancellation. */
 class RemoteTasks(val host: HostGateway, private val scope: CoroutineScope) {
@@ -79,8 +79,9 @@ class RemoteTasks(val host: HostGateway, private val scope: CoroutineScope) {
         withContext(Dispatchers.IO) { host.pending(request) }
         try {
             val result = host.json("api/tasks", request) as JSONObject
-            withContext(Dispatchers.IO) { host.pending(null) }
-            mutable.update { it.copy(result = "开发机已接收任务：${result.optString("threadId")}") }
+            require(result.optString("threadId").matches(Regex("[\\w-]{1,100}"))&&(!result.has("accepted")||result.optBoolean("accepted"))) {"任务回执不完整，请查询原请求；不会重复创建"}
+            withContext(Dispatchers.IO) { host.pending(null);if(host.draft("new")==prompt)host.draft("new","") }
+            mutable.update { it.copy(result = "开发机已接收任务：${result.optString("threadId")}",createdRequest=request) }
             listNow()
         } catch (e: HostFailure) {
             if (e.notStarted) { host.json("api/tasks/release", JSONObject().put("requestId", request.getString("requestId"))); withContext(Dispatchers.IO) { host.pending(null) } }
