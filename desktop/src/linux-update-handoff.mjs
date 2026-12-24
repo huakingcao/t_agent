@@ -10,7 +10,7 @@ export function linuxUpdateHandoff({installation,archive,manifest,owner,ownerHom
  }
  if(ownerHome==='/'||!state.startsWith(ownerHome+'/')||!xauthority.startsWith(ownerHome+'/')&&!xauthority.startsWith('/run/user/'+owner+'/'))throw new Error('Update user state escapes its owner');
  const unit='tars-agent-update-'+randomBytes(12).toString('hex');
- return Object.freeze({unit,command:'/usr/bin/pkexec',args:Object.freeze(['/usr/bin/systemd-run','--unit='+unit,'--no-block','--property=Type=exec','--property=RuntimeMaxSec=900',
+ return Object.freeze({unit,command:'/usr/bin/pkexec',args:Object.freeze(['/usr/bin/systemd-run','--unit='+unit,'--no-block','--property=Type=exec','--property=RuntimeMaxSec=900','--property=OnFailure=tars-agent-update-recovery.service',
   '--setenv=ELECTRON_RUN_AS_NODE=1',path.posix.join(installation,'tars-agent-desktop'),path.posix.join(installation,'resources/tars-install/linux-update.mjs'),
   'update-signed',installation,archive,manifest,String(owner),ownerHome,display,xauthority,state])});
 }

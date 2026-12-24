@@ -12,6 +12,8 @@ const run=promisify(execFile),here=path.dirname(fileURLToPath(import.meta.url));
 const GUARD='/opt/tars-agent/.tars-agent-update-recovery';
 const UNIT='/etc/systemd/system/tars-agent-update-recovery.service';
 const UNIT_NAME=path.basename(UNIT);
+const TIMER='/etc/systemd/system/tars-agent-update-recovery.timer';
+const TIMER_NAME=path.basename(TIMER);
 const moduleRoot=path.basename(here)==='install'?'../src/':'../tars-service/';
 const POLICY_STORE='/opt/tars-agent/.tars-agent-update-policy';
 async function readBounded(file,limit=16384){
@@ -123,8 +125,8 @@ async function services(profile,action,deferred=false){
 }
 function bootstrap(profile){
  const quote=value=>"'"+value.replaceAll("'","'\\''")+"'";
- return '#!/bin/sh\nset -eu\n[ -f '+quote(journalPath)+' ] || exit 0\n'+
-  'if grep -Fq '+quote('"phase":"committed"')+' '+quote(journalPath)+'; then runtime='+quote(path.join(profile.installation,'tars-agent-desktop'))+'; elif [ -x '+quote(path.join(backupFor(profile),'tars-agent-desktop'))+' ]; then runtime='+quote(path.join(backupFor(profile),'tars-agent-desktop'))+'; else runtime='+quote(path.join(profile.installation,'tars-agent-desktop'))+'; fi\n'+
+ return '#!/bin/sh\nset -eu\n'+
+  'if [ -f '+quote(journalPath)+' ] && grep -Fq '+quote('"phase":"committed"')+' '+quote(journalPath)+'; then runtime='+quote(path.join(profile.installation,'tars-agent-desktop'))+'; elif [ -x '+quote(path.join(backupFor(profile),'tars-agent-desktop'))+' ]; then runtime='+quote(path.join(backupFor(profile),'tars-agent-desktop'))+'; else runtime='+quote(path.join(profile.installation,'tars-agent-desktop'))+'; fi\n'+
   'exec env ELECTRON_RUN_AS_NODE=1 "$runtime" '+quote(path.join(GUARD,'linux-update.mjs'))+' recover '+quote(GUARD)+' --locked\n';
 }
 async function initialize(profile){
@@ -136,21 +138,28 @@ async function initialize(profile){
  const unit=['[Unit]','Description=Tars Agent interrupted update recovery','After=network-online.target systemd-user-sessions.service','Wants=network-online.target',
   'StartLimitIntervalSec=300','StartLimitBurst=4','','[Service]','Type=oneshot','UMask=0077',
   'ExecStart=/usr/bin/flock --nonblock --conflict-exit-code 75 '+GUARD+'/update.lock /bin/sh '+GUARD+'/recover.sh',
-  'Restart=on-failure','RestartSec=30','TimeoutStartSec=180','','[Install]','WantedBy=multi-user.target',''].join('\n');
+  'SuccessExitStatus=75','Restart=on-failure','RestartSec=30','TimeoutStartSec=180','','[Install]','WantedBy=multi-user.target',''].join('\n');
  if(await exists(UNIT)){
   const previous=await fs.readFile(UNIT,'utf8');
   if(previous!==unit)throw new Error('Existing recovery service belongs to another product');
  }
- await writeJournal(UNIT,unit);
+ const timer=['[Unit]','Description=Tars Agent update process recovery watchdog','','[Timer]','OnActiveSec=30','OnUnitInactiveSec=30','AccuracySec=1',
+  'Unit='+UNIT_NAME,'','[Install]','WantedBy=timers.target',''].join('\n');
+ if(await exists(TIMER)&&await fs.readFile(TIMER,'utf8')!==timer)throw new Error('Existing recovery timer belongs to another product');
+ await writeJournal(UNIT,unit);await writeJournal(TIMER,timer);
  await writeJournal(journalPath,JSON.stringify(profile));
- await checked('systemctl',['daemon-reload']);await checked('systemctl',['enable',UNIT_NAME]);
- await syncDirectory('/etc/systemd/system/multi-user.target.wants');
+ await checked('systemctl',['daemon-reload']);await checked('systemctl',['enable',UNIT_NAME]);await checked('systemctl',['enable','--now',TIMER_NAME]);
+ await syncDirectory('/etc/systemd/system/multi-user.target.wants');await syncDirectory('/etc/systemd/system/timers.target.wants');
 }
 async function cleanup(){
  await fs.rm(journalPath,{force:true});await syncDirectory(GUARD);
- if(await exists(UNIT)){
-  await checked('systemctl',['disable',UNIT_NAME]);await fs.rm(UNIT);await syncDirectory(path.dirname(UNIT));await checked('systemctl',['daemon-reload']);
+ if(await exists(TIMER)){
+  await checked('systemctl',['disable','--now',TIMER_NAME]);await fs.rm(TIMER);await syncDirectory(path.dirname(TIMER));
  }
+ if(await exists(UNIT)){
+  await checked('systemctl',['disable',UNIT_NAME]);await fs.rm(UNIT);await syncDirectory(path.dirname(UNIT));
+ }
+ await checked('systemctl',['daemon-reload']);
 }
 async function checkpoint(phase){
  if(!process.env.TARS_TEST_UPDATE_CHECKPOINT)return;

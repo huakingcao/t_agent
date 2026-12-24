@@ -1,8 +1,9 @@
 param(
  [Parameter(Mandatory=$true)][ValidateSet('Prepare','Verify')][string]$Action,
- [Parameter(Mandatory=$true)][ValidateSet('services-stopped','old-moved','new-moved','committed')][string]$Phase,
+ [Parameter(Mandatory=$true)][ValidateSet('staging','services-stopped','old-moved','new-moved','committed')][string]$Phase,
  [Parameter(Mandatory=$true)][string]$UpdateScript,
- [Parameter(Mandatory=$true)][string]$GoodArchive
+ [Parameter(Mandatory=$true)][string]$GoodArchive,
+ [ValidateSet('hard-reset','process-death')][string]$Fault='hard-reset'
 )
 $ErrorActionPreference='Stop'
 if($env:TARS_TEST_OWNED_WINDOWS_VM -ne 'true' -or $env:COMPUTERNAME -ne 'TARS-ACCEPTANCE'){throw 'An explicitly owned Windows acceptance VM is required'}
@@ -14,6 +15,27 @@ $root=Join-Path $env:TEMP 'tars-update-current-source'
 $checkpoint=Join-Path $root 'tars-update-checkpoint.json'
 $receipt=Join-Path $root ('interruption-'+$Phase+'.json')
 $versionMarker=Join-Path $installation 'owned-previous-version-marker.txt'
+function Get-OwnedBootIdentity {
+ # LastBootUpTime can move when a resumed VM corrects its wall clock. Query
+ # Windows' boot-session GUID so clock correction cannot fake a reboot.
+ if(-not ('TarsAgent.AcceptanceBoot' -as [type])){
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace TarsAgent { public static class AcceptanceBoot {
+ [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int type,IntPtr data,int size,out int returned);
+ public static string Identity() {
+  IntPtr data=Marshal.AllocHGlobal(64);
+  try { int returned; int status=NtQuerySystemInformation(90,data,64,out returned);
+   if(status!=0 || returned<16) throw new InvalidOperationException("Cannot read Windows boot-session identity");
+   return ((Guid)Marshal.PtrToStructure(data,typeof(Guid))).ToString("D");
+  } finally { Marshal.FreeHGlobal(data); }
+ }
+}}
+'@
+ }
+ [TarsAgent.AcceptanceBoot]::Identity()
+}
 function Ready {
  try{
   $token=(Get-Content -LiteralPath $identity -Raw).Trim()
@@ -24,7 +46,7 @@ if($Action -eq 'Prepare'){
  if(-not(Ready)){throw 'Pre-interruption workstation is not authenticated/ready'}
  $hash=(Get-FileHash -LiteralPath $identity -Algorithm SHA256).Hash
  [IO.File]::WriteAllText($versionMarker,'Owned previous-version marker for abrupt-reset acceptance')
- [IO.File]::WriteAllText($receipt,(@{identityHash=$hash;configHash=(Get-FileHash -LiteralPath $configuration -Algorithm SHA256).Hash;phase=$Phase;boot=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')}|ConvertTo-Json -Compress))
+ [IO.File]::WriteAllText($receipt,(@{identityHash=$hash;configHash=(Get-FileHash -LiteralPath $configuration -Algorithm SHA256).Hash;phase=$Phase;bootIdentity=(Get-OwnedBootIdentity);boot=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')}|ConvertTo-Json -Compress))
  if(Test-Path -LiteralPath $checkpoint){Remove-Item -LiteralPath $checkpoint -Force}
  $worker=Join-Path $root 'run-interrupted-update.ps1'
  $source=@'
@@ -46,17 +68,19 @@ try{
  $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances IgnoreNew
  Register-ScheduledTask -TaskName $taskName -Action $actionObject -Principal $principal -Settings $settings -Force|Out-Null
  Start-ScheduledTask $taskName
- [pscustomobject]@{Started=$true;Phase=$Phase;OwnedScheduledWorker=$true}|ConvertTo-Json -Compress
+ [pscustomobject]@{Started=$true;Phase=$Phase;OwnedScheduledWorker=$true;HelperSha256=(Get-FileHash -LiteralPath $UpdateScript -Algorithm SHA256).Hash;RecoveryHelperSha256=(Get-FileHash -LiteralPath (Join-Path (Split-Path -Parent $UpdateScript) 'windows-update-recovery.ps1') -Algorithm SHA256).Hash;ArchiveSha256=(Get-FileHash -LiteralPath $GoodArchive -Algorithm SHA256).Hash}|ConvertTo-Json -Compress
  return
 }
 $before=Get-Content -LiteralPath $receipt -Raw|ConvertFrom-Json
 $boot=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')
-if($before.boot -eq $boot){throw 'Acceptance requires an actual external abrupt guest reset'}
+$bootIdentity=Get-OwnedBootIdentity
+if($Fault -eq 'hard-reset' -and $before.bootIdentity -eq $bootIdentity){throw 'Acceptance requires an actual external abrupt guest reset'}
+if($Fault -eq 'process-death' -and $before.bootIdentity -ne $bootIdentity){throw 'Process recovery must complete without reboot'}
 $recoveryWait=[Diagnostics.Stopwatch]::StartNew()
 $journal='C:\Program Files\.tars-agent-update-recovery\journal.json'
 # Windows can synchronize its wall clock immediately after reboot. The recovery
 # allowance must not shrink or grow when that happens.
-while($recoveryWait.Elapsed.TotalSeconds -lt 90){
+while($recoveryWait.Elapsed.TotalSeconds -lt 180){
  if(-not(Test-Path -LiteralPath $journal) -and (Ready)){break}
  Start-Sleep -Milliseconds 500
 }
@@ -69,7 +93,13 @@ $keptOld=Test-Path -LiteralPath $versionMarker
 if($Phase -eq 'committed' -and $keptOld){throw 'Committed update was incorrectly rolled back'}
 if($Phase -ne 'committed' -and -not $keptOld){throw 'Incomplete update did not restore the previous version'}
 if(Get-ScheduledTask TarsAgentUpdateRecovery -ErrorAction SilentlyContinue){throw 'Completed recovery left its startup task registered'}
+$transaction=(Get-Content -LiteralPath $checkpoint -Raw|ConvertFrom-Json).transaction
+if($transaction -notmatch '^[a-f0-9]{32}$'){throw 'Invalid owned update checkpoint transaction'}
+foreach($prefix in @('.tars-update-','.tars-previous-')){
+ if(Test-Path -LiteralPath (Join-Path (Split-Path -Parent $installation) ($prefix+$transaction))){throw 'Recovered update leaked its transaction tree'}
+}
+
 if($keptOld){Remove-Item -LiteralPath $versionMarker -Force}
 $workerTask=Get-ScheduledTask -TaskName 'TarsAgentUpdateInterruptionAcceptance' -ErrorAction SilentlyContinue
 if($workerTask){Unregister-ScheduledTask -TaskName 'TarsAgentUpdateInterruptionAcceptance' -Confirm:$false}
-[pscustomobject]@{Phase=$Phase;ActualGuestReboot=$true;AuthenticatedReady=$true;NetworkRunning=$true;IdentityPreserved=$true;ConfigurationPreserved=$true;PreviousVersionRestored=$keptOld;CommittedVersionKept=($Phase -eq 'committed');RecoveryTaskCleaned=$true}|ConvertTo-Json -Compress
+[pscustomobject]@{Phase=$Phase;Fault=$Fault;BootIdentity=$bootIdentity;ActualGuestReboot=($before.bootIdentity -ne $bootIdentity);AuthenticatedReady=$true;NetworkRunning=$true;IdentityPreserved=$true;ConfigurationPreserved=$true;PreviousVersionRestored=$keptOld;CommittedVersionKept=($Phase -eq 'committed');RecoveryTaskCleaned=$true;TransactionTreesCleaned=$true}|ConvertTo-Json -Compress

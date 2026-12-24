@@ -35,7 +35,7 @@ function Read-TarsUpdateJournal([string]$Directory){
  $entry=Get-Item -LiteralPath (Join-Path $Directory 'journal.json')
  if($entry.Length -gt 16384 -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Invalid recovery journal file'}
  $journal=Get-Content -LiteralPath $entry.FullName -Raw|ConvertFrom-Json
- if($journal.schema -ne 1 -or $journal.transaction -notmatch '^[a-f0-9]{32}$' -or $journal.identityHash -notmatch '^[A-Fa-f0-9]{64}$' -or $journal.phase -notin @('prepared','committed')){throw 'Invalid recovery journal'}
+ if($journal.schema -ne 1 -or $journal.transaction -notmatch '^[a-f0-9]{32}$' -or $journal.identityHash -notmatch '^[A-Fa-f0-9]{64}$' -or $journal.phase -notin @('staging','prepared','committed')){throw 'Invalid recovery journal'}
  foreach($value in @($journal.installation,$journal.state,$journal.owner)){
   if(-not($value -is [string]) -or -not $value -or $value -match '[\x00-\x1f"]'){throw 'Invalid recovery journal identity'}
  }
@@ -101,7 +101,7 @@ function Sync-TarsInstalledRegistration([string]$Installation){
  Sync-TarsRecoveryRegistry 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache'
  Sync-TarsRecoveryRegistry 'SYSTEM\CurrentControlSet\Services'
 }
-function Initialize-TarsUpdateRecovery([string]$Installation,[string]$State,[string]$Owner,[string]$Transaction,[string]$IdentityHash){
+function Initialize-TarsUpdateRecovery([string]$Installation,[string]$State,[string]$Owner,[string]$Transaction,[string]$IdentityHash,[ValidateSet('staging','prepared')][string]$Phase='prepared'){
  $directory=Join-Path (Split-Path -Parent $Installation) '.tars-agent-update-recovery'
  if(-not(Test-Path -LiteralPath $directory)){New-Item -ItemType Directory -Path $directory|Out-Null}
  Assert-TarsProtectedDirectory $directory
@@ -114,12 +114,12 @@ function Initialize-TarsUpdateRecovery([string]$Installation,[string]$State,[str
   if($task -and (@($task.Actions).Count -ne 1 -or $task.Actions[0].Arguments -notlike ('*"'+$guard+'"*'))){throw 'An existing update recovery task belongs to another installation'}
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'windows-update-recovery.ps1') -Destination $guard -Force
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'windows-services.ps1') -Destination (Join-Path $directory 'windows-services.ps1') -Force
-  $journal=[ordered]@{schema=1;transaction=$Transaction;installation=$Installation;state=$State;owner=$Owner;identityHash=$IdentityHash;phase='prepared'}
+  $journal=[ordered]@{schema=1;transaction=$Transaction;installation=$Installation;state=$State;owner=$Owner;identityHash=$IdentityHash;phase=$Phase}
   Write-TarsUpdateJournal $directory $journal;$journalWritten=$true
   $powershell=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
   $arguments='-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$guard+'" -RecoveryDirectory "'+$directory+'"'
   $action=New-ScheduledTaskAction -Execute $powershell -Argument $arguments -WorkingDirectory $directory
-  $triggers=@((New-ScheduledTaskTrigger -AtStartup),(New-ScheduledTaskTrigger -AtLogOn))
+  $triggers=@((New-ScheduledTaskTrigger -AtStartup),(New-ScheduledTaskTrigger -AtLogOn),(New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)))
   $principal=New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
   $settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
   Register-ScheduledTask -TaskName 'TarsAgentUpdateRecovery' -Action $action -Trigger $triggers -Principal $principal -Settings $settings -Force|Out-Null
@@ -159,6 +159,15 @@ try{
  $parent=Split-Path -Parent $installation
  $backup=Join-Path $parent ('.tars-previous-'+$journal.transaction)
  $incoming=Join-Path $parent ('.tars-update-'+$journal.transaction)
+ if($journal.phase -eq 'staging'){
+  # No live service has been touched. Discard the interrupted snapshot/extraction
+  # under the same exclusive lock; do not restart the working workstation.
+  Assert-TarsProtectedDirectory $installation
+  if(Test-Path -LiteralPath $incoming){Assert-TarsProtectedDirectory $incoming;Remove-Item -LiteralPath $incoming -Recurse -Force}
+  Remove-TarsUpdateRecovery $directory
+  [pscustomobject]@{Recovered=$true;StagingDiscarded=$true;IdentityPreserved=$true}|ConvertTo-Json -Compress
+  return
+ }
  if($journal.phase -eq 'prepared' -and (Test-Path -LiteralPath $backup)){
   Assert-TarsProtectedDirectory $backup
   if(Test-Path -LiteralPath $installation){

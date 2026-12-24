@@ -45,7 +45,7 @@ function Test-TarsUpdateCheckpoint([string]$Name){
  if($env:TARS_TEST_OWNED_WINDOWS_VM -ne 'true' -or $env:COMPUTERNAME -ne 'TARS-ACCEPTANCE'){throw 'Update fault injection requires an explicitly owned acceptance VM'}
  if($env:TARS_TEST_UPDATE_CHECKPOINT -eq $Name){
   $path=Join-Path $PSScriptRoot 'tars-update-checkpoint.json'
-  [IO.File]::WriteAllText($path,(@{phase=$Name;process=$PID}|ConvertTo-Json -Compress))
+  [IO.File]::WriteAllText($path,(@{phase=$Name;process=$PID;transaction=$suffix}|ConvertTo-Json -Compress))
   # The external acceptance controller cuts guest power after observing this.
   Start-Sleep -Seconds 120
   throw 'Acceptance checkpoint was not interrupted by the external controller'
@@ -118,7 +118,9 @@ try{
   Write-TarsUpdateJournal $policyDirectory $authorized.authorization
   $signedRelease=$authorized.release;$ArchiveSha256=$signedRelease.artifact.sha256
  }
+ $recovery=Initialize-TarsUpdateRecovery $installation $state $InteractiveUser $suffix $identityHash 'staging'
  New-Item -ItemType Directory -Path $incoming | Out-Null
+ Test-TarsUpdateCheckpoint 'staging'
  # Copy first into the protected directory, then hash and extract that exact snapshot.
  # A download being replaced in a user-writable directory cannot change accepted bytes.
  $snapshot=Join-Path $incoming 'payload.zip'
@@ -160,7 +162,7 @@ try{
   $nextPolicy=Get-Content -LiteralPath (Join-Path $payload 'resources\tars-service\update-trust.json') -Raw|ConvertFrom-Json
   if($nextPolicy.schema -ne 1 -or $nextPolicy.channel -ne $signedRelease.channel -or $nextPolicy.installedSequence -ne $signedRelease.sequence -or -not $nextPolicy.trustedKeys){throw 'Signed archive has a different installed update policy'}
  }
- $recovery=Initialize-TarsUpdateRecovery $installation $state $InteractiveUser $suffix $identityHash
+ $recovery.journal.phase='prepared';Write-TarsUpdateJournal $recovery.directory $recovery.journal
  # The existing installer's ownership checks run before it changes registration.
  $servicesTouched=$true
  & $oldInstaller -Action Uninstall -InstallDirectory $installation
@@ -204,6 +206,9 @@ try{
    $keepRecovery=$true
    throw ('Update and rollback require recovery. Preserved installation backup: '+$backup+'; update error: '+$failure.Exception.Message+'; recovery error: '+$_.Exception.Message)
   }
+ }
+ if($recovery){
+  try{Remove-TarsUpdateRecovery $recovery.directory}catch{$keepRecovery=$true;throw}
  }
  throw $failure
 }finally{
