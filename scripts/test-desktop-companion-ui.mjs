@@ -22,6 +22,21 @@ try{
  await page.getByRole('button',{name:'开发机任务',exact:true}).click();await page.getByLabel('任务内容',{exact:true}).fill('UI validation draft only; do not dispatch');
  const overflow=await page.getByRole('button').evaluateAll(buttons=>buttons.filter(button=>button.scrollWidth>button.clientWidth+1||button.scrollHeight>button.clientHeight+1).map(button=>button.textContent));if(overflow.length)throw new Error('Button text clipping: '+overflow.join(','));
  await page.screenshot({path:path.join(state,'tasks.png')});
+ await page.getByRole('button',{name:'应用更新',exact:true}).click();
+ await page.getByText('等待选择发布清单',{exact:true}).waitFor();
+ if(!await page.getByRole('button',{name:'安装已验证更新',exact:true}).isDisabled()||!await page.getByRole('button',{name:'取消准备',exact:true}).isDisabled())throw new Error('Update controls enabled without a verified artifact');
+ await application.evaluate(({dialog})=>{dialog.showOpenDialog=async()=>({canceled:true,filePaths:[]})});
+ await page.getByRole('button',{name:'选择清单并准备',exact:true}).click();
+ await page.getByRole('status').filter({hasText:'cancelled'}).waitFor();
+ await page.getByText('等待选择发布清单',{exact:true}).waitFor();
+ for(const width of [1180,800,620]){
+  await page.setViewportSize({width,height:820});
+  const sizes=await page.locator('.actions button').evaluateAll(buttons=>buttons.map(button=>({width:button.getBoundingClientRect().width,height:button.getBoundingClientRect().height,clipped:button.scrollWidth>button.clientWidth+1||button.scrollHeight>button.clientHeight+1})));
+  if(sizes.some(value=>value.clipped)||new Set(sizes.map(value=>Math.round(value.width))).size!==1||new Set(sizes.map(value=>Math.round(value.height))).size!==1)throw new Error('Update controls differ in size or clip at '+width);
+  await page.screenshot({path:path.join(state,'updates-'+width+'.png')});
+ }
+ await page.setViewportSize({width:1180,height:820});
+
  if(packaged){
   await page.getByRole('button',{name:'私有组网',exact:true}).click();
   await page.getByRole('button',{name:'启动包内核心',exact:true}).click();await page.getByRole('status').filter({hasText:'running'}).waitFor({timeout:20000});

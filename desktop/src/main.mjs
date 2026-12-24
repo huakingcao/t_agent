@@ -1,5 +1,9 @@
-import {app,BrowserWindow,ipcMain,shell} from 'electron';
+import {app,BrowserWindow,ipcMain,shell,dialog} from 'electron';
 import path from 'node:path';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import {UpdateController} from './update-controller.mjs';
+import {linuxUpdateHandoff} from './linux-update-handoff.mjs';
 import {fileURLToPath} from 'node:url';
 import {NetworkCore} from './network.mjs';
 import {WorkstationHost} from './workstation.mjs';
@@ -24,6 +28,39 @@ function handle(channel,callback){ipcMain.handle(channel,async(event,...args)=>{
   return callback(...args);
 });}
 handle('product:status',async()=>({stage:'architecture-prototype',network:core?.supervisor?.phase||'not-prepared',platform:process.platform,requiresSeparateTailscale:false}));
+let updater,updateUnit;
+async function updates(){
+ if(!updater){
+  const policy=JSON.parse(await fs.readFile(path.join(directory,'update-trust.json'),'utf8'));
+  updater=new UpdateController({directory:path.join(app.getPath('userData'),'updates'),identity:{trustedKeys:policy.trustedKeys,platform:process.platform,architecture:process.arch,channel:policy.channel,currentSequence:policy.installedSequence}});
+ }
+ return updater;
+}
+handle('update:status',async()=>{
+ const manager=await updates();let system=null;
+ if(updateUnit){
+  const result=await promisify(execFile)('/usr/bin/systemctl',['show',updateUnit,'--property=ActiveState,SubState,Result,ExecMainStatus'],{timeout:5000}).catch(()=>null);
+  if(result)system=Object.fromEntries(result.stdout.trim().split('\n').map(line=>line.split('=',2)));
+ }
+ return {...manager.status(),platform:process.platform,managed:!!installedService,...system?{system}:{}};
+});
+handle('update:prepare',async()=>{
+ const selected=await dialog.showOpenDialog(window,{title:'选择签名发布清单',properties:['openFile'],filters:[{name:'签名发布清单',extensions:['json']}]});
+ if(selected.canceled)return {cancelled:true};
+ const file=await fs.open(selected.filePaths[0],'r');let envelope;
+ try{const stat=await file.stat();if(!stat.isFile()||stat.size>16384)throw new Error('发布清单超过大小限制');envelope=await file.readFile('utf8')}finally{await file.close()}
+ return (await updates()).prepare(envelope);
+});
+handle('update:cancel',async()=>(await updates()).cancel());
+handle('update:install',async()=>{
+ if(!app.isPackaged||!installedService||process.platform!=='linux')throw new Error('此更新入口需要已托管的 Linux 安装；其他平台尚未接通');
+ return (await updates()).install(async prepared=>{
+  const plan=linuxUpdateHandoff({installation:path.dirname(process.execPath),archive:prepared.archive,manifest:prepared.manifest,
+   owner:process.getuid(),ownerHome:os.homedir(),display:process.env.DISPLAY,xauthority:process.env.XAUTHORITY||path.join(os.homedir(),'.Xauthority'),state:installedService.workstationState});
+  await promisify(execFile)(plan.command,plan.args,{timeout:120000,maxBuffer:32768});updateUnit=plan.unit;
+ });
+});
+
 const workstation=()=>host ||= new (installedService?InstalledWorkstationClient:WorkstationHost)({root:runtime?.root||path.resolve(directory,'../..'),stateDirectory:installedService?.workstationState||path.join(app.getPath('userData'),'workstation'),
  ...(runtime?{runtimeDefaults:{mediaPython:runtime.python,mediaDirectory:runtime.mediaDirectory,browserExecutable:runtime.browser,windowsCaptureDirectory:runtime.windowsCaptureDirectory}}:{}),
  ...(process.env.TARS_DESKTOP_TEST_PORT?{port:Number(process.env.TARS_DESKTOP_TEST_PORT)}:{})});

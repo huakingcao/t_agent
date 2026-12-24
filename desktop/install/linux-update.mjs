@@ -12,6 +12,32 @@ const run=promisify(execFile),here=path.dirname(fileURLToPath(import.meta.url));
 const GUARD='/opt/tars-agent/.tars-agent-update-recovery';
 const UNIT='/etc/systemd/system/tars-agent-update-recovery.service';
 const UNIT_NAME=path.basename(UNIT);
+const moduleRoot=path.basename(here)==='install'?'../src/':'../tars-service/';
+const POLICY_STORE='/opt/tars-agent/.tars-agent-update-policy';
+async function readBounded(file,limit=16384){
+ const handle=await fs.open(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+ try{const item=await handle.stat();if(!item.isFile()||item.size>limit)throw new Error('Invalid bounded update metadata');return await handle.readFile('utf8')}
+ finally{await handle.close()}
+}
+async function authorizeSignedUpdate(installation,envelopeFile){
+ const {authorizeUpdate}=await import(new URL(moduleRoot+'update-authorization.mjs',import.meta.url));
+ await assertProtected(installation);
+ const policyFile=path.join(installation,'resources/tars-service/update-trust.json');
+ await assertProtected(path.dirname(policyFile));
+ const policyInfo=await fs.lstat(policyFile);
+ if(!policyInfo.isFile()||policyInfo.isSymbolicLink()||policyInfo.uid!==0||(policyInfo.mode&0o022))throw new Error('Installed update policy is not protected');
+ const policy=JSON.parse(await readBounded(policyFile));
+ await fs.mkdir(POLICY_STORE,{recursive:true,mode:0o700});await assertProtected(POLICY_STORE);await syncDirectory('/opt/tars-agent');
+ const stateFile=path.join(POLICY_STORE,createHash('sha256').update(installation).digest('hex')+'.json');
+ const previous=await exists(stateFile)?JSON.parse(await readBounded(stateFile)):null;
+ const envelope=await readBounded(envelopeFile);
+ const result=authorizeUpdate(envelope,{policy,previous,platform:'linux',architecture:process.arch});
+ // Persist the authorization before stopping anything. An interrupted release
+ // may retry this exact manifest; an older or substituted release may not.
+ await writeJournal(stateFile,JSON.stringify(result.authorization));
+ return result.release;
+}
+
 const checked=async(command,args,options={})=>run(command,args,{timeout:45000,maxBuffer:1024*1024,...options});
 const exists=file=>fs.lstat(file).then(()=>true,error=>{if(error.code==='ENOENT')return false;throw error});
 export async function syncDirectory(directory){const file=await fs.open(directory,'r');try{await file.sync()}finally{await file.close()}}
@@ -160,7 +186,7 @@ async function recover(profile,deferred=true){
  await fs.rm(archiveFor(profile),{force:true});await syncDirectory('/opt/tars-agent');await cleanup();
  return {recovered:true,committedVersionKept:profile.phase==='committed',identityPreserved:true,userReadinessPending:deferred};
 }
-async function update(args){
+async function update(args,signedRelease=null){
  const [installation,archive,archiveHash,owner,ownerHome,display,xauthority,state]=args;
  if(args.length!==8||!path.isAbsolute(archive||'')||!/^[a-f0-9]{64}$/i.test(archiveHash||''))throw new Error('Explicit managed update archive and checksum required');
  const profile=validateProfile({schema:1,transaction:randomBytes(16).toString('hex'),phase:'staging',installation,owner:Number(owner),ownerHome,display,xauthority,state,identityHash:await hashFile(path.join(state,'access-token'))});
@@ -172,7 +198,7 @@ async function update(args){
   await fs.mkdir(incoming,{mode:0o700});await syncDirectory('/opt/tars-agent');
   await checkpoint('staging');
   await snapshotArchive(archive,snapshot);const size=(await fs.stat(snapshot)).size;
-  if(size>1024*1024*1024||await hashFile(snapshot)!==archiveHash.toLowerCase())throw new Error('Update archive checksum or size mismatch');
+  if(size>1024*1024*1024||signedRelease&&size!==signedRelease.artifact.bytes||await hashFile(snapshot)!==archiveHash.toLowerCase())throw new Error('Update archive checksum or size mismatch');
   const manifest=JSON.parse(await fs.readFile(path.join(installation,'resources/tars-runtime/manifest.json'),'utf8'));
   const python=manifest.components?.python?.path;
   if(python!=='python/bin/python3')throw new Error('Installed update extraction runtime is unavailable');
@@ -182,6 +208,11 @@ async function update(args){
     if(error.code==='ENOENT')throw new Error('Incomplete update package: '+relative);throw error;
    });
    if(!item.isFile()||item.isSymbolicLink())throw new Error('Incomplete update package: '+relative);
+  }
+  if(signedRelease){
+   const nextPolicy=JSON.parse(await readBounded(path.join(incoming,'resources/tars-service/update-trust.json')));
+   if(nextPolicy.schema!==1||nextPolicy.channel!==signedRelease.channel||nextPolicy.installedSequence!==signedRelease.sequence||
+    !nextPolicy.trustedKeys||!Object.keys(nextPolicy.trustedKeys).length)throw new Error('Signed package does not carry the matching installed update policy');
   }
   await fs.chmod(incoming,0o755);await syncDirectory(incoming);
   profile.phase='prepared';await writeJournal(journalPath,JSON.stringify(profile));touched=true;
@@ -212,7 +243,7 @@ async function main(args){
  // ASAR filesystem must not reinterpret an incomplete app.asar as a package.
  process.noAsar=true;
  const [action,...values]=args;
- if(!['update','recover'].includes(action))throw new Error('Unknown Linux update action');
+ if(!['update','update-signed','recover'].includes(action))throw new Error('Unknown Linux update action');
  await fs.mkdir(GUARD,{recursive:true,mode:0o700});await assertProtected(GUARD);
  if(!values.includes('--locked')){
   // flock is provided by Ubuntu's base util-linux package. Keep its lock inode
@@ -223,9 +254,16 @@ async function main(args){
  }
  if(values.at(-1)!=='--locked')throw new Error('Malformed update lock invocation');values.pop();
  try{
-  if(action==='update'){
+  if(action==='update'||action==='update-signed'){
    if(await exists(journalPath))throw new Error('An interrupted update must recover before a new update');
-   console.log(JSON.stringify(await update(values)));
+   let release=null;
+   if(action==='update-signed'){
+    if(values.length!==8||!path.isAbsolute(values[2]||''))throw new Error('Explicit signed update manifest required');
+    // Validate the target shape before writing its protected sequence ledger.
+    validateProfile({schema:1,transaction:'0'.repeat(32),phase:'staging',identityHash:'0'.repeat(64),installation:values[0],owner:Number(values[3]),ownerHome:values[4],display:values[5],xauthority:values[6],state:values[7]});
+    release=await authorizeSignedUpdate(values[0],values[2]);values[2]=release.artifact.sha256;
+   }
+   console.log(JSON.stringify(await update(values,release)));
   }else{
    if(values.length!==1||values[0]!==GUARD)throw new Error('Unexpected update recovery directory');
    if(!await exists(journalPath)){await cleanup();return}

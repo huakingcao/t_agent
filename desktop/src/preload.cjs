@@ -1,6 +1,10 @@
 const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('tars',Object.freeze({
  status:()=>ipcRenderer.invoke('product:status'),
+ updateStatus:()=>ipcRenderer.invoke('update:status'),
+ prepareUpdate:()=>ipcRenderer.invoke('update:prepare'),
+ cancelUpdate:()=>ipcRenderer.invoke('update:cancel'),
+ installUpdate:()=>ipcRenderer.invoke('update:install'),
  prepareNetwork:()=>ipcRenderer.invoke('network:prepare'),
  networkStatus:()=>ipcRenderer.invoke('network:status'),
  loginNetwork:()=>ipcRenderer.invoke('network:login'),

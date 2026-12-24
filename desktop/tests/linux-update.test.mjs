@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {pathToFileURL} from 'node:url';
 import {validateProfile,writeJournal,snapshotArchive} from '../install/linux-update.mjs';
 
 const profile={schema:1,transaction:'a'.repeat(32),phase:'prepared',identityHash:'b'.repeat(64),
@@ -44,4 +47,13 @@ test('Linux recovery publication atomically replaces complete journal and clears
   assert.deepEqual(await fs.readdir(directory),['journal.json']);
   assert.equal((await fs.stat(file)).mode&0o777,0o600);
  }finally{await fs.rm(directory,{recursive:true,force:true});}
+});
+
+test('standalone boot recovery imports without depending on the replaced installation',async()=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'tars-recovery-import-'));
+ try{
+  const file=path.join(directory,'linux-update.mjs');
+  await fs.copyFile(new URL('../install/linux-update.mjs',import.meta.url),file);
+  await promisify(execFile)(process.execPath,['--input-type=module','-e','await import('+JSON.stringify(pathToFileURL(file).href)+')']);
+ }finally{await fs.rm(directory,{recursive:true,force:true})}
 });
