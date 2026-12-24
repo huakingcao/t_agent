@@ -1,3 +1,4 @@
+import {writeDurable} from './durable-state.mjs';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -11,7 +12,7 @@ const equal=(a,b)=>typeof a==='string'&&a.length===b.length&&timingSafeEqual(Buf
 export class ServiceManager {
   constructor(state,{probe,restart,clock=Date.now,cooldown=60000,maxHourly=3}={}){this.state=state;this.probe=probe;this.executor=restart;this.clock=clock;this.cooldown=cooldown;this.maxHourly=maxHourly;this.pending=null;this.actions=[];this.failures=0;this.started=clock();}
   async init(){try{this.actions=JSON.parse(await fs.readFile(path.join(this.state,'service-recovery.json'),'utf8'));if(!Array.isArray(this.actions))throw new Error('Invalid recovery ledger');}catch(error){if(error.code!=='ENOENT')throw error;}}
-  async save(){const file=path.join(this.state,'service-recovery.json');await fs.writeFile(file+'.tmp',JSON.stringify(this.actions),{mode:0o600});await fs.rename(file+'.tmp',file);}
+  async save(){const file=path.join(this.state,'service-recovery.json');await writeDurable(file,JSON.stringify(this.actions));}
   async status(){let health;try{health=await this.probe();}catch{health={ok:false};}return {...health,recovering:!!this.pending,failures:this.failures,lastRecovery:this.actions.at(-1)||null,cooldownMs:Math.max(0,this.cooldown-(this.clock()-(this.actions.at(-1)?.time||0)))};}
   restart(requestId,reason='manual'){
     if(typeof requestId!=='string'||!/^[\w-]{16,80}$/.test(requestId)||!['manual','auto','watchdog'].includes(reason))return Promise.reject(new Error('恢复请求无效'));

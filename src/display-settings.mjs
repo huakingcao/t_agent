@@ -1,3 +1,4 @@
+import {writeDurable} from './durable-state.mjs';
 import {randomUUID} from 'node:crypto';import fs from 'node:fs/promises';
 export function parseRandr(text) {
   const outputs=[];let output;
@@ -24,7 +25,7 @@ export class DisplaySettings {
     catch(error){if(error.code==='ENOENT')return;if(this.pending){this.pending.error='服务恢复分辨率失败，请检查工作机显示驱动';this.schedule(5000);return;}throw error;}
   }
   serial(operation){const result=this.queue.then(operation);this.queue=result.catch(()=>{});return result;}
-  async save(p){if(this.stateFile){if(p){await fs.writeFile(this.stateFile+'.tmp',JSON.stringify(p),{mode:0o600});await fs.rename(this.stateFile+'.tmp',this.stateFile);}else await fs.rm(this.stateFile,{force:true});}}
+  async save(p){if(this.stateFile){if(p){await writeDurable(this.stateFile,JSON.stringify(p));}else await fs.rm(this.stateFile,{force:true});}}
   async list(){await this.ready;return {...await this.desktop.displayModes(),pending:this.pending?{id:this.pending.id,expiresAt:this.pending.expiresAt,error:this.pending.error}:null};}
   schedule(delay){const p=this.pending;if(!p)return;p.timer=setTimeout(()=>this.serial(()=>this.restore()).catch(()=>{if(this.pending){this.pending.error='原模式恢复失败，请检查工作机显示驱动';this.schedule(5000);}}),delay);p.timer.unref();}
   change(args){return this.serial(async()=>{

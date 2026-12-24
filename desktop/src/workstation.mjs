@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {randomBytes} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
 import {Supervisor} from './supervisor.mjs';
 import {privateWindowsDirectory} from './network.mjs';
 
@@ -22,6 +23,12 @@ export class WorkstationHost {
   if(!this.preparing)this.preparing=this.prepareOnce().catch(error=>{this.preparing=null;throw error});
   return this.preparing;
  }
+ async writeState(file,data,options){
+  // Both source checkouts and installed companions load the shared store from
+  // their validated adapter root; there is only one persistence implementation.
+  this.stateStore ||= import(pathToFileURL(path.join(this.root,'src/durable-state.mjs')));
+  return (await this.stateStore).writeDurable(file,data,options);
+ }
  async prepareOnce(){
   await fs.mkdir(this.stateDirectory,{recursive:true,mode:0o700});
   if(this.platform==='win32'&&process.platform==='win32')await privateWindowsDirectory(this.stateDirectory);
@@ -33,7 +40,7 @@ export class WorkstationHost {
    // Reuse only execution metadata. Never copy a pairing key, VPN state or model credentials.
    const execution={};for(const name of ['codexHome','codexExecutable','codexAppSocket','codexAppContextThreadId'])if(typeof existing[name]==='string')execution[name]=existing[name];
    this.config={...execution,host:'127.0.0.1',port:this.port,roots:Array.isArray(existing.roots)&&existing.roots.length?existing.roots:[os.homedir()],desktopDisplay:this.platform==='win32'?'windows':process.env.DISPLAY||null};
-   await fs.writeFile(file,JSON.stringify(this.config),{mode:0o600,flag:'wx'});
+   await this.writeState(file,JSON.stringify(this.config),{exclusive:true});
   }
   this.validateConfig(this.config);
   // Installed runtime paths move on upgrade; execution identity, directories and receipts stay in userData.
@@ -43,10 +50,10 @@ export class WorkstationHost {
    this.config={...this.config,mediaPython:this.runtimeDefaults.mediaPython,pythonExecutable:this.runtimeDefaults.mediaPython,mediaDirectory:this.runtimeDefaults.mediaDirectory};
    if(this.runtimeDefaults.browserExecutable){await fs.access(this.runtimeDefaults.browserExecutable);this.config.browserExecutable=this.runtimeDefaults.browserExecutable;}
    if(this.runtimeDefaults.windowsCaptureDirectory){await fs.access(path.join(this.runtimeDefaults.windowsCaptureDirectory,'winvnc.exe'));await fs.access(path.join(this.runtimeDefaults.windowsCaptureDirectory,'setpasswd.exe'));this.config.windowsCaptureDirectory=this.runtimeDefaults.windowsCaptureDirectory;}
-   await fs.writeFile(file+'.tmp',JSON.stringify(this.config),{mode:0o600});await fs.rename(file+'.tmp',file);
+   await this.writeState(file,JSON.stringify(this.config));
   }
   const identity=path.join(this.stateDirectory,'access-token');
-  try{this.token=(await fs.readFile(identity,'utf8')).trim()}catch(error){if(error.code!=='ENOENT')throw error;this.token=randomBytes(32).toString('hex');await fs.writeFile(identity,this.token,{mode:0o600,flag:'wx'});}
+  try{this.token=(await fs.readFile(identity,'utf8')).trim()}catch(error){if(error.code!=='ENOENT')throw error;this.token=randomBytes(32).toString('hex');await this.writeState(identity,this.token,{exclusive:true});}
   if(!/^[a-f0-9]{64}$/.test(this.token))throw new Error('电脑配对身份损坏；原文件保留');
   try{this.pendingTask=JSON.parse(await fs.readFile(path.join(this.stateDirectory,'task-pending.json'),'utf8'));if(this.pendingTask!==null&&(!this.pendingTask.requestId||typeof this.pendingTask.prompt!=='string'))throw new Error('invalid');}
   catch(error){if(error.code!=='ENOENT')throw new Error('原任务回执记录损坏，原文件保留；请先恢复记录');}
@@ -67,7 +74,7 @@ export class WorkstationHost {
   if(display!=null){if(this.platform==='linux'&&!/^:\d+$/.test(display))throw new Error('图形会话标识无效');next.desktopDisplay=display;}
   if(codexContext!=null){if(typeof codexContext!=='string'||!/^\w[\w-]{7,99}$/.test(codexContext))throw new Error('请输入有效的本机 Codex 工作上下文 ID');next.codexAppContextThreadId=codexContext;}
   this.validateConfig(next);
-  const file=path.join(this.stateDirectory,'workstation.json');await fs.writeFile(file+'.tmp',JSON.stringify(next),{mode:0o600});await fs.rename(file+'.tmp',file);this.config=next;
+  const file=path.join(this.stateDirectory,'workstation.json');await this.writeState(file,JSON.stringify(next));this.config=next;
   return this.publicConfig();
  }
  publicConfig(){return {port:this.port,directories:this.config?.roots||[],display:this.config?.desktopDisplay||null,mediaConfigured:!!this.config?.mediaPython,codexConfigured:!!this.config?.codexAppContextThreadId};}
@@ -86,7 +93,7 @@ export class WorkstationHost {
  async restart(){await this.stop();return this.start();}
  status(){return {phase:this.supervisor?.phase||'not-prepared',endpoint:`http://127.0.0.1:${this.port}/`,...this.publicConfig()};}
  pairingKey(){if(!this.token)throw new Error('请先准备电脑服务');return this.token;}
- async savePending(value){const file=path.join(this.stateDirectory,'task-pending.json');await fs.writeFile(file+'.tmp',JSON.stringify(value),{mode:0o600});await fs.rename(file+'.tmp',file);this.pendingTask=value;}
+ async savePending(value){const file=path.join(this.stateDirectory,'task-pending.json');await this.writeState(file,JSON.stringify(value));this.pendingTask=value;}
  async createTask(values){
   await this.prepare();
   if(this.creating)throw new Error('原任务正在提交，请等待回执');

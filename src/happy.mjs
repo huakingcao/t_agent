@@ -1,3 +1,4 @@
+import {writeDurable} from './durable-state.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -37,14 +38,14 @@ export class HappyBridge {
     const status=await this.status();
     if(!status.connected)throw new Error('Happy 尚未连接，请先完成电脑端配对并启动后台服务');
     const selected=await this.models.select(directory,selection.model,selection.effort);
-    await fs.writeFile(record,JSON.stringify({phase:'creating',directory,time:Date.now()}),{flag:'wx',mode:0o600});
+    await writeDurable(record,JSON.stringify({phase:'creating',directory,time:Date.now()}),{exclusive:true});
     const data=await this.daemon('/spawn-session',{directory,agent:'codex',modelMode:selected.model,effortLevel:selected.effort,permissionMode:'auto',environmentVariables:{HAPPY_LOCAL_CORE_ROOT:ROOT,CODEX_HOME:this.config.codexHome}});
     if(!data.success||!data.sessionId)throw new Error('Happy 未确认任务创建，请检查会话列表');
-    await fs.writeFile(record,JSON.stringify({phase:'created',sessionId:data.sessionId}),{mode:0o600});
+    await writeDurable(record,JSON.stringify({phase:'created',sessionId:data.sessionId}));
     try { await this.send(data.sessionId,prompt,requestId); }
     catch(e) { throw new Error(`会话已创建（${data.sessionId}），但消息发送未确认；请打开 Happy 检查，勿重新创建。${e.message}`); }
     const result={sessionId:data.sessionId,url:this.config.happyWebUrl+'/session/'+encodeURIComponent(data.sessionId),accepted:true,model:selected.model,effort:selected.effort};
-    await fs.writeFile(record,JSON.stringify({phase:'accepted',result}),{mode:0o600});return result;
+    await writeDurable(record,JSON.stringify({phase:'accepted',result}));return result;
   }
   async send(id,text,localId,selection) {
     if(!/^[\w-]{8,100}$/.test(id)||typeof text!=='string'||text.length>50000)throw new Error('消息参数无效');

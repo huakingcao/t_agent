@@ -1,3 +1,4 @@
+import {writeDurable} from './durable-state.mjs';
 import {DisplaySettings} from './display-settings.mjs';
 import http from 'node:http';
 import {adaptBrowserProbe,adaptDisplayBuffer} from './novnc-assets.mjs';
@@ -46,8 +47,7 @@ export async function createApp(config) {
     for(const [key,expiry] of sessions)if(expiry<=Date.now())sessions.delete(key);
     const snapshot=JSON.stringify([...sessions]);
     savingSessions=savingSessions.catch(()=>{}).then(async()=>{
-      await fs.writeFile(sessionFile+'.tmp',snapshot,{mode:0o600});
-      await fs.rename(sessionFile+'.tmp',sessionFile);
+      await writeDurable(sessionFile,snapshot);
     });
     return savingSessions;
   };

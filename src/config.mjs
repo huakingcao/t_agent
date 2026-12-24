@@ -4,6 +4,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import {platformDefaults} from './platform.mjs';
+import {writeDurable} from './durable-state.mjs';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const APP_VERSION = '0.3.0';
@@ -36,7 +37,7 @@ export async function loadConfig() {
   catch (e) {
     if (e.code !== 'ENOENT') throw e;
     config.token = randomBytes(32).toString('hex');
-    await fs.writeFile(tokenFile, config.token, { mode: 0o600, flag: 'wx' });
+    await writeDurable(tokenFile, config.token, {exclusive:true});
   }
   if (!/^[a-f0-9]{64}$/.test(config.token)) throw new Error('访问密钥格式无效');
   return config;

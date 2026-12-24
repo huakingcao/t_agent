@@ -1,3 +1,4 @@
+import {writeDurable} from './durable-state.mjs';
 import net from 'node:net';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -76,9 +77,9 @@ export class CodexApp {
     const ledger=path.join(this.config.state,'desktop-messages');await fs.mkdir(ledger,{recursive:true,mode:0o700});
     const record=path.join(ledger,requestId+'.json');
     try{const saved=JSON.parse(await fs.readFile(record,'utf8'));if(saved.id!==id||saved.prompt!==prompt)throw new Error('请求 ID 已用于其他消息');if(saved.result)return saved.result;throw new Error('消息已有未确认请求，请查看对话确认接收结果，勿重复发送');}catch(e){if(e.code!=='ENOENT')throw e;}
-    await fs.writeFile(record,JSON.stringify({id,prompt,phase:'sending'}),{flag:'wx',mode:0o600});
+    await writeDurable(record,JSON.stringify({id,prompt,phase:'sending'}),{exclusive:true});
     const result=await this.send(id,prompt,selection);
-    await fs.writeFile(record,JSON.stringify({id,prompt,result}),{mode:0o600});return result;
+    await writeDurable(record,JSON.stringify({id,prompt,result}));return result;
   }
   async receipt(requestId){
     if(!/^[\w-]{10,100}$/.test(requestId))throw new Error('任务请求 ID 无效');
@@ -92,8 +93,8 @@ export class CodexApp {
     const project=(projects.projects||[]).filter(p=>p.projectKind==='local'&&p.hostId==='local'&&typeof p.path==='string'&&withinProject(directory,p.path)).sort((a,b)=>b.path.length-a.path.length)[0];
     if(!project)throw new Error('该目录不属于 Codex 的本机项目。请先在桌面 Codex 添加此项目。');
     const selected=await this.models.select(directory,selection.model,selection.effort);
-    await fs.writeFile(record,JSON.stringify({phase:'creating',directory,prompt,time:Date.now()}),{flag:'wx',mode:0o600});
+    await writeDurable(record,JSON.stringify({phase:'creating',directory,prompt,time:Date.now()}),{exclusive:true});
     const result=await this.call('create_thread',{title:prompt.trim().split('\n')[0].slice(0,90),prompt:directory===project.path?prompt:`工作目录：${directory}。请在此目录开展以下任务。\n\n${prompt}`,model:selected.model,thinking:selected.effort,target:{type:'project',projectId:project.projectId,environment:{type:'local'}}});
-    const accepted={...result,accepted:true,backend:'desktop',model:selected.model,effort:selected.effort};await fs.writeFile(record,JSON.stringify({phase:'accepted',directory,prompt,result:accepted}),{mode:0o600});return accepted;
+    const accepted={...result,accepted:true,backend:'desktop',model:selected.model,effort:selected.effort};await writeDurable(record,JSON.stringify({phase:'accepted',directory,prompt,result:accepted}));return accepted;
   }
 }

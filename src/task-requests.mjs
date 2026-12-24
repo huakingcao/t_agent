@@ -1,12 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {writeDurable} from './durable-state.mjs';
 // Durable tombstones prevent an old delayed POST from running after its draft was released.
 export class TaskRequests {
   constructor(config, files, codex, happy) { Object.assign(this,{config,files,codex,happy});this.active=new Map(); }
   file(id) { if(typeof id!=='string'||! /^[\w-]{10,100}$/.test(id))throw new Error('任务请求 ID 无效');return path.join(this.config.state,'task-requests',id+'.json'); }
   async read(id) { try{return JSON.parse(await fs.readFile(this.file(id),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;} }
-  async save(id,value,exclusive=false) {const file=this.file(id);await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});if(exclusive)return fs.writeFile(file,JSON.stringify(value),{flag:'wx',mode:0o600});const temporary=file+'.tmp';await fs.writeFile(temporary,JSON.stringify(value),{mode:0o600});await fs.rename(temporary,file);}
+  async save(id,value,exclusive=false) {const file=this.file(id);await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});await writeDurable(file,JSON.stringify(value),{exclusive});}
   async receipt(id) {const record=await this.read(id);if(!record)return this.codex.receipt(id);if(record.phase==='uncertain'){const legacy=await this.codex.receipt(id);if(legacy.result)return legacy;}return {found:true,phase:record.phase,result:record.result||null,taskNotStarted:['rejected','cancelled'].includes(record.phase),error:record.error||null};}
   async release(id) {if(this.active.has(id))throw new Error('原请求仍在处理，请稍后核查');const receipt=await this.receipt(id);if(receipt.result||receipt.found&&!receipt.taskNotStarted)throw new Error('原请求可能已创建任务，请核查原会话，不能解除');await this.save(id,{phase:'cancelled'},!receipt.found);return {released:true,taskNotStarted:true};}
   async create(data) {
