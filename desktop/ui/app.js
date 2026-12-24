@@ -10,11 +10,12 @@ function render(page){pageCleanup();pageCleanup=()=>{};content.replaceChildren()
   const details=document.createElement('pre');details.setAttribute('aria-live','polite');
   let alive=true,polling=false;
   const prepare=action('选择清单并准备',()=>window.tars.prepareUpdate()),cancel=action('取消准备',()=>window.tars.cancelUpdate()),install=action('安装已验证更新',()=>window.tars.installUpdate());
+  details.textContent='正在检查已有更新缓存…';cancel.disabled=true;install.disabled=true;
   const phases={idle:'等待选择发布清单',verifying:'正在验证发布者',downloading:'正在下载并验证归档',prepared:'更新准备就绪',installing:'系统正在更新，请等待完成',failed:'准备失败，可以重试',cancelled:'已取消准备'};
   async function poll(){if(polling||!alive)return;polling=true;try{
    const state=await window.tars.updateStatus();if(!alive)return;
    details.textContent=[phases[state.phase]||state.phase,state.version?'版本：'+state.version:'',state.sourceCommit?'源码：'+state.sourceCommit:'',
-    state.total?'下载：'+Math.floor(state.bytes/state.total*100)+'%':'',state.error?'说明：'+state.error:'',state.system?'系统：'+JSON.stringify(state.system):''].filter(Boolean).join('\n');
+    state.total?'下载：'+Math.floor(state.bytes/state.total*100)+'%':'',state.error?'说明：'+state.error:'',state.message||'',state.system?'系统：'+JSON.stringify(state.system):''].filter(Boolean).join('\n');
    prepare.disabled=['verifying','downloading','installing'].includes(state.phase);cancel.disabled=!['verifying','downloading'].includes(state.phase);
    install.disabled=state.phase!=='prepared'||!state.managed||state.platform!=='linux';
   }catch(error){if(alive)message(error)}finally{polling=false}}

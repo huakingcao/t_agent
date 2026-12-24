@@ -28,13 +28,14 @@ function handle(channel,callback){ipcMain.handle(channel,async(event,...args)=>{
   return callback(...args);
 });}
 handle('product:status',async()=>({stage:'architecture-prototype',network:core?.supervisor?.phase||'not-prepared',platform:process.platform,requiresSeparateTailscale:false}));
-let updater,updateUnit;
+let updater,updaterPromise,updateUnit;
 async function updates(){
- if(!updater){
+ if(!updaterPromise)updaterPromise=(async()=>{
   const policy=JSON.parse(await fs.readFile(path.join(directory,'update-trust.json'),'utf8'));
   updater=new UpdateController({directory:path.join(app.getPath('userData'),'updates'),identity:{trustedKeys:policy.trustedKeys,platform:process.platform,architecture:process.arch,channel:policy.channel,currentSequence:policy.installedSequence}});
- }
- return updater;
+  await updater.restore();return updater;
+ })().catch(error=>{updaterPromise=null;throw error});
+ return updaterPromise;
 }
 handle('update:status',async()=>{
  const manager=await updates();let system=null;

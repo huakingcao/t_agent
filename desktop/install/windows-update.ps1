@@ -1,7 +1,9 @@
+[CmdletBinding(DefaultParameterSetName='Manual')]
 param(
  [Parameter(Mandatory=$true)][string]$InstallDirectory,
  [Parameter(Mandatory=$true)][string]$Archive,
- [Parameter(Mandatory=$true)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ArchiveSha256,
+ [Parameter(Mandatory=$true,ParameterSetName='Manual')][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ArchiveSha256,
+ [Parameter(Mandatory=$true,ParameterSetName='Signed')][string]$SignedManifest,
  [Parameter(Mandatory=$true)][string]$UserStateDirectory,
  [Parameter(Mandatory=$true)][string]$InteractiveUser
 )
@@ -35,6 +37,7 @@ $identityHash=(Get-FileHash -LiteralPath $identity -Algorithm SHA256).Hash
 $suffix=[Guid]::NewGuid().ToString('N')
 $incoming=Join-Path $parent ('.tars-update-'+$suffix)
 $backup=Join-Path $parent ('.tars-previous-'+$suffix)
+$policyLock=$null;$signedRelease=$null
 $servicesTouched=$false;$oldMoved=$false;$newMoved=$false;$keepRecovery=$false;$recovery=$null
 . (Join-Path $PSScriptRoot 'windows-update-recovery.ps1') -FunctionsOnly
 function Test-TarsUpdateCheckpoint([string]$Name){
@@ -83,11 +86,53 @@ function RemoveStoppedInstallation {
 }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 try{
+ if($PSCmdlet.ParameterSetName -eq 'Signed'){
+  $policyRoot=Join-Path $parent '.tars-agent-update-policy'
+  New-Item -ItemType Directory -Path $policyRoot -Force|Out-Null
+  $hasher=[Security.Cryptography.SHA256]::Create()
+  try{$policyId=([BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($installation.ToLowerInvariant())))).Replace('-','').ToLowerInvariant()}finally{$hasher.Dispose()}
+  $policyDirectory=Join-Path $policyRoot $policyId
+  New-Item -ItemType Directory -Path $policyDirectory -Force|Out-Null
+  foreach($protected in @($policyRoot,$policyDirectory,(Join-Path $installation 'resources\tars-service'))){Assert-TarsProtectedDirectory $protected}
+  $policyLock=[IO.File]::Open((Join-Path $policyDirectory 'policy.lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+  $oldNode=Join-Path $installation 'tars-agent-desktop.exe'
+  $authorizationHelper=Join-Path $installation 'resources\tars-service\windows-update-authorization.mjs'
+  $policyFile=Join-Path $installation 'resources\tars-service\update-trust.json'
+  $previousFile=Join-Path $policyDirectory 'journal.json'
+  # Electron is a GUI-subsystem executable: '&' can return without waiting
+  # and leave LASTEXITCODE null. Capture a bounded helper response explicitly.
+  $info=New-Object Diagnostics.ProcessStartInfo
+  $info.FileName=$oldNode;$info.UseShellExecute=$false;$info.CreateNoWindow=$true
+  $info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
+  $info.EnvironmentVariables['ELECTRON_RUN_AS_NODE']='1'
+  $info.Arguments=(@($authorizationHelper,$policyFile,$previousFile,$SignedManifest)|ForEach-Object {'"'+(($_ -replace '(\\*)"','$1$1\"') -replace '(\\+)$','$1$1')+'"'}) -join ' '
+  $child=[Diagnostics.Process]::Start($info)
+  try{
+   $output=$child.StandardOutput.ReadToEndAsync();$errors=$child.StandardError.ReadToEndAsync()
+   if(-not $child.WaitForExit(15000)){try{$child.Kill()}catch{};throw 'Publisher authorization timed out; installation is unchanged'}
+   $authorizedText=$output.Result;$errorText=$errors.Result
+   if($child.ExitCode -ne 0 -or $authorizedText.Length -gt 16384){throw 'Publisher authorization rejected the release; installation is unchanged'}
+  }finally{$child.Dispose()}
+  $authorized=$authorizedText|ConvertFrom-Json
+  if(-not $authorized.release -or -not $authorized.authorization){throw 'Publisher authorization did not return a release'}
+  Write-TarsUpdateJournal $policyDirectory $authorized.authorization
+  $signedRelease=$authorized.release;$ArchiveSha256=$signedRelease.artifact.sha256
+ }
  New-Item -ItemType Directory -Path $incoming | Out-Null
  # Copy first into the protected directory, then hash and extract that exact snapshot.
  # A download being replaced in a user-writable directory cannot change accepted bytes.
  $snapshot=Join-Path $incoming 'payload.zip'
- Copy-Item -LiteralPath $Archive -Destination $snapshot
+ $sourcePath=[IO.Path]::GetFullPath($Archive)
+ if($sourcePath -notmatch '^[a-zA-Z]:\\' -or (Get-Item -LiteralPath $sourcePath).PSIsContainer -or (Get-Item -LiteralPath $sourcePath).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Update archive must be a regular local file'}
+ $archiveInput=$null;$archiveOutput=$null
+ try{
+  $archiveInput=[IO.File]::Open($sourcePath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+  if(-not $archiveInput.CanSeek -or $archiveInput.Length -lt 1 -or $archiveInput.Length -gt 1073741824){throw 'Update archive exceeds its size limit'}
+  if($signedRelease -and $archiveInput.Length -ne $signedRelease.artifact.bytes){throw 'Signed archive length mismatch'}
+  $archiveOutput=[IO.File]::Open($snapshot,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+  $archiveInput.CopyTo($archiveOutput,1048576);$archiveOutput.Flush($true)
+ }finally{if($archiveOutput){$archiveOutput.Dispose()};if($archiveInput){$archiveInput.Dispose()}}
+ if($signedRelease -and (Get-Item -LiteralPath $snapshot).Length -ne $signedRelease.artifact.bytes){throw 'Signed archive length mismatch'}
  if((Get-FileHash -LiteralPath $snapshot -Algorithm SHA256).Hash -ne $ArchiveSha256){throw 'Update archive checksum mismatch'}
  $payload=Join-Path $incoming 'app';New-Item -ItemType Directory -Path $payload | Out-Null
  $zip=[IO.Compression.ZipFile]::OpenRead($snapshot)
@@ -110,6 +155,10 @@ try{
  }finally{$zip.Dispose()}
  foreach($relative in @('tars-agent-desktop.exe','resources\app.asar','resources\tars-runtime\manifest.json','resources\tars-install\windows-services.ps1','resources\tars-service\installation-health.mjs')){
   if(-not(Test-Path -LiteralPath (Join-Path $payload $relative) -PathType Leaf)){throw ('Update package is incomplete: '+$relative)}
+ }
+ if($signedRelease){
+  $nextPolicy=Get-Content -LiteralPath (Join-Path $payload 'resources\tars-service\update-trust.json') -Raw|ConvertFrom-Json
+  if($nextPolicy.schema -ne 1 -or $nextPolicy.channel -ne $signedRelease.channel -or $nextPolicy.installedSequence -ne $signedRelease.sequence -or -not $nextPolicy.trustedKeys){throw 'Signed archive has a different installed update policy'}
  }
  $recovery=Initialize-TarsUpdateRecovery $installation $state $InteractiveUser $suffix $identityHash
  # The existing installer's ownership checks run before it changes registration.
@@ -159,5 +208,6 @@ try{
  throw $failure
 }finally{
  if($recovery){$recovery.lock.Dispose()}
+ if($policyLock){$policyLock.Dispose()}
  if(-not $keepRecovery -and (Test-Path -LiteralPath $incoming)){Remove-Item -LiteralPath $incoming -Recurse -Force -ErrorAction SilentlyContinue}
 }

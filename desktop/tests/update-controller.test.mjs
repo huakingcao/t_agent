@@ -36,3 +36,27 @@ test('an invalid replacement manifest preserves an already prepared working upda
  assert.equal(manager.status().phase,'prepared');assert.equal(manager.prepared,original);
  assert.deepEqual(await fs.readFile(original.archive),data);assert.equal(await fs.readFile(original.manifest,'utf8'),envelope);
 });
+
+test('restart restores only an intact signed preparation; corrupt bytes never become installable',async t=>{
+ const manager=await fixture(t,async()=>new Response(data));await manager.prepare(envelope);
+ const restored=new UpdateController({directory:manager.directory,identity:manager.identity});
+ assert.equal((await restored.restore()).phase,'prepared');assert.deepEqual(restored.prepared,manager.prepared);
+ await fs.writeFile(restored.prepared.archive,'corrupt');
+ const corrupt=new UpdateController({directory:manager.directory,identity:manager.identity});
+ assert.equal((await corrupt.restore()).phase,'failed');await assert.rejects(corrupt.install(()=>{}),/No verified/);
+});
+test('foreign cache paths and already installed signed releases cannot restore executable preparation',async t=>{
+ const manager=await fixture(t,async()=>new Response(data));await manager.prepare(envelope);
+ const installed=new UpdateController({directory:manager.directory,identity:{...manager.identity,currentSequence:2}});
+ assert.equal((await installed.restore()).phase,'idle');assert.equal(installed.prepared,null);
+ assert.deepEqual(await fs.readdir(manager.directory),[]);
+ await fs.writeFile(path.join(manager.directory,'prepared.json'),JSON.stringify({schema:1,archive:'../foreign'}));
+ const foreign=new UpdateController({directory:manager.directory,identity:manager.identity});
+ assert.equal((await foreign.restore()).phase,'failed');assert.equal(foreign.prepared,null);
+});
+
+test('a missing referenced archive is a recoverable failure rather than a silent idle state',async t=>{
+ const manager=await fixture(t,async()=>new Response(data));await manager.prepare(envelope);await fs.rm(manager.prepared.archive);
+ const restored=new UpdateController({directory:manager.directory,identity:manager.identity,fetcher:manager.fetcher});assert.equal((await restored.restore()).phase,'failed');
+ await restored.prepare(envelope);assert.equal(restored.status().phase,'prepared');
+});
