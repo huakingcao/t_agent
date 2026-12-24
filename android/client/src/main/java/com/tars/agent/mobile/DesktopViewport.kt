@@ -36,6 +36,8 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
     private var lastRemote = DesktopPoint(0f,0f)
     private var fingersReleased = false
     private var revision = 0L
+    private var mouseWheelX=0f
+    private var mouseWheelY=0f
     private var wheel = 0f
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -107,9 +109,16 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
             (if(event.buttonState and MotionEvent.BUTTON_SECONDARY!=0)4 else 0)
         when(event.actionMasked){
             MotionEvent.ACTION_SCROLL->{
-                fun wheel(amount:Float,positive:Int,negative:Int){if(amount.isFinite())repeat(kotlin.math.abs(amount).toInt().coerceIn(0,8)){
-                    stream?.pointer(source.x.toInt(),source.y.toInt(),if(amount>0)positive else negative);stream?.pointer(source.x.toInt(),source.y.toInt(),0)}}
-                wheel(event.getAxisValue(MotionEvent.AXIS_VSCROLL),8,16);wheel(event.getAxisValue(MotionEvent.AXIS_HSCROLL),64,32)
+                fun wheel(amount:Float,pending:Float,positive:Int,negative:Int):Float{
+                    if(!amount.isFinite())return pending
+                    val total=(pending+amount).coerceIn(-8f,8f)
+                    repeat(kotlin.math.abs(total).toInt()){
+                        stream?.pointer(source.x.toInt(),source.y.toInt(),if(total>0)positive else negative);stream?.pointer(source.x.toInt(),source.y.toInt(),0)
+                    }
+                    return total-total.toInt()
+                }
+                mouseWheelY=wheel(event.getAxisValue(MotionEvent.AXIS_VSCROLL),mouseWheelY,8,16)
+                mouseWheelX=wheel(event.getAxisValue(MotionEvent.AXIS_HSCROLL),mouseWheelX,64,32)
             }
             MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_UP->{stream?.pointer(source.x.toInt(),source.y.toInt(),0);pointerDown=false}
             else->{stream?.pointer(source.x.toInt(),source.y.toInt(),mask);pointerDown=mask!=0}
@@ -147,9 +156,9 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
             .takeIf{it>=32&&it<=0x10ffff}?.let{if(it<=255)it else 0x01000000 or it}
     }
     override fun onKeyDown(code:Int,event:KeyEvent):Boolean {
-        if(stream?.inputReady!=true)return true
         val identity=event.deviceId to code
         val value=heldKeys[identity] ?: remoteKey(event) ?: return super.onKeyDown(code,event)
+        if(stream?.inputReady!=true)return true
         if(!heldKeys.containsKey(identity)){heldKeys[identity]=value;onInteraction();stream?.key(value,true)}
         return true
     }

@@ -28,4 +28,27 @@ class MultipleWorkstationsPocTest {
    registry.remove(a.id);assertTrue(registry.devices.value.any {it.id==b.id});assertEquals(b.endpoint,sb.host.endpoint)
   }finally {registry.remove(a.id);registry.remove(b.id);registry.close();scope.cancel()}
  }
+ @Test fun damagedComputerRecordsAreBoundedAndRecoverable(){
+  val context=InstrumentationRegistry.getInstrumentation().targetContext
+  val preferences=context.getSharedPreferences("workstations-v1",0)
+  val original=preferences.getString("devices",null);val backup=preferences.getString("devices-before-repair",null);val selected=preferences.getString("default",null)
+  val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
+  try{
+   val valid=JSONObject().put("id","valid-record").put("name","Valid computer").put("endpoint","https://valid.tail83106a.ts.net/")
+   val damaged=org.json.JSONArray().put(valid).put(JSONObject().put("id","bad").put("name","Bad computer").put("endpoint","https://outside.example/")).put(valid)
+   preferences.edit().putString("devices",damaged.toString()).putString("default","missing-record").commit()
+   val registry=WorkstationRegistry(context,scope)
+   assertEquals(1,registry.devices.value.size);assertNotNull(registry.error.value);assertNull(registry.default())
+   try{registry.add("New computer","https://new.tail83106a.ts.net/");fail("Damaged state must be repaired before overwriting")}catch(_:IllegalStateException){}
+   registry.repair();assertNull(registry.error.value);assertEquals(damaged.toString(),preferences.getString("devices-before-repair",null))
+   val restored=WorkstationRegistry(context,scope);assertEquals("valid-record",restored.devices.value.single().id);assertNull(restored.error.value)
+   registry.close();restored.close()
+   for(raw in listOf("{broken","x".repeat(256*1024+1),org.json.JSONArray(List(51){valid}).toString())){
+    preferences.edit().putString("devices",raw).commit()
+    val invalid=WorkstationRegistry(context,scope);assertTrue(invalid.devices.value.isEmpty());assertNotNull(invalid.error.value)
+    invalid.repair();assertEquals(raw,preferences.getString("devices-before-repair",null));assertNull(invalid.error.value);invalid.close()
+   }
+  }finally{preferences.edit().putString("devices",original).putString("devices-before-repair",backup).putString("default",selected).commit();scope.cancel()}
+ }
+
 }

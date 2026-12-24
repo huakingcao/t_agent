@@ -17,7 +17,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
 data class DesktopState(val phase: String = "尚未连接", val width: Int = 0, val height: Int = 0,
-    val frames: Long = 0, val nativeVideo:Boolean = false, val videoWidth:Int=0, val videoHeight:Int=0, val mediaFallback:Boolean=false, val mediaError:String?=null, val error: String? = null, val quality: Int = 0, val lease: String? = null)
+    val frames: Long = 0, val nativeVideo:Boolean = false, val videoWidth:Int=0, val videoHeight:Int=0, val mediaFallback:Boolean=false, val mediaError:String?=null, val error: String? = null, val lastDisconnect:String?=null, val quality: Int = 0, val lease: String? = null)
 
 /** Lease owner: reconnects the same desktop, never silently opens a previously selected chat. */
 class DesktopStream(private val host: HostGateway, private val scope: CoroutineScope, private val context:android.content.Context?=null) {
@@ -91,7 +91,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
             catch (e: CancellationException) { next.close(); throw e }
             catch (e: Exception) {
                 if (current != generation) return
-                mutable.update { it.copy(error = e.message ?: "桌面连接中断") }
+                mutable.update { it.copy(error = e.message ?: "桌面连接中断",lastDisconnect=e.message ?: "桌面连接中断") }
             }
         }
         mutable.update { it.copy(phase = "连接未恢复，请重新打开当前桌面") }
@@ -213,8 +213,8 @@ internal class RfbDecoder(private val host: HostGateway, private val lease: Stri
             if (length == 0) return 0
             while (position == buffer.size) {
                 if (ended.get()) throw EOFException(error ?: "远程连接已关闭")
-                val received=incoming.poll(if(paused)1 else 35, TimeUnit.SECONDS)
-                if(received==null){if(paused){val now=android.os.SystemClock.elapsedRealtime();if(now-geometryAt>=5000){geometryAt=now;requestGeometry()};continue};throw IOException("桌面连接超时")}
+                val received=incoming.poll(if(paused&&authenticated)1 else 35, TimeUnit.SECONDS)
+                if(received==null){if(paused&&authenticated){val now=android.os.SystemClock.elapsedRealtime();if(now-geometryAt>=5000){geometryAt=now;requestGeometry()};continue};throw IOException(if(authenticated)"桌面连接超时" else "桌面认证握手超时")}
                 incomingBytes.addAndGet(-received.size.toLong())
                 buffer = received
                 position = 0
@@ -232,7 +232,7 @@ internal class RfbDecoder(private val host: HostGateway, private val lease: Stri
                 }
             }
             override fun onMessage(webSocket: WebSocket, text: String) { error = "桌面协议返回了非二进制数据"; close() }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { error = if (response?.code == 401) "配对身份已过期" else "桌面网络连接中断"; ended.set(true); incoming.offer(ByteArray(0)) }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { error = if (response?.code == 401) "配对身份已过期" else "桌面网络连接中断"+(response?.code?.let{"（$it）"} ?: ""); ended.set(true); incoming.offer(ByteArray(0)) }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { ended.set(true); incoming.offer(ByteArray(0)) }
         })
         try {
@@ -286,8 +286,8 @@ internal class RfbDecoder(private val host: HostGateway, private val lease: Stri
         width = w; height = h; pixels = IntArray(w * h)
         synchronized(this) { bitmap?.recycle(); bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }
     }
-    fun refreshGeometry(){if(width>0&&!ended.get()){if(paused)requestGeometry()else request(false)}}
-    private fun requestGeometry()=send{writeByte(3);writeByte(0);writeShort(0);writeShort(0);writeShort(1);writeShort(1)}
+    fun refreshGeometry(){if(authenticated&&width>0&&!ended.get()){if(paused)requestGeometry()else request(false)}}
+    private fun requestGeometry(){if(!authenticated||width<=0||ended.get())return;send{writeByte(3);writeByte(0);writeShort(0);writeShort(0);writeShort(1);writeShort(1)}}
     private var geometryAt=0L
     private fun request(incremental: Boolean) = send { writeByte(3); writeByte(if (incremental) 1 else 0); writeShort(0); writeShort(0); writeShort(width); writeShort(height) }
     private fun pixel(stream: DataInputStream): Int {

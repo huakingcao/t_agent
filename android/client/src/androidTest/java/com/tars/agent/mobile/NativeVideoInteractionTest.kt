@@ -59,7 +59,7 @@ class NativeVideoInteractionTest {
             compose.activityRule.scenario.onActivity{activity->activity.setContent{AgentTheme{DesktopScreen(stream,true,{})}}}
             try{compose.waitUntil(45000){stream.state.value.nativeVideo&&stream.state.value.frames>=60}}
             catch(error:Throwable){val failed=stream.state.value
-                throw AssertionError("Native video not ready: phase=${failed.phase}, dimensions=${failed.width}x${failed.height}, frames=${failed.frames}, video=${failed.nativeVideo}, mediaError=${failed.mediaError}, error=${failed.error}",error)
+                throw AssertionError("Native video not ready: phase=${failed.phase}, dimensions=${failed.width}x${failed.height}, frames=${failed.frames}, video=${failed.nativeVideo}, mediaError=${failed.mediaError}, error=${failed.error}, lastDisconnect=${failed.lastDisconnect}",error)
             }
             val bounds=Rect()
             compose.activityRule.scenario.onActivity{activity->

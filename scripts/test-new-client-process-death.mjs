@@ -1,0 +1,12 @@
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import fs from 'node:fs/promises';
+if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Owned emulator required');
+const run=promisify(execFile),adb='/home/tars/Android/Sdk/platform-tools/adb',device='emulator-5556';
+const invoke=method=>run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedProcessDeath','true','-e','class','com.tars.agent.mobile.local.NewClientProcessDeathTest#'+method,'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:90000});
+const prepare=await invoke('prepareIndependentPhoneRecords');await fs.writeFile('.state/new-client-process-death-prepare.log',prepare.stdout+prepare.stderr);
+if(!prepare.stdout.includes('OK (1 test)'))throw new Error('Owned phone restart preparation failed');
+await run(adb,['-s',device,'shell','am','force-stop','com.tars.agentremote']);
+const verify=await invoke('verifyIndependentPhoneRecordsWithoutReplay');await fs.writeFile('.state/new-client-process-death-verify.log',verify.stdout+verify.stderr);
+if(!verify.stdout.includes('OK (1 test)'))throw new Error('Actual process death recovery failed; inspect owned log');
+console.log('Actual phone process death preserved independent encrypted provider, history and draft without replay.');

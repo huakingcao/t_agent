@@ -29,4 +29,21 @@ class DesktopGeometryTest {
         assertNull(geometry.sourceAt(DesktopPoint(Float.NaN,1f)))
         try{geometry.zoomAt(Float.POSITIVE_INFINITY,DesktopPoint(1f,1f));fail()}catch(_:IllegalArgumentException){}
     }
+ @org.junit.Test fun disconnectedViewportDoesNotConsumeSystemBackOrVolume(){
+  val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+  val context=instrumentation.targetContext
+  val scope=kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()+kotlinx.coroutines.Dispatchers.Main)
+  instrumentation.runOnMainSync{
+   val view=DesktopViewport(context)
+   view.bind(DesktopStream(HostGateway(context,"http://127.0.0.1:3132/"),scope))
+   try{
+    for(code in listOf(android.view.KeyEvent.KEYCODE_BACK,android.view.KeyEvent.KEYCODE_VOLUME_UP,android.view.KeyEvent.KEYCODE_VOLUME_DOWN)){
+     org.junit.Assert.assertFalse("System key must remain available while disconnected",view.onKeyDown(code,android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,code)))
+    }
+    org.junit.Assert.assertTrue(view.onKeyDown(android.view.KeyEvent.KEYCODE_A,android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,android.view.KeyEvent.KEYCODE_A)))
+   }finally{view.dispose()}
+  }
+  scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+ }
+
 }

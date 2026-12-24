@@ -27,7 +27,7 @@ import org.json.JSONObject
     var page by remember{mutableIntStateOf(0)}
     fun execute(action:suspend ()->Unit){if(busy)return;busy=true;scope.launch{try{action();error=null}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message}finally{busy=false}}}
     suspend fun reload(){files=withContext(Dispatchers.IO){phone.agent.files(directory).objects()}}
-    val importer=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)execute{
+    val importer=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri==null){result="已取消导入，工作文件保留"}else execute{
         val path=withContext(Dispatchers.IO){
             var name="attachment.txt"
             context.contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{cursor->if(cursor.moveToFirst())name=cursor.getString(0)}
@@ -36,7 +36,8 @@ import org.json.JSONObject
     }}
     val exporter=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
         val path=exportPath;exportPath=null
-        if(uri!=null&&path!=null)execute{withContext(Dispatchers.IO){
+        if(uri==null){result="已取消导出，工作文件保留"}
+        else if(path!=null)execute{withContext(Dispatchers.IO){
             val file=phone.agent.file(path)
             require(file.isFile&&file.length()<=24*1024*1024){"文件不可导出或超过24MB限制"}
             context.contentResolver.openOutputStream(uri,"wt")?.use{output->file.inputStream().use{it.copyTo(output)}} ?: throw java.io.IOException("无法写入导出位置")

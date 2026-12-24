@@ -8,6 +8,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import com.tars.agent.mobile.network.EmbeddedNetwork
 import com.tars.agent.mobile.network.EmbeddedVpnService
 import androidx.activity.ComponentActivity
@@ -51,7 +56,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     val remote get()=selected.value?.tasks ?: defaultRemote
     val desktop get()=selected.value?.desktop ?: defaultDesktop
     val phone = PhoneTasks(application, viewModelScope)
-    fun select(id:String){desktop.close();selected.value=registry.session(id);remote.connect()}
+    fun select(id:String){val next=registry.session(id);registry.default(id);desktop.close();selected.value=next;remote.connect()}
+    fun remove(id:String){if(selected.value?.record?.id==id){desktop.close();selected.value=null};registry.remove(id)}
+    init{registry.default()?.let{id->selected.value=registry.session(id)}}
     override fun onCleared() { desktop.close(); registry.close(); super.onCleared() }
 }
 
@@ -63,6 +70,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     var desktopFullscreen by rememberSaveable {mutableStateOf(false)}
     val selectedHost by vm.selected.collectAsStateWithLifecycle()
     val devices by vm.registry.devices.collectAsStateWithLifecycle()
+    val registryError by vm.registry.error.collectAsStateWithLifecycle()
     val phone by vm.phone.state.collectAsStateWithLifecycle()
     val remote by vm.remote.state.collectAsStateWithLifecycle()
     BackHandler(sheet != null || screen != "home") { if(sheet != null)sheet=null else screen="home" }
@@ -119,7 +127,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 val shown=remember(remote.threads,query){remote.threads.filter{query.isBlank()||it.optString("title").contains(query,true)||it.optString("cwd").contains(query,true)}}
                 LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(bottom=24.dp)) {
                     item {Text("当前电脑：${selectedHost?.record?.name ?: "默认工作机"}",color=Awr.muted);Notice(remote.error,remote.result)
-                        Action("配对开发机",Modifier.fillMaxWidth(),!remote.busy){sheet="pair"};Action("新建开发机任务",Modifier.fillMaxWidth()){sheet="new-task"}
+                        Action("配对开发机",Modifier.fillMaxWidth(),!remote.busy){sheet="pair"};Action("新建开发机任务",Modifier.fillMaxWidth()){sheet="new-task"};Action("工作机文件与预览",Modifier.fillMaxWidth()){sheet="workstation-files"};Action("工作机浏览器与审批",Modifier.fillMaxWidth()){sheet="workstation-tools"}
                         OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("搜索当前电脑的任务")})
                         Action("刷新开发机任务",Modifier.fillMaxWidth(),!remote.busy){vm.remote.list()}}
                     if(shown.isEmpty()&&!remote.busy)item{Text(if(query.isBlank())"当前没有可显示的开发机任务。" else "没有匹配此搜索的任务。")}
@@ -152,6 +160,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             when(active) {
                 "providers" -> ProviderPanel(vm.phone)
                 "phone-files" -> PhoneFilesPanel(vm.phone)
+                "workstation-tools" -> WorkstationToolsPanel(vm.host)
+                "workstation-files" -> WorkstationFilesPanel(vm.host,remote.history?.optJSONObject("thread")?.optString("cwd") ?: "")
                 "phone-session" -> {
                     Text("手机会话设置",style=MaterialTheme.typography.titleLarge)
                     Text("当前模型：${phone.selected?.optString("profileId") ?: "读取中"} · 权限：${phone.selected?.optString("permission") ?: "读取中"}")
@@ -168,7 +178,27 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     var name by remember{mutableStateOf("")};var address by remember{mutableStateOf("")};var error by remember{mutableStateOf<String?>(null)}
                     Text("我的工作电脑",style=MaterialTheme.typography.titleLarge)
                     Text("每台电脑独立配对、历史与任务。切换时释放原桌面控制。")
-                    devices.forEach{device->Action((if(selectedHost?.record?.id==device.id)"当前 · " else "")+device.name,Modifier.fillMaxWidth()){vm.select(device.id);sheet=null;screen="remote"}}
+                    var removal by remember{mutableStateOf<Workstation?>(null)}
+                    var renameId by remember{mutableStateOf<String?>(null)}
+                    var renameText by remember{mutableStateOf("")}
+                    Notice(registryError)
+                    if(registryError!=null)Action("备份原记录并修复电脑列表",Modifier.fillMaxWidth()){runCatching{vm.registry.repair()}.onFailure{error=it.message}}
+                    devices.forEach{device->Panel(Modifier.fillMaxWidth()){
+                        Text((if(selectedHost?.record?.id==device.id)"当前 · " else "")+device.name,style=MaterialTheme.typography.titleMedium)
+                        Text(device.endpoint,style=MaterialTheme.typography.bodySmall)
+                        Action("连接 · ${device.name}",Modifier.fillMaxWidth()){runCatching{vm.select(device.id)}.onSuccess{sheet=null;screen="remote"}.onFailure{error=it.message}}
+                        Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            Action("重命名",Modifier.weight(1f).fillMaxHeight()){renameId=device.id;renameText=device.name}
+                            Action("移除电脑",Modifier.weight(1f).fillMaxHeight()){removal=device}
+                        }
+                    }}
+                    if(renameId!=null){OutlinedTextField(renameText,{renameText=it},Modifier.fillMaxWidth(),label={Text("新的电脑名称")})
+                        Action("保存电脑名称",Modifier.fillMaxWidth()){runCatching{vm.registry.rename(renameId!!,renameText)}.onSuccess{renameId=null}.onFailure{error=it.message}}}
+                    removal?.let{device->Panel(Modifier.fillMaxWidth()){
+                        Text("移除 ${device.name}？只移除手机保存的连接记录，电脑上的任务保留。")
+                        Action("确认移除电脑",Modifier.fillMaxWidth()){runCatching{vm.remove(device.id)}.onSuccess{removal=null}.onFailure{error=it.message}}
+                        Action("取消移除",Modifier.fillMaxWidth()){removal=null}
+                    }}
                     OutlinedTextField(name,{name=it},Modifier.fillMaxWidth(),label={Text("电脑名称")})
                     OutlinedTextField(address,{address=it},Modifier.fillMaxWidth(),label={Text("电脑Tailscale HTTPS地址")})
                     Action("添加工作电脑",Modifier.fillMaxWidth()){runCatching{vm.registry.add(name,address)}.onSuccess{name="";address="";error=null}.onFailure{error=it.message}}
@@ -221,6 +251,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     }}
 }
 @Composable private fun NewTaskPanel(remote: RemoteTasks) {
+    val focus=LocalFocusManager.current
+    val keyboard=LocalSoftwareKeyboardController.current
     val state by remote.state.collectAsStateWithLifecycle()
     var directory by rememberSaveable {mutableStateOf(remote.host.draft("directory"))};var prompt by rememberSaveable{mutableStateOf(remote.host.draft("new"))};var model by rememberSaveable{mutableStateOf("")}
     var effort by rememberSaveable {mutableStateOf("")}
@@ -229,7 +261,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         if(prompt==accepted.optString("prompt"))prompt=""
     }
     Text("创建开发机任务",style=MaterialTheme.typography.titleLarge)
-    OutlinedTextField(directory,{directory=it;model="";remote.invalidateModels();remote.host.draft("directory",it)},Modifier.fillMaxWidth(),label={Text("开发机工作目录")})
+    OutlinedTextField(directory,{directory=it;model="";remote.invalidateModels();remote.host.draft("directory",it)},Modifier.fillMaxWidth(),label={Text("开发机工作目录")},singleLine=true,
+        keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),keyboardActions=KeyboardActions(onDone={focus.clearFocus();keyboard?.hide()}))
     Action("读取当前目录模型",Modifier.fillMaxWidth(),!state.busy){remote.models(directory)}
     state.models.forEach { item -> Action((if(model==item.optString("id"))"已选 · " else "")+item.optString("id"),Modifier.fillMaxWidth()){model=item.optString("id");effort=item.optString("defaultEffort")} }
     state.models.firstOrNull{it.optString("id")==model}?.optJSONArray("efforts")?.let{values->

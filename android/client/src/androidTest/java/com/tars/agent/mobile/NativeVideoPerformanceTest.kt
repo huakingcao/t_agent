@@ -102,6 +102,29 @@ class NativeVideoPerformanceTest {
             assertTrue("Video must continue at >=8 decoded fps during physical sheet interaction: $fps",fps>=8)
             assertTrue("Actual source compositor pixels must change during interaction: $changing",changing>30)
 
+            val sustained=InstrumentationRegistry.getArguments().getString("sustainedDurationMs")?.toLongOrNull() ?: 0L
+            require(sustained==0L||sustained in 120000L..600000L)
+            if(sustained>0){
+                val info=android.os.Debug.MemoryInfo();android.os.Debug.getMemoryInfo(info);val initialPss=info.totalPss
+                val start=android.os.SystemClock.elapsedRealtime();val startFrames=stream.state.value.frames
+                var maximumPss=initialPss;var samples=0;var previousFrames=startFrames;var stalls=0
+                while(android.os.SystemClock.elapsedRealtime()-start<sustained){
+                    delay(5000);samples++
+                    val current=stream.state.value.frames;if(current<=previousFrames)stalls++;previousFrames=current
+                    android.os.Debug.getMemoryInfo(info);maximumPss=maxOf(maximumPss,info.totalPss)
+                    if(samples%6==0)cycle()
+                }
+                val elapsed=android.os.SystemClock.elapsedRealtime()-start
+                val sustainedFps=(stream.state.value.frames-startFrames)*1000.0/elapsed
+                android.os.Debug.getMemoryInfo(info)
+                File(context.filesDir,"product-native-sustained.json").writeText(JSONObject().put("durationMs",elapsed).put("decodedFps",sustainedFps)
+                    .put("samples",samples).put("stalledSamples",stalls).put("initialPssKb",initialPss).put("finalPssKb",info.totalPss).put("maximumPssKb",maximumPss).toString())
+                assertEquals("Continuous source must not stall for a full 5-second sample",0,stalls)
+                assertTrue("Sustained source decoding must remain >=8fps",sustainedFps>=8)
+                assertTrue("Sustained memory growth must be <=64MiB",info.totalPss-initialPss<=65536)
+                assertTrue("Native process peak memory must remain <=512MiB",maximumPss<=524288)
+            }
+
         }catch(error:Throwable){
             val failure=instrumentation.uiAutomation.takeScreenshot()
             File(context.filesDir,"native-physical-failure.png").outputStream().use{failure.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};failure.recycle()

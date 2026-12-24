@@ -10,6 +10,8 @@ const sudoPassword=process.env.TARS_TEST_SUDO_PASSWORD;delete process.env.TARS_T
 const metadata=JSON.parse(await fs.readFile(path.join(config.state,'isolated-desktop-target.json'),'utf8'));
 const animation=path.join(metadata.state,'animate');const animationExisted=await fs.access(animation).then(()=>true,()=>false);
 const privateNetwork=process.env.TARS_TEST_PRODUCT_PRIVATE==='true';
+const sustained=Number(process.env.TARS_TEST_SUSTAINED_MS||0);
+if(sustained!==0&&(!Number.isInteger(sustained)||sustained<120000||sustained>600000))throw new Error('Sustained native gate requires 120–600 seconds');
 if(privateNetwork&&process.env.TARS_AUTHORIZED_TEMPORARY_NODE!=='tars-agent-acceptance-android')throw new Error('Authorized disposable Android node required');
 if(metadata.display!==':98')throw new Error('Wrong owned display');
 process.kill(metadata.pid,0);
@@ -50,7 +52,8 @@ try {
   await run(adb,['-s',device,'push',credentials,external]);await fs.unlink(credentials);
   const performance=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98',
    ...privateNetwork?['-e','authorizedTemporaryNode','tars-agent-acceptance-android']:[],
-   '-e','class','com.tars.agent.mobile.NativeVideoPerformanceTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:180000,maxBuffer:4*1024*1024});
+   ...sustained?['-e','sustainedDurationMs',String(sustained)]:[],
+   '-e','class','com.tars.agent.mobile.NativeVideoPerformanceTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:180000+sustained,maxBuffer:4*1024*1024});
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-performance.log':'product-native-video-performance.log'),performance.stdout+performance.stderr);
 
   const metrics=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-video-performance.json']).catch(()=>{throw new Error('Production interaction gate failed before metrics; inspect performance log')});
@@ -58,6 +61,7 @@ try {
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-result.json':'product-native-video-result.json'),JSON.stringify(verified,null,2)+'\n');
   const timing=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-video-gfx.txt']);
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-gfx.txt':'product-native-video-gfx.txt'),timing.stdout);
+  if(sustained){const endurance=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-sustained.json']);await fs.writeFile(path.join(config.state,'product-native-sustained.json'),endurance.stdout);}
   if(!performance.stdout.includes('OK (1 test)'))throw new Error('Production frame clock video/animation gate failed; inspect private acceptance log');
  }
  console.log(process.env.TARS_TEST_MEDIA_FAULT==='fingerprint'?'Untrusted product video rejected; trusted compatibility remained usable.':'Real product native video, compositor touch and same-lease compatibility switching passed on isolated :98.');

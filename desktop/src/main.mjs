@@ -3,7 +3,8 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {NetworkCore} from './network.mjs';
-const directory=path.dirname(fileURLToPath(import.meta.url));let window,core;
+import {WorkstationHost} from './workstation.mjs';
+const directory=path.dirname(fileURLToPath(import.meta.url));let window,core,host;
 const prototype=process.argv.includes('--architecture-prototype');
 if(process.env.TARS_DESKTOP_TEST_STATE)app.setPath('userData',process.env.TARS_DESKTOP_TEST_STATE);
 if(!prototype)throw new Error('Desktop application is an unfinished architecture experiment. Explicit prototype mode required.');
@@ -13,6 +14,17 @@ function handle(channel,callback){ipcMain.handle(channel,async(event,...args)=>{
   return callback(...args);
 });}
 handle('product:status',async()=>({stage:'architecture-prototype',network:core?.supervisor?.phase||'not-prepared',platform:process.platform,requiresSeparateTailscale:false}));
+const workstation=()=>host ||= new WorkstationHost({root:path.resolve(directory,'../..'),stateDirectory:path.join(app.getPath('userData'),'workstation'),
+ ...(process.env.TARS_DESKTOP_TEST_PORT?{port:Number(process.env.TARS_DESKTOP_TEST_PORT)}:{})});
+handle('host:start',()=>workstation().start());
+handle('host:stop',()=>workstation().stop());
+handle('host:restart',()=>workstation().restart());
+handle('host:status',()=>workstation().status());
+handle('host:configure',async(value)=>workstation().configure(value));
+handle('host:pairing',()=>workstation().pairingKey());
+handle('host:request',async(value)=>workstation().request(value?.method,value?.route,value?.body));
+handle('host:create-task',value=>workstation().createTask(value));
+handle('host:task-receipt',value=>workstation().receiptTask(value===true));
 handle('network:prepare',async()=>{
   const binary=process.env.TARS_NETWORK_CORE_BINARY;
   if(!binary||!path.isAbsolute(binary))throw new Error('Bundled prototype core not built');
@@ -30,5 +42,5 @@ app.whenReady().then(()=>{
   window.loadFile(path.join(directory,'../ui/index.html'));window.once('ready-to-show',()=>window.show());
 });
 let quitting=false;
-app.on('before-quit',event=>{if(quitting)return;event.preventDefault();quitting=true;Promise.resolve(core?.stop()).finally(()=>app.quit());});
+app.on('before-quit',event=>{if(quitting)return;event.preventDefault();quitting=true;Promise.allSettled([core?.stop(),host?.stop()]).finally(()=>app.quit());});
 app.on('window-all-closed',()=>app.quit());

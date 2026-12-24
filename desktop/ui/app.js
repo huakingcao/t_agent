@@ -4,6 +4,33 @@ const action=(label,call)=>{const button=document.createElement('button');button
 function render(page){content.replaceChildren();status.textContent='';
  if(page==='home'){title.textContent='一体化电脑应用';const cards=document.createElement('div');cards.className='cards';for(const [name,text] of [['内嵌私有组网','产品随包管理核心，首次账号登录与系统授权由向导完成。'],['开发机 Agent','保持原Codex任务、模型与skills，兼容适配器连接原始执行域。'],['远程桌面服务','捕获与媒体运行于用户图形会话，网络服务独立托管。']]){const card=document.createElement('section');card.className='card';const heading=document.createElement('h2');heading.textContent=name;const paragraph=document.createElement('p');paragraph.textContent=text;card.append(heading,paragraph);cards.append(card);}content.append(cards);return;}
  if(page==='network'){title.textContent='应用内私有组网';const card=document.createElement('section');card.className='card';const paragraph=document.createElement('p');paragraph.textContent='当前只验证内嵌核心和LocalAPI。尚未注册节点，尚未配置系统VPN与媒体。';const buttons=document.createElement('div');buttons.className='actions';buttons.append(action('启动包内核心',()=>window.tars.prepareNetwork()),action('读取核心状态',()=>window.tars.networkStatus()),action('停止包内核心',()=>window.tars.stopNetwork()));card.append(paragraph,buttons);content.append(card);return;}
- title.textContent={tasks:'开发机任务',desktop:'桌面服务',settings:'服务与恢复'}[page];const paragraph=document.createElement('p');paragraph.textContent='此模块尚在架构与可行性验证，正式实现与单点/像素测试未完成。';content.append(paragraph);
+ title.textContent={tasks:'开发机任务',desktop:'桌面服务',settings:'服务与恢复'}[page];
+ const card=document.createElement('section');card.className='card';const buttons=document.createElement('div');buttons.className='actions';
+ const paragraph=document.createElement('p');paragraph.textContent='电脑应用管理独立工作服务；任务使用原 Codex 执行与历史。组网安装器和跨平台桌面验收仍未完成。';card.append(paragraph,buttons);content.append(card);
+ buttons.append(action('启动电脑工作服务',()=>window.tars.startWorkstation()),action('读取工作服务状态',()=>window.tars.workstationStatus()));
+ if(page==='settings'||page==='desktop'){
+  const fields=document.createElement('div');fields.className='fields';
+  const field=(label,type='text')=>{const wrapper=document.createElement('label');wrapper.textContent=label;const input=document.createElement('input');input.type=type;wrapper.append(input);fields.append(wrapper);return input;};
+  const directory=field('电脑工作目录'),runtime=field('媒体 Python 运行时完整路径');
+  const mediaNote=document.createElement('p');mediaNote.textContent='此阶段媒体运行时尚需指定；最终安装器必须随包提供，不能以本页面替代一体化交付。';fields.append(mediaNote);card.append(fields);
+  buttons.append(action('停止电脑工作服务',()=>window.tars.stopWorkstation()),action('重启电脑工作服务',()=>window.tars.restartWorkstation()),
+   action('保存工作服务配置',()=>window.tars.configureWorkstation({...directory.value?{directory:directory.value}:{},...runtime.value?{mediaPython:runtime.value}:{}})),
+   action('显示电脑配对密钥',async()=>{const key=await window.tars.workstationPairingKey();let output=card.querySelector('.pairing-key');if(!output){output=document.createElement('input');output.className='pairing-key';output.type='password';output.readOnly=true;output.setAttribute('aria-label','电脑配对密钥');card.append(output);}output.value=key;return {ready:true,note:'密钥保存在密码框中，可选择复制，切换页面后隐藏'};}));
+  return;
+ }
+ const list=document.createElement('div');list.className='task-list';card.append(list);
+ const request=(route,body)=>window.tars.workstationRequest({method:body?'POST':'GET',route,body});
+ buttons.append(action('读取原 Codex 任务',async()=>{const data=await request('api/codex/threads');list.replaceChildren();for(const row of [...data.pinnedThreads||[],...data.threads||[]]){
+  const item=document.createElement('section');item.className='card';const heading=document.createElement('h2');heading.textContent=row.title||'未命名任务';const location=document.createElement('p');location.textContent=row.cwd||'';
+  item.append(heading,location,action('读取此任务历史',async()=>{const history=await request('api/codex/thread/'+encodeURIComponent(row.id));let details=item.querySelector('pre');if(!details){details=document.createElement('pre');item.append(details);}details.textContent=JSON.stringify(history,null,2);return {read:true};}));list.append(item);
+ }return {count:list.childElementCount};}));
+ const fields=document.createElement('div');fields.className='fields';card.append(fields);
+ const field=(label,tag='input')=>{const wrapper=document.createElement('label');wrapper.textContent=label;const input=document.createElement(tag);wrapper.append(input);fields.append(wrapper);return input;};
+ const directory=field('任务工作目录'),model=field('电脑原始模型','select'),effort=field('思考强度','select'),prompt=field('任务内容','textarea');
+ let catalog=[];
+ const updateEffort=()=>{effort.replaceChildren();const current=catalog.find(value=>value.id===model.value);for(const value of current?.efforts||[]){const option=document.createElement('option');option.value=value;option.textContent=value;effort.append(option);}effort.value=current?.defaultEffort||effort.value;};model.onchange=updateEffort;
+ fields.append(action('读取工作目录模型',async()=>{const data=await request('api/models?directory='+encodeURIComponent(directory.value));catalog=data.models;model.replaceChildren();for(const row of catalog){const option=document.createElement('option');option.value=row.id;option.textContent=row.name||row.id;model.append(option);}model.value=data.defaultModel||model.value;updateEffort();return {count:catalog.length};}),
+  action('创建原 Codex 任务',()=>window.tars.createWorkstationTask({directory:directory.value,prompt:prompt.value,model:model.value,effort:effort.value})),
+  action('查询原任务回执',()=>window.tars.workstationTaskReceipt(false)),action('解除未执行的原请求',()=>window.tars.workstationTaskReceipt(true)));
 }
 document.querySelectorAll('[data-page]').forEach(button=>button.onclick=()=>render(button.dataset.page));render('home');

@@ -8,10 +8,15 @@ import {platformDefaults} from './platform.mjs';
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const APP_VERSION = '0.3.0';
 export async function loadConfig() {
-  const state = path.join(ROOT, '.state');
+  // The desktop companion owns a separate installation state. Existing CLI deployments
+  // retain their original location when no explicit runtime path is supplied.
+  const state = process.env.TARS_AGENT_STATE_DIR || path.join(ROOT, '.state');
+  if (!path.isAbsolute(state)) throw new Error('运行状态目录必须为绝对路径');
   await fs.mkdir(state, { recursive: true, mode: 0o700 });
   let saved = {};
-  try { saved = JSON.parse(await fs.readFile(path.join(ROOT, 'config.json'), 'utf8')); }
+  const configFile=process.env.TARS_AGENT_CONFIG_FILE || path.join(ROOT, 'config.json');
+  if (!path.isAbsolute(configFile)) throw new Error('配置文件必须为绝对路径');
+  try { saved = JSON.parse(await fs.readFile(configFile, 'utf8')); }
   catch (e) { if (e.code !== 'ENOENT') throw e; }
   const downloads=path.join(os.homedir(),process.platform==='linux'?'下载':'Downloads');
   const hasDownloads=await fs.stat(downloads).then(s=>s.isDirectory()).catch(()=>false);
