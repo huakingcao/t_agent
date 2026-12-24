@@ -77,6 +77,8 @@ class DesktopInteractionTest {
             val deadline=System.nanoTime()+10_000_000_000L
             while(!changed&&System.nanoTime()<deadline){delay(150);val shot=instrumentation.uiAutomation.takeScreenshot()!!;changed=shot.getPixel(probe.x,probe.y)!=color;shot.recycle()}
             assertTrue("Touching displayed source pixels must change the actual isolated desktop target",changed)
+            // Pump the actual exit animation before tapping the former toolbar's letterbox area.
+            compose.waitUntil(5000){compose.onAllNodesWithContentDescription("适应屏幕").fetchSemanticsNodes().isEmpty()}
             val events=(host.json("__test/events") as JSONObject).getJSONArray("events").length()
             // Letterboxing is visible space, not a coordinate in the remote computer.
             tap(Point(bounds.centerX(),bounds.top+80))
@@ -88,7 +90,13 @@ class DesktopInteractionTest {
             while(!right&&System.nanoTime()<rightDeadline){right=(host.json("__test/events") as JSONObject).getJSONArray("events").objects().drop(events).any{it.optString("num")=="3"};if(!right)delay(100)}
             assertTrue("Long press must produce an actual remote right mouse button",right)
             assertEquals("Touch must keep the selected desktop lease",lease,stream.state.value.lease)
-            compose.waitUntil(5000){compose.onAllNodesWithContentDescription("展开桌面工具").fetchSemanticsNodes().size==1}
+            try{compose.waitUntil(5000){compose.onAllNodesWithContentDescription("展开桌面工具").fetchSemanticsNodes().size==1}}
+            catch(e:Throwable){
+                val screenshot=instrumentation.uiAutomation.takeScreenshot()
+                File(context.filesDir,"desktop-tool-failure.png").outputStream().use{screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};screenshot.recycle()
+                compose.onRoot(useUnmergedTree=true).printToLog("DESKTOP_TOOL_FAILURE")
+                throw e
+            }
             compose.onNodeWithContentDescription("适应屏幕").assertDoesNotExist()
             compose.onNodeWithContentDescription("展开桌面工具").performClick()
             compose.waitUntil(2000){compose.onAllNodesWithContentDescription("退出全屏").fetchSemanticsNodes().size==1}

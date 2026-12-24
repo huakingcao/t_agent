@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -15,9 +16,10 @@ import org.json.JSONObject
 /** SAF grants are used only for the selected import/export. Phone workspace is a separate domain. */
 @Composable fun PhoneFilesPanel(phone:PhoneTasks){
     val context=LocalContext.current;val scope=rememberCoroutineScope()
-    var directory by remember{mutableStateOf("")}
+    var directory by rememberSaveable{mutableStateOf("")}
     var files by remember{mutableStateOf(emptyList<JSONObject>())}
-    var chosen by remember{mutableStateOf<String?>(null)}
+    var chosen by rememberSaveable{mutableStateOf<String?>(null)}
+    var exportPath by rememberSaveable{mutableStateOf<String?>(null)}
     var preview by remember{mutableStateOf<String?>(null)}
     var error by remember{mutableStateOf<String?>(null)}
     var result by remember{mutableStateOf<String?>(null)}
@@ -33,7 +35,7 @@ import org.json.JSONObject
         };reload();result="附件已导入手机工作目录：${java.io.File(path).name}"
     }}
     val exporter=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
-        val path=chosen
+        val path=exportPath;exportPath=null
         if(uri!=null&&path!=null)execute{withContext(Dispatchers.IO){
             val file=phone.agent.file(path)
             require(file.isFile&&file.length()<=24*1024*1024){"文件不可导出或超过24MB限制"}
@@ -50,7 +52,7 @@ import org.json.JSONObject
         val name=file.optString("name");val path=if(directory.isEmpty())name else "$directory/$name"
         Action(name+(if(file.optBoolean("directory"))" /" else ""),Modifier.fillMaxWidth(),!busy){
             if(file.optBoolean("directory")){directory=path;chosen=null;preview=null}
-            else{chosen=path;execute{preview=withContext(Dispatchers.IO){phone.agent.read(path)}}}
+            else{chosen=path;preview=null;execute{preview=withContext(Dispatchers.IO){phone.agent.read(path)}}}
         }
     }
     if(files.size>40){Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -58,7 +60,7 @@ import org.json.JSONObject
         Action("下一页",Modifier.weight(1f).fillMaxHeight(),(page+1)*40<files.size&&!busy){page++}
     };Text("第 ${page+1} 页 · ${files.size} 个条目")}
     if(files.isEmpty()&&!busy)Text("此目录还没有文件。")
-    chosen?.let{path->Text("已选：$path");Action("导出所选文件",Modifier.fillMaxWidth(),!busy){exporter.launch(java.io.File(path).name)}}
+    chosen?.let{path->Text("已选：$path");Action("导出所选文件",Modifier.fillMaxWidth(),!busy){exportPath=path;exporter.launch(java.io.File(path).name)}}
     preview?.let{Text(it,style=MaterialTheme.typography.bodySmall)}
     Notice(error,result)
 }

@@ -2,6 +2,7 @@ import {DisplaySettings} from './display-settings.mjs';
 import http from 'node:http';
 import {adaptBrowserProbe,adaptDisplayBuffer} from './novnc-assets.mjs';
 import {NativeRemote} from './native-remote.mjs';
+import {MediaHost} from './media-host.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -33,6 +34,7 @@ export async function createApp(config) {
   const codexApp=new CodexApp(config,models);
   const taskRequests=new TaskRequests(config,files,codexApp,happy);
   const remote=new NativeRemote(config,codexApp,desktop);
+  const media=new MediaHost({...config,root:ROOT});remote.onInvalidate=lease=>media.revoke(lease);
   const sessionFile=path.join(config.state,'browser-sessions.json');
   const sessionHash=key=>createHash('sha256').update(key).digest('hex');
   let savedSessions=[];
@@ -108,6 +110,12 @@ export async function createApp(config) {
         if(url.pathname==='/api/remote/open'&&req.method==='POST')return send(res,200,await remote.open(await body(req)));
         if(url.pathname==='/api/remote/text'&&req.method==='POST')return send(res,200,await remote.text(await body(req)));
         if(url.pathname==='/api/remote/close'&&req.method==='POST')return send(res,200,remote.cancel(await body(req)));
+        if(url.pathname==='/api/remote/media'&&req.method==='GET'){remote.check(url.searchParams.get('lease'));return send(res,200,{enabled:!!config.mediaPython,codec:'H264',maximumWidth:1920,input:'current RFB lease'});}
+        if(url.pathname==='/api/remote/media/offer'&&req.method==='POST'){
+          const value=await body(req);const lease=remote.check(value.lease);
+          return send(res,200,await media.offer(lease.key,value,()=>{try{return remote.check(lease.key)===lease}catch{return false}}));
+        }
+        if(url.pathname==='/api/remote/media/close'&&req.method==='POST'){const value=await body(req);remote.check(value.lease);return send(res,200,await media.closePeer(value.peerId,value.lease));}
         if(url.pathname==='/api/status'&&req.method==='GET')return send(res,200,await capabilities());
         if(url.pathname==='/api/tasks/receipt'&&req.method==='GET')return send(res,200,await taskRequests.receipt(url.searchParams.get('requestId')));
         if(url.pathname==='/api/models'&&req.method==='GET'){const directory=url.searchParams.get('directory')||config.roots[0];await files.resolve(directory,true);return send(res,200,await models.catalog(directory));}
@@ -157,7 +165,7 @@ export async function createApp(config) {
   });
   server.on('upgrade',(req,socket,head)=>{try{const url=new URL(req.url,'http://'+req.headers.host);const origin=new URL(req.headers.origin);if(origin.host!==req.headers.host||!['https:','http:'].includes(origin.protocol)||url.pathname!=='/api/remote/socket')throw new Error('跨站连接');remote.upgrade(req,socket,head,url.searchParams.get('lease'),()=>authorized(req));}catch{socket.destroy();}});
   server.requestTimeout=340000;
-  return {server,tools,browser,remote,async close(){await displaySettings.serial(()=>displaySettings.restore()).catch(()=>{});remote.close();tools.close();await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}};
+  return {server,tools,browser,remote,media,async close(){await displaySettings.serial(()=>displaySettings.restore()).catch(()=>{});remote.close();await media.close();tools.close();await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}};
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)) {
   const config=await loadConfig();const app=await createApp(config);

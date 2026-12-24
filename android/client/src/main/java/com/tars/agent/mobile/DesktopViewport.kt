@@ -9,7 +9,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /** Independent Canvas producer. UI input and rendering share the same source transform. */
-class DesktopViewport(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
+class DesktopViewport(context: Context) : android.widget.FrameLayout(context), SurfaceHolder.Callback {
+    private val surface=SurfaceView(context)
+    private val holder get()=surface.holder
+    private var renderer:org.webrtc.SurfaceViewRenderer?=null
+    private var native:NativeVideo?=null
+    private val ui=Handler(android.os.Looper.getMainLooper())
     private val geometry = DesktopGeometry()
     private val geometryLock = Any()
     private val producer = HandlerThread("desktop-surface").apply { start() }
@@ -43,7 +48,7 @@ class DesktopViewport(context: Context) : SurfaceView(context), SurfaceHolder.Ca
             requestFrame();return true
         }
     })
-    init {holder.addCallback(this);isFocusable=true;contentDescription="远程桌面画面，单击、双击、拖动；长按右键，双指缩放和平移"}
+    init {setBackgroundColor(Color.rgb(20,27,38));addView(surface,LayoutParams(-1,-1));holder.addCallback(this);isFocusable=true;contentDescription="远程桌面画面，单击、双击、拖动；长按右键，双指缩放和平移"}
     fun bind(value:DesktopStream){
         if(stream===value)return
         stream?.onFrame=null;releasePointer();stream=value
@@ -87,11 +92,39 @@ class DesktopViewport(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         return true
     }
     private fun centroid(event:MotionEvent):DesktopPoint {var x=0f;var y=0f;for(i in 0 until event.pointerCount){x+=event.getX(i);y+=event.getY(i)};return DesktopPoint(x/event.pointerCount,y/event.pointerCount)}
+    private fun updateVideo(){
+        if(disposed.get())return
+        val value=stream ?: return
+        val next=value.video
+        if(native!==next){
+            renderer?.let {old->native?.removeSink(old);old.release();removeView(old)}
+            renderer=null;native=next
+            if(next!=null){renderer=org.webrtc.SurfaceViewRenderer(context).also {view->
+                view.init(next.egl.eglBaseContext,null);view.setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+                view.setEnableHardwareScaler(true);addView(view,LayoutParams(-1,-1));next.addSink(view)
+            }}
+        }
+        val active=value.state.value.nativeVideo&&renderer!=null
+        surface.visibility=if(active)View.INVISIBLE else View.VISIBLE
+        renderer?.visibility=if(active)View.VISIBLE else View.INVISIBLE
+        if(active&&width>0&&height>0&&value.state.value.width>0){
+            synchronized(geometryLock){geometry.configure(value.state.value.width,value.state.value.height,width,height)}
+            requestLayout()
+        }
+    }
+    override fun onLayout(changed:Boolean,left:Int,top:Int,right:Int,bottom:Int){
+        surface.layout(0,0,width,height)
+        renderer?.let {view->val b=synchronized(geometryLock){geometry.bounds}
+            if(b.width>0&&b.height>0){view.measure(MeasureSpec.makeMeasureSpec(b.width.toInt().coerceAtLeast(1),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(b.height.toInt().coerceAtLeast(1),MeasureSpec.EXACTLY))
+                view.layout(b.left.toInt(),b.top.toInt(),(b.left+b.width).toInt(),(b.top+b.height).toInt())}}
+    }
+    private val videoUpdate=Runnable {updateVideo()}
     private fun requestFrame(){
+        ui.removeCallbacks(videoUpdate);ui.post(videoUpdate)
         if(disposed.get()||!ready||!scheduled.compareAndSet(false,true))return
         handler.post {
             scheduled.set(false)
-            if(disposed.get()||!ready)return@post
+            if(disposed.get()||!ready||stream?.state?.value?.nativeVideo==true)return@post
             var canvas:Canvas?=null
             try{
                 canvas=holder.lockCanvas() ?: return@post
@@ -108,5 +141,5 @@ class DesktopViewport(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     override fun surfaceCreated(holder:SurfaceHolder){ready=true;requestFrame()}
     override fun surfaceChanged(holder:SurfaceHolder,format:Int,width:Int,height:Int){releasePointer();requestFrame()}
     override fun surfaceDestroyed(holder:SurfaceHolder){ready=false;releasePointer()}
-    fun dispose(){if(!disposed.compareAndSet(false,true))return;releasePointer();stream?.onFrame=null;stream=null;ready=false;handler.removeCallbacksAndMessages(null);producer.quitSafely()}
+    fun dispose(){if(!disposed.compareAndSet(false,true))return;releasePointer();stream?.onFrame=null;stream=null;ready=false;handler.removeCallbacksAndMessages(null);producer.quitSafely();ui.removeCallbacks(videoUpdate);renderer?.let{native?.removeSink(it);it.release()};renderer=null;native=null}
 }

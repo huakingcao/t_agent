@@ -1,0 +1,158 @@
+"""Private media worker, reachable only through paired workstation signalling."""
+import asyncio
+import hmac
+import ipaddress
+import os
+import time
+import uuid
+from fractions import Fraction
+from aiohttp import web
+from aiortc import RTCConfiguration, RTCBundlePolicy, RTCPeerConnection, RTCSessionDescription, RTCRtpSender, VideoStreamTrack
+from aiortc.sdp import candidate_from_sdp
+from av import VideoFrame
+import aiortc.codecs.h264
+import mss
+from dtls_compat import install
+
+install()
+aiortc.codecs.h264.PACKET_MAX = 1100
+TOKEN = os.environ.get("TARS_MEDIA_TOKEN", "")
+if len(TOKEN) != 64:
+    raise RuntimeError("Private media authentication required")
+if os.environ.get("TARS_MEDIA_TEST_ISOLATED") == "true" and os.environ.get("DISPLAY") not in (":95", ":96", ":97", ":98", ":99"):
+    raise RuntimeError("Test media must use an owned isolated display")
+private_ip = os.environ.get("TARS_MEDIA_PRIVATE_IP")
+if private_ip:
+    if ipaddress.ip_address(private_ip) not in ipaddress.ip_network("100.64.0.0/10"):
+        raise RuntimeError("Private media address must belong to the workstation VPN")
+    import aioice.ice
+    aioice.ice.get_host_addresses = lambda use_ipv4, use_ipv6: [private_ip]
+
+peers = {}
+tasks = {}
+
+@web.middleware
+async def authentication(request, handler):
+    if not hmac.compare_digest(request.headers.get("Authorization", ""), "Bearer " + TOKEN):
+        return web.json_response({"error": "Unauthenticated worker request"}, status=401)
+    return await handler(request)
+
+def capture(max_width, max_height):
+    with mss.mss() as screen:
+        monitor = screen.monitors[1]
+        if monitor["width"] * monitor["height"] > 16 * 1024 * 1024:
+            raise ValueError("Display exceeds media capture limit")
+        shot = screen.grab(monitor)
+    frame = VideoFrame(shot.width, shot.height, "bgra")
+    frame.planes[0].update(shot.bgra)
+    # Each manual preset bounds dimensions and cadence; hardware encoding remains a separate gate.
+    scale = min(1, max_width / shot.width, max_height / shot.height)
+    width, height = max(2, int(shot.width * scale) // 2 * 2), max(2, int(shot.height * scale) // 2 * 2)
+    return frame.reformat(width=width, height=height, format="yuv420p")
+
+class DesktopVideo(VideoStreamTrack):
+    def __init__(self, quality):
+        super().__init__()
+        self.width, self.height, self.fps = [(1280,720,24),(1920,1080,24),(1280,720,20),(854,480,12)][quality]
+        self.start = None
+        self.next_at = 0
+
+    async def recv(self):
+        loop = asyncio.get_running_loop()
+        await asyncio.sleep(max(0, self.next_at-loop.time()))
+        stamp = loop.time()
+        if self.start is None:
+            self.start = stamp
+        self.next_at = stamp + 1/self.fps
+        frame = await asyncio.to_thread(capture, self.width, self.height)
+        frame.pts, frame.time_base = int((stamp-self.start)*90000), Fraction(1,90000)
+        return frame
+
+async def close_peer(peer_id):
+    peer = peers.pop(peer_id, None)
+    timer = tasks.pop(peer_id, None)
+    if timer and timer is not asyncio.current_task():
+        timer.cancel()
+    if peer:
+        await peer.close()
+
+async def offer(request):
+    try:
+        body = await request.json()
+        if not isinstance(body, dict) or body.get("type") != "offer" or not isinstance(body.get("sdp"), str) or not 1 <= len(body["sdp"]) <= 200000:
+            raise ValueError()
+        quality = body.get("quality", 0)
+        if type(quality) is not int or quality not in range(4):
+            raise ValueError()
+        candidates = body.get("candidates")
+        if not isinstance(candidates, list) or len(candidates) > 32 or any(not isinstance(c, dict) or not isinstance(c.get("candidate"), str) or len(c["candidate"]) > 2048 or not isinstance(c.get("sdpMid"), str) or len(c["sdpMid"]) > 64 or type(c.get("sdpMLineIndex")) is not int or not 0 <= c["sdpMLineIndex"] <= 16 for c in candidates):
+            raise ValueError()
+    except (ValueError, TypeError):
+        return web.json_response({"error": "Invalid media negotiation"}, status=400)
+    if len(peers) >= 2:
+        return web.json_response({"error": "Media peer capacity reached"}, status=503)
+    peer_id = str(uuid.uuid4())
+    peer = RTCPeerConnection(RTCConfiguration(iceServers=[], bundlePolicy=RTCBundlePolicy.MAX_BUNDLE))
+    peers[peer_id] = peer
+    @peer.on("connectionstatechange")
+    async def changed():
+        if peer.connectionState in ("failed", "closed"):
+            await close_peer(peer_id)
+    try:
+        async with asyncio.timeout(20):
+            sender = peer.addTrack(DesktopVideo(quality))
+            codecs = [c for c in RTCRtpSender.getCapabilities("video").codecs if c.mimeType == "video/H264"]
+            for transceiver in peer.getTransceivers():
+                if transceiver.sender == sender:
+                    transceiver.setCodecPreferences(codecs)
+            await peer.setRemoteDescription(RTCSessionDescription(sdp=body["sdp"], type="offer"))
+            for value in candidates:
+                candidate = candidate_from_sdp(value["candidate"].removeprefix("candidate:"))
+                candidate.sdpMid = value["sdpMid"]
+                candidate.sdpMLineIndex = value["sdpMLineIndex"]
+                await peer.addIceCandidate(candidate)
+            await peer.addIceCandidate(None)
+            await peer.setLocalDescription(await peer.createAnswer())
+        async def expire():
+            await asyncio.sleep(20)
+            if peer.connectionState != "connected":
+                await close_peer(peer_id)
+            else:
+                await asyncio.sleep(3600)
+                await close_peer(peer_id)
+        task = asyncio.create_task(expire())
+        tasks[peer_id] = task
+        task.add_done_callback(lambda done: tasks.pop(peer_id, None) if tasks.get(peer_id) is done else None)
+        return web.json_response({"peerId": peer_id, "type": "answer", "sdp": peer.localDescription.sdp})
+    except (Exception, asyncio.CancelledError) as error:
+        await close_peer(peer_id)
+        if isinstance(error, asyncio.CancelledError):
+            raise
+        return web.json_response({"error": "Invalid media negotiation"}, status=400)
+
+async def close(request):
+    try:
+        body = await request.json()
+        await close_peer(body.get("peerId"))
+        return web.json_response({"ok": True})
+    except (ValueError, TypeError, AttributeError):
+        return web.json_response({"error": "Invalid close request"}, status=400)
+
+async def health(request):
+    return web.json_response({"ok": True, "peers": len(peers), "codec": "H264"})
+
+async def shutdown(app):
+    pending = list(tasks.values())
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
+    tasks.clear()
+    await asyncio.gather(*(close_peer(key) for key in list(peers)))
+
+app = web.Application(client_max_size=256000, middlewares=[authentication])
+app.router.add_get("/health", health)
+app.router.add_post("/offer", offer)
+app.router.add_post("/close", close)
+app.on_shutdown.append(shutdown)
+if __name__ == "__main__":
+    web.run_app(app, host="127.0.0.1", port=int(os.environ["TARS_MEDIA_PORT"]), access_log=None, print=None)

@@ -17,12 +17,13 @@ import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
 data class DesktopState(val phase: String = "尚未连接", val width: Int = 0, val height: Int = 0,
-    val frames: Long = 0, val error: String? = null, val quality: Int = 0, val lease: String? = null)
+    val frames: Long = 0, val nativeVideo:Boolean = false, val videoWidth:Int=0, val videoHeight:Int=0, val mediaFallback:Boolean=false, val mediaError:String?=null, val error: String? = null, val quality: Int = 0, val lease: String? = null)
 
 /** Lease owner: reconnects the same desktop, never silently opens a previously selected chat. */
-class DesktopStream(private val host: HostGateway, private val scope: CoroutineScope) {
+class DesktopStream(private val host: HostGateway, private val scope: CoroutineScope, private val context:android.content.Context?=null) {
     private val mutable = MutableStateFlow(DesktopState())
     val state = mutable.asStateFlow()
+    private val connections=kotlinx.coroutines.sync.Mutex()
     private var generation = 0
     private val controllerId=UUID.randomUUID().toString()
     private var selectionSeq=0L
@@ -32,6 +33,11 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
     private var task = "desktop"
     private var attempt: Job? = null
     private var decoder: RfbDecoder? = null
+    @Volatile var video:NativeVideo?=null;private set
+    private var videoJob:Job?=null
+    private var allowNative=true
+    @Volatile private var videoFrames=0L
+    @Volatile private var videoUpdateAt=0L
     var onFrame: (() -> Unit)? = null
     val bitmap: Bitmap? get() = decoder?.bitmap
     fun paint(draw: (Bitmap) -> Unit) {val current=decoder ?: return;synchronized(current){current.bitmap?.takeUnless{it.isRecycled}?.let(draw)}}
@@ -57,20 +63,25 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
             catch (e: Exception) { if(current==generation)mutable.update { it.copy(phase = "连接失败", error = e.message) } }
         }
     }
-    private suspend fun connect(current: Int) {
+    private suspend fun connect(current:Int){
+        connections.lock()
+        try{if(current==generation)connectLocked(current)}finally{connections.unlock()}
+    }
+    private suspend fun connectLocked(current: Int) {
         val pauses = longArrayOf(0, 1000, 2000, 4000, 8000, 15000)
         for ((index, pause) in pauses.withIndex()) {
             delay(pause)
             if (current != generation) return
-            decoder?.close()
+            stopVideo();decoder?.close()
             mutable.update { it.copy(phase = if (index == 0) "加载实时画面…" else "正在重连（$index/5）", error = null, lease = lease) }
             val next = RfbDecoder(host, lease!!, password, state.value.quality) { frame ->
                 if (current == generation) {
-                    mutable.update { it.copy(phase = "实时连接 · $task", width = frame.width, height = frame.height, frames = frame.frames, error = null) }
+                    mutable.update { it.copy(phase = if(it.nativeVideo)"原生 H.264 视频 · $task" else if(it.mediaFallback)"兼容画面 · $task" else "实时连接 · $task", width = frame.width, height = frame.height, frames = if(it.nativeVideo)it.frames else frame.frames, error = null) }
                     onFrame?.invoke()
                 }
             }
             decoder = next
+            startVideo(current,next)
             try { withContext(Dispatchers.IO) { next.run() }; return }
             catch (e: CancellationException) { next.close(); throw e }
             catch (e: Exception) {
@@ -80,11 +91,41 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
         }
         mutable.update { it.copy(phase = "连接未恢复，请重新打开当前桌面") }
     }
+    private fun startVideo(current:Int,rfb:RfbDecoder){
+        if(!allowNative)return
+        val app=context ?: return
+        val key=lease ?: return
+        videoJob=scope.launch {
+            try {
+                withTimeout(30000){state.first {it.width>0&&it.height>0&&it.frames>0}}
+                if(current!=generation)return@launch
+                val capability=host.json("api/remote/media?lease=${q(key)}") as JSONObject
+                if(!capability.optBoolean("enabled")||current!=generation)return@launch
+                val receiver=NativeVideo(app,host,key,state.value.quality,{current==generation}) {
+                    if(current==generation){
+                        rfb.pauseUpdates(true);videoFrames++
+                        val now=android.os.SystemClock.elapsedRealtime()
+                        if(!state.value.nativeVideo||now-videoUpdateAt>=250){videoUpdateAt=now;mutable.update{it.copy(nativeVideo=true,frames=videoFrames,videoWidth=video?.width ?: 0,videoHeight=video?.height ?: 0,phase="原生 H.264 视频 · $task",mediaFallback=false,mediaError=null,error=null)};onFrame?.invoke()}
+                    }
+                }
+                video=receiver;onFrame?.invoke()
+                receiver.run()
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){if(current==generation){mutable.update{it.copy(nativeVideo=false,mediaFallback=true,mediaError=e.message,phase="兼容画面 · $task")};rfb.pauseUpdates(false);onFrame?.invoke()}}
+            finally {if(current==generation){video?.close();video=null;onFrame?.invoke()}}
+        }
+    }
+    fun nativeMode(enabled:Boolean){
+        allowNative=enabled;stopVideo();decoder?.pauseUpdates(false)
+        if(enabled)decoder?.let{startVideo(generation,it)}
+        onFrame?.invoke()
+    }
+    private fun stopVideo(){videoFrames=0;videoUpdateAt=0;videoJob?.cancel();videoJob=null;video?.close();video=null;mutable.update{it.copy(nativeVideo=false,videoWidth=0,videoHeight=0,mediaFallback=false,mediaError=null)}}
     fun quality(value: Int) {
         require(value in 0..3)
         mutable.update { it.copy(quality = value) }
         val current = ++generation
-        attempt?.cancel(); decoder?.close()
+        attempt?.cancel(); stopVideo();decoder?.close()
         if (lease != null) attempt = scope.launch { connect(current) }
     }
     fun pointer(x: Int, y: Int, mask: Int) { decoder?.pointer(x, y, mask) }
@@ -111,18 +152,23 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
         host.json("api/remote/close",request)
     } } }
     fun close() {
-        ++generation; attempt?.cancel(); decoder?.close(); decoder = null
+        ++generation; attempt?.cancel(); stopVideo();decoder?.close(); decoder = null
         val value=lease;val seq=requestedSeq;lease=null;requestedSeq=0
         if(seq>0)scope.launch(NonCancellable+Dispatchers.IO) {release(value,seq)}
-        mutable.update {it.copy(phase="尚未连接",lease=null,width=0,height=0,frames=0,error=null)}
+        mutable.update {it.copy(phase="尚未连接",lease=null,width=0,height=0,frames=0,nativeVideo=false,videoWidth=0,videoHeight=0,mediaFallback=false,mediaError=null,error=null)}
     }
 }
 
 /** Streaming binary RFB implementation; no screenshot HTTP loop, no old client dependency. */
 internal class RfbDecoder(private val host: HostGateway, private val lease: String, private val password: String,
     private val quality: Int, private val notifyFrame: (RfbDecoder) -> Unit) : AutoCloseable {
-    private val incoming = ArrayBlockingQueue<ByteArray>(32)
+    private val incoming = ArrayBlockingQueue<ByteArray>(1024)
+    private val incomingBytes=java.util.concurrent.atomic.AtomicLong(0)
     private val ended = AtomicBoolean(false)
+    @Volatile private var paused=false
+    @Synchronized fun pauseUpdates(value:Boolean){val previous=paused;if(previous==value)return;paused=value
+        socket?.send(JSONObject().put("type","native-video").put("active",value).toString())
+        if(previous&&!value&&!ended.get()&&width>0)request(true)}
     private var socket: WebSocket? = null
     @Volatile private var error: String? = null
     @Volatile var bitmap: Bitmap? = null; private set
@@ -143,7 +189,10 @@ internal class RfbDecoder(private val host: HostGateway, private val lease: Stri
             if (length == 0) return 0
             while (position == buffer.size) {
                 if (ended.get()) throw EOFException(error ?: "远程连接已关闭")
-                buffer = incoming.poll(35, TimeUnit.SECONDS) ?: throw IOException("桌面连接超时")
+                val received=incoming.poll(if(paused)1 else 35, TimeUnit.SECONDS)
+                if(received==null){if(paused)continue;throw IOException("桌面连接超时")}
+                incomingBytes.addAndGet(-received.size.toLong())
+                buffer = received
                 position = 0
             }
             val n = minOf(length, buffer.size - position); buffer.copyInto(target, offset, position, position + n); position += n; return n
@@ -153,7 +202,10 @@ internal class RfbDecoder(private val host: HostGateway, private val lease: Stri
         val url = host.endpoint.replaceFirst("https:", "wss:").replaceFirst("http:", "ws:") + "api/remote/socket?lease=${q(lease)}"
         socket = host.client.newWebSocket(Request.Builder().url(url).header("Cookie", host.cookie()).header("Origin", host.endpoint.trimEnd('/')).build(), object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                if (bytes.size > 8 * 1024 * 1024 || !incoming.offer(bytes.toByteArray())) { error = "桌面数据积压超过限制"; close() }
+                val retained=incomingBytes.addAndGet(bytes.size.toLong())
+                if (bytes.size > 8 * 1024 * 1024 || retained>24*1024*1024 || !incoming.offer(bytes.toByteArray())) {
+                    incomingBytes.addAndGet(-bytes.size.toLong());error = "桌面数据积压超过限制"; close()
+                }
             }
             override fun onMessage(webSocket: WebSocket, text: String) { error = "桌面协议返回了非二进制数据"; close() }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { error = if (response?.code == 401) "配对身份已过期" else "桌面网络连接中断"; ended.set(true); incoming.offer(ByteArray(0)) }
@@ -273,9 +325,20 @@ internal class RfbDecoder(private val host: HostGateway, private val lease: Stri
                 if (fastSamples >= 12) { interval = maxOf(33, interval - 16); fastSamples = 0 }
             }
         }
-        Thread.sleep(interval); request(true)
+        if(!paused){Thread.sleep(interval); request(true)}
     }
-    fun pointer(x: Int, y: Int, mask: Int) { if (width > 0) send { writeByte(5); writeByte(mask); writeShort(x.coerceIn(0, width - 1)); writeShort(y.coerceIn(0, height - 1)) } }
-    fun key(code: Int, down: Boolean) = send { writeByte(4); writeByte(if (down) 1 else 0); writeShort(0); writeInt(code) }
-    override fun close() { if (ended.compareAndSet(false, true)) { socket?.cancel(); incoming.offer(ByteArray(0)) }; if(inflaterClosed.compareAndSet(false,true)) inflater.end() }
+    private val pressedKeys=mutableSetOf<Int>()
+    private var pointerX=0;private var pointerY=0;private var pointerMask=0
+    @Synchronized fun pointer(x: Int, y: Int, mask: Int) {pointerX=x;pointerY=y;pointerMask=mask; if (width > 0) send { writeByte(5); writeByte(mask); writeShort(x.coerceIn(0, width - 1)); writeShort(y.coerceIn(0, height - 1)) } }
+    @Synchronized fun key(code: Int, down: Boolean) {if(down)pressedKeys.add(code)else pressedKeys.remove(code)
+        send { writeByte(4); writeByte(if (down) 1 else 0); writeShort(0); writeInt(code) }}
+    @Synchronized override fun close() { if (!ended.get()) {
+        // Best-effort release before transport teardown; lease expiry also closes the server-side VNC client.
+        val output=ByteArrayOutputStream();DataOutputStream(output).use {bytes->
+            for(code in pressedKeys){bytes.writeByte(4);bytes.writeByte(0);bytes.writeShort(0);bytes.writeInt(code)}
+            if(pointerMask!=0){bytes.writeByte(5);bytes.writeByte(0);bytes.writeShort(pointerX.coerceIn(0,65535));bytes.writeShort(pointerY.coerceIn(0,65535))}
+        }
+        if(output.size()>0&&socket?.queueSize()?.let{it<1024*1024}==true)socket?.send(output.toByteArray().toByteString())
+        pressedKeys.clear();pointerMask=0
+    };if (ended.compareAndSet(false, true)) { socket?.close(1000,"desktop closed"); incoming.offer(ByteArray(0)) }; if(inflaterClosed.compareAndSet(false,true)) inflater.end() }
 }

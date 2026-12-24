@@ -12,7 +12,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 
 object Awr {
     val background = Color(0xFFEDF0F5)
@@ -23,8 +26,24 @@ object Awr {
     val shape = RoundedCornerShape(22.dp)
 }
 @Composable fun AgentTheme(content: @Composable () -> Unit) {
+    val context=LocalContext.current
+    val family=remember(context){
+        val face=if(android.os.Build.VERSION.SDK_INT>=29){
+            val weights=listOf("Light" to 300,"Regular" to 400,"Medium" to 500,"Bold" to 700)
+            val fonts=weights.map{(name,weight)->android.graphics.fonts.Font.Builder(context.assets,"NotoSansCJK-$name.ttc").setTtcIndex(2).setWeight(weight).build()}
+            val builder=android.graphics.fonts.FontFamily.Builder(fonts.first());fonts.drop(1).forEach{builder.addFont(it)}
+            android.graphics.Typeface.CustomFallbackBuilder(builder.build()).setSystemFallback("sans-serif").build()
+        }else android.graphics.Typeface.Builder(context.assets,"NotoSansCJK-Regular.ttc").setTtcIndex(2).setWeight(400).setFallback("sans-serif").build()
+        checkNotNull(face){"Bundled product typography unavailable"};FontFamily(face)
+    }
+    val typography=remember(family){val base=Typography();base.copy(
+        displayLarge=base.displayLarge.copy(fontFamily=family),displayMedium=base.displayMedium.copy(fontFamily=family),displaySmall=base.displaySmall.copy(fontFamily=family),
+        headlineLarge=base.headlineLarge.copy(fontFamily=family),headlineMedium=base.headlineMedium.copy(fontFamily=family),headlineSmall=base.headlineSmall.copy(fontFamily=family),
+        titleLarge=base.titleLarge.copy(fontFamily=family),titleMedium=base.titleMedium.copy(fontFamily=family),titleSmall=base.titleSmall.copy(fontFamily=family),
+        bodyLarge=base.bodyLarge.copy(fontFamily=family),bodyMedium=base.bodyMedium.copy(fontFamily=family),bodySmall=base.bodySmall.copy(fontFamily=family),
+        labelLarge=base.labelLarge.copy(fontFamily=family),labelMedium=base.labelMedium.copy(fontFamily=family),labelSmall=base.labelSmall.copy(fontFamily=family))}
     MaterialTheme(colorScheme = lightColorScheme(primary=Awr.accent, background=Awr.background,
-        surface=Awr.surface, onSurface=Awr.ink, onBackground=Awr.ink, secondary=Awr.muted), content=content)
+        surface=Awr.surface, onSurface=Awr.ink, onBackground=Awr.ink, secondary=Awr.muted),typography=typography,content=content)
 }
 @Composable fun Action(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, click: () -> Unit) {
     FilledTonalButton(onClick=click, enabled=enabled, modifier=modifier.heightIn(min=52.dp),
@@ -43,12 +62,15 @@ object Awr {
 
 /** All product sheets stay in the Activity compositor; no platform Dialog window. */
 @Composable fun AwrSheet(visible:Boolean,onDismiss:()->Unit,content:@Composable ()->Unit){
-    AnimatedVisibility(visible=visible,enter=fadeIn(tween(180)),exit=fadeOut(tween(150)),modifier=Modifier.fillMaxSize()){
+    AnimatedVisibility(visible=visible,enter=EnterTransition.None,exit=ExitTransition.None,modifier=Modifier.fillMaxSize()){
+        // Animate the solid scrim at draw time, not the alpha of the entire full-screen hierarchy.
+        // Full-window fading would allocate an offscreen layer containing both video and all controls.
+        val shade=transition.animateFloat(transitionSpec={tween(180)},label="sheet-scrim"){state->if(state==EnterExitState.Visible)0.32f else 0f}
         BoxWithConstraints(Modifier.fillMaxSize()){
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=0.32f)).semantics {contentDescription="关闭操作面板"}.clickable(onClick=onDismiss))
+            Box(Modifier.fillMaxSize().drawBehind{drawRect(Color.Black.copy(alpha=shade.value))}.semantics {contentDescription="关闭操作面板"}.clickable(onClick=onDismiss))
             Surface(modifier=Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max=maxHeight*0.9f)
                 .imePadding().animateEnterExit(enter=slideInVertically(spring(dampingRatio=0.9f,stiffness=500f)){it},exit=slideOutVertically(tween(180)){it}),
-                color=Awr.surface,shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),shadowElevation=8.dp){
+                color=Awr.surface,shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),shadowElevation=2.dp){
                 content()
             }
         }

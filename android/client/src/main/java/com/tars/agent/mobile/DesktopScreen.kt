@@ -22,6 +22,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -65,13 +66,13 @@ import org.json.JSONObject
     Box(Modifier.fillMaxSize().background(Color(0xFF141B26)).onSizeChanged{viewportSize=it;handleShift=androidx.compose.ui.geometry.Offset.Zero}){
         AndroidView(factory={DesktopViewport(it).also{view->viewport=view;view.bind(stream)
             view.onInteraction={scope.launch{controls=false;interaction++}}}},
-            modifier=Modifier.fillMaxSize(),update={it.bind(stream);it.scrollMode=scroll},onRelease={it.dispose()})
+            modifier=Modifier.fillMaxSize().then(if(panel!=null)Modifier.clearAndSetSemantics{} else Modifier),update={it.bind(stream);it.scrollMode=scroll},onRelease={it.dispose()})
         if(state.frames==0L){Column(Modifier.align(Alignment.Center).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally){
             Text(state.error ?: state.phase,color=Color.White)
             if(state.error!=null)Action("重新连接当前桌面"){stream.retry()}
         }}
         // A single reachable handle remains; controls never permanently cover the desktop.
-        FilledIconButton(onClick={controls=!controls;interaction++},modifier=Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(8.dp)
+        if(panel==null)FilledIconButton(onClick={controls=!controls;interaction++},modifier=Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(8.dp)
             .offset{IntOffset(handleShift.x.toInt(),handleShift.y.toInt())}
             .pointerInput(viewportSize){detectDragGestures{change,delta->change.consume()
                 handleShift=androidx.compose.ui.geometry.Offset((handleShift.x+delta.x).coerceIn(-(viewportSize.width-64.dp.toPx()).coerceAtLeast(0f),0f),
@@ -81,11 +82,11 @@ import org.json.JSONObject
         AnimatedVisibility(controls&&panel==null,modifier=Modifier.align(Alignment.TopCenter),enter=fadeIn(tween(150))+slideInVertically(tween(180)){-it},exit=fadeOut(tween(120))+slideOutVertically(tween(150)){-it}){
         Surface(Modifier.statusBarsPadding().padding(8.dp).fillMaxWidth(),color=Awr.surface,shape=Awr.shape){
             Row(Modifier.padding(4.dp),horizontalArrangement=Arrangement.SpaceEvenly){
-                IconButton(onClick={onFullscreen(!fullscreen);interaction++}){Icon(if(fullscreen)Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,if(fullscreen)"退出全屏" else "全屏操作")}
-                IconButton(onClick={viewport?.fit();interaction++}){Icon(Icons.Outlined.FitScreen,"适应屏幕")}
-                IconButton(onClick={panel="keyboard"}){Icon(Icons.Outlined.Keyboard,"桌面键盘")}
-                IconButton(onClick={scroll=!scroll;interaction++}){Icon(Icons.Outlined.SwapVert,if(scroll)"切换直接操作" else "切换滚动模式",tint=if(scroll)Awr.accent else Awr.ink)}
-                IconButton(onClick={panel="quality"}){Icon(Icons.Outlined.HighQuality,"画质与分辨率")}
+                IconButton(enabled=controls&&panel==null,onClick={onFullscreen(!fullscreen);interaction++}){Icon(if(fullscreen)Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,if(fullscreen)"退出全屏" else "全屏操作")}
+                IconButton(enabled=controls&&panel==null,onClick={viewport?.fit();interaction++}){Icon(Icons.Outlined.FitScreen,"适应屏幕")}
+                IconButton(enabled=controls&&panel==null,onClick={panel="keyboard"}){Icon(Icons.Outlined.Keyboard,"桌面键盘")}
+                IconButton(enabled=controls&&panel==null,onClick={scroll=!scroll;interaction++}){Icon(Icons.Outlined.SwapVert,if(scroll)"切换直接操作" else "切换滚动模式",tint=if(scroll)Awr.accent else Awr.ink)}
+                IconButton(enabled=controls&&panel==null,onClick={panel="quality"}){Icon(Icons.Outlined.HighQuality,"画质与分辨率")}
             }
         }}
         AwrSheet(panel!=null,{panel=null}){
@@ -105,7 +106,11 @@ import org.json.JSONObject
                     Notice(state.error)
                 }else if(panel=="quality"){
                     Text("画质与显示",style=MaterialTheme.typography.titleLarge)
-                    Text("当前兼容流：${state.width} × ${state.height}")
+                    Text("${if(state.nativeVideo)"原生视频" else "兼容画面"}：${state.width} × ${state.height}")
+                    if(state.nativeVideo)Text("视频编码：${state.videoWidth} × ${state.videoHeight}")
+                    if(state.mediaFallback)Text("原生视频暂不可用，兼容画面仍可操作。${state.mediaError ?: ""}")
+                    Action("使用原生视频",Modifier.fillMaxWidth()){stream.nativeMode(true)}
+                    Action("使用兼容画面",Modifier.fillMaxWidth()){stream.nativeMode(false)}
                     listOf("自动","清晰","均衡","省流").forEachIndexed{index,label->Action((if(state.quality==index)"已选 · " else "")+label,Modifier.fillMaxWidth()){stream.quality(index)}}
                     Action("读取工作机显示模式",Modifier.fillMaxWidth(),!busy){work{modes=stream.resolutions()}}
                     modes?.let{catalog->

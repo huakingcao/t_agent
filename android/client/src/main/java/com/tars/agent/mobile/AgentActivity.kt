@@ -44,7 +44,7 @@ class AgentActivity : ComponentActivity() {
 class AgentViewModel(application: Application) : AndroidViewModel(application) {
     private val defaultHost = HostGateway(application)
     private val defaultRemote = RemoteTasks(defaultHost, viewModelScope)
-    private val defaultDesktop = DesktopStream(defaultHost, viewModelScope)
+    private val defaultDesktop = DesktopStream(defaultHost, viewModelScope,application)
     val registry=WorkstationRegistry(application,viewModelScope)
     val selected=kotlinx.coroutines.flow.MutableStateFlow<WorkstationSession?>(null)
     val host get()=selected.value?.host ?: defaultHost
