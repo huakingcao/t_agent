@@ -59,7 +59,23 @@ class MediaPocTest {
   val context=InstrumentationRegistry.getInstrumentation().targetContext
   val arguments=InstrumentationRegistry.getArguments()
   val endpoint=arguments.getString("mediaEndpoint","http://127.0.0.1:3104")!!.trimEnd('/')
-  require(java.net.URI(endpoint).host=="127.0.0.1") {"Media PoC requires emulator loopback signalling"}
+  val privateNetwork=arguments.getString("authorizedTemporaryNode")=="tars-agent-acceptance-android"
+  val uri=java.net.URI(endpoint)
+  require(uri.host=="127.0.0.1" || privateNetwork&&uri.scheme=="https"&&uri.host==HostGateway.DEFAULT_HOST.let {java.net.URI(it).host}) {"Media PoC requires owned signalling"}
+  if(privateNetwork){
+   val network=com.tars.agent.mobile.network.EmbeddedNetwork.get(context)
+   kotlinx.coroutines.runBlocking {network.initialize().await()}
+   assertNull(android.net.VpnService.prepare(context))
+   context.startForegroundService(android.content.Intent(context,com.tars.agent.mobile.network.EmbeddedVpnService::class.java))
+   val deadline=System.nanoTime()+60_000_000_000L
+   while(!network.state.value.vpnActive&&System.nanoTime()<deadline)Thread.sleep(50)
+   assertTrue("Private video requires the real app-owned VPN",network.state.value.vpnActive)
+   kotlinx.coroutines.runBlocking {
+    val deadline=System.nanoTime()+60_000_000_000L
+    while(network.status().optString("BackendState")!="Running"&&System.nanoTime()<deadline)Thread.sleep(100)
+    assertEquals("Running",network.status().optString("BackendState"))
+   }
+  }
   java.net.DatagramSocket().use { socket ->
    socket.soTimeout=5000
    val marker="TARS_UDP_POC".toByteArray()
@@ -71,14 +87,16 @@ class MediaPocTest {
   PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
   val egl=EglBase.create()
   prepare(egl.eglBaseContext)
-  val factory=PeerConnectionFactory.builder().setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+  val options=PeerConnectionFactory.Options().apply {if(privateNetwork)disableNetworkMonitor=true}
+  val factory=PeerConnectionFactory.builder().setOptions(options).setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
    .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext,true,true)).createPeerConnectionFactory()
   val frames=AtomicInteger();val width=AtomicInteger();val echo=CountDownLatch(1);val gathered=CountDownLatch(1)
   val candidates=java.util.concurrent.CopyOnWriteArrayList<IceCandidate>()
   val firstCandidate=CountDownLatch(1)
   val failed=CountDownLatch(1)
   var channel:DataChannel?=null
-  val configuration=PeerConnection.RTCConfiguration(emptyList()).apply {bundlePolicy=PeerConnection.BundlePolicy.MAXBUNDLE}
+  val configuration=PeerConnection.RTCConfiguration(emptyList()).apply {bundlePolicy=PeerConnection.BundlePolicy.MAXBUNDLE
+  }
   val peer=factory.createPeerConnection(configuration,object:PeerConnection.Observer {
    override fun onSignalingChange(state:PeerConnection.SignalingState){}
    override fun onIceConnectionChange(state:PeerConnection.IceConnectionState){println("MEDIA_ICE_STATE $state")}
@@ -117,9 +135,13 @@ class MediaPocTest {
     override fun onSetSuccess(){};override fun onSetFailure(value:String){}
    },MediaConstraints())
    assertTrue(offered.await(20,TimeUnit.SECONDS));assertNull(error.get());set(true,offer.get());assertTrue(firstCandidate.await(20,TimeUnit.SECONDS));assertTrue(gathered.await(20,TimeUnit.SECONDS))
-   val body=JSONObject().put("sdp",peer.localDescription.description).put("type","offer")
-    .put("candidates",JSONArray(candidates.map {JSONObject().put("candidate",it.sdp).put("sdpMid",it.sdpMid).put("sdpMLineIndex",it.sdpMLineIndex)}))
+   val exported=if(privateNetwork)candidates.filter {it.sdp.contains(" 100.107.92.73 ")}else candidates
+   val offeredSdp=if(privateNetwork)peer.localDescription.description.lineSequence().filter { !it.startsWith("a=candidate:")||it.contains(" 100.107.92.73 ") }.joinToString("\r\n")+"\r\n" else peer.localDescription.description
+   val body=JSONObject().put("sdp",offeredSdp).put("type","offer")
+    .put("candidates",JSONArray(exported.map {JSONObject().put("candidate",it.sdp).put("sdpMid",it.sdpMid).put("sdpMLineIndex",it.sdpMLineIndex)}))
    assertTrue("Native ICE gathering must produce candidates",candidates.isNotEmpty())
+   if(privateNetwork){println("PRIVATE_MEDIA_CANDIDATES count=${exported.size} privateOnly=true")
+    assertTrue("VPN must contribute a private ICE candidate",candidates.any {it.sdp.contains(" 100.107.92.73 ")||it.sdp.contains(" fd7a:")})}
    val response=OkHttpClient.Builder().callTimeout(30,TimeUnit.SECONDS).build().newCall(Request.Builder().url("$endpoint/offer")
     .post(body.toString().toRequestBody("application/json".toMediaType())).build()).execute().use {assertTrue(it.isSuccessful);JSONObject(it.body!!.string())}
    assertTrue("Actual answer must negotiate H264",response.getString("sdp").contains("H264"))
@@ -146,7 +168,7 @@ class MediaPocTest {
    val health=OkHttpClient().newCall(Request.Builder().url("$endpoint/health").build()).execute().use {JSONObject(it.body!!.string())}
    assertTrue("Media packets must fit private-network MTU",health.getInt("maximumDatagram") in 1..1200)
    verify()
-   println("NATIVE_MEDIA_POC H264 decodedFrames=${frames.get()} width=${width.get()} dataChannelEcho=true; no VPN/DERP or compositor-performance claim")
+   println("NATIVE_MEDIA_POC H264 decodedFrames=${frames.get()} width=${width.get()} dataChannelEcho=true privateVpn=$privateNetwork; no DERP or sustained-performance claim")
   }finally{channel?.dispose();peer.close();peer.dispose();factory.dispose();egl.release()}
  }
 }

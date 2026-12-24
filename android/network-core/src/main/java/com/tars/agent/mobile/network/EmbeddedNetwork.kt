@@ -19,7 +19,8 @@ import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
 
 data class NetworkState(val phase: String = "未启动内嵌网络", val loginUrl: String? = null,
-    val vpnActive: Boolean = false, val error: String? = null, val status: JSONObject? = null, val serviceReady: Boolean = false)
+    val vpnActive: Boolean = false, val error: String? = null, val status: JSONObject? = null, val serviceReady: Boolean = false,
+    val loginInProgress: Boolean = false)
 
 fun reduceNetworkNotification(state: NetworkState, notify: JSONObject): NetworkState {
     val url = if(notify.has("BrowseToURL")) (notify.opt("BrowseToURL") as? String)?.takeIf {it.isNotBlank()} else state.loginUrl
@@ -81,24 +82,27 @@ class EmbeddedNetwork private constructor(private val context: Context) : AppCon
     }
     fun vpn(serviceId: String, active: Boolean) { if (vpnIdentity == serviceId) vpn(active) }
     @Synchronized fun initialize(): Deferred<Unit> {
+        // A failed attempt must be retryable, without starting a second Go backend.
+        if(initializing?.isCancelled == true) initializing = null
         initializing?.let { return it }
         return scope.async {
             try {
                 mutable.update { it.copy(phase = "启动内嵌Tailscale核心…", error = null) }
                 val directory = File(context.filesDir, "embedded-tailnet").apply { mkdirs() }
                 val drop = File(context.filesDir, "network-inbox").apply { mkdirs() }
-                val next = Libtailscale.start(directory.path, drop.path, false, this@EmbeddedNetwork)
+                val next = application ?: Libtailscale.start(directory.path, drop.path, false, this@EmbeddedNetwork)
                 application = next
                 next.setClientLoggingEnabled(false)
-                notifications = next.watchNotifications(0) { bytes ->
+                if(notifications == null) notifications = next.watchNotifications(0) { bytes ->
                     val notify = JSONObject(String(bytes, Charsets.UTF_8))
                     mutable.update { reduceNetworkNotification(it,notify) }
                 }
-                installNetworkMonitor()
+                if(monitor == null) installNetworkMonitor()
                 call("POST", "start", JSONObject())
                 refreshNow()
                 Unit
-            } catch (e: Exception) {
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
                 mutable.update { it.copy(phase = "内嵌核心启动失败", error = e.message) }; throw e
             }
         }.also { initializing = it }
@@ -110,14 +114,18 @@ class EmbeddedNetwork private constructor(private val context: Context) : AppCon
         ready();call("PATCH","prefs",JSONObject().put("HostnameSet",true).put("Hostname",value))
         check(preferences.edit().putString("device-name",value).commit()) {"设备名称保存失败"}
     }
-    fun login() = scope.launch {
-        try { ready(); call("POST", "login-interactive", null); mutable.update { it.copy(phase = "等待账号登录…", error = null) } }
-        catch (e: Exception) { mutable.update { it.copy(error = e.message) } }
+    suspend fun requestLogin() {
+        ready(); call("POST", "login-interactive", null)
+        mutable.update { it.copy(phase = "等待账号登录…", error = null) }
     }
+    fun login() = scope.launch { requestLogin() }
+    fun loginProgress(value: Boolean) { mutable.update {it.copy(loginInProgress=value)} }
     suspend fun wantRunning(value: Boolean) { ready(); call("PATCH", "prefs", JSONObject().put("WantRunningSet", true).put("WantRunning", value)) }
     private fun refreshNow(): JSONObject {
         val result = call("GET", "status", null)
-        mutable.update { it.copy(status = result, phase = result.optString("BackendState", "内嵌核心已启动"), error = null) }
+        val authenticated=result.optJSONObject("CurrentTailnet") != null
+        mutable.update { it.copy(status = result, phase = result.optString("BackendState", "内嵌核心已启动"),
+            loginUrl=if(authenticated)null else it.loginUrl) }
         return result
     }
     fun vpn(active: Boolean) { mutable.update { it.copy(vpnActive = active, phase = if(active)"内嵌VPN已连接" else "内嵌VPN已断开") } }

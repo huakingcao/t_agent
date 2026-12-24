@@ -3,5 +3,8 @@
  <application><service android:name=".EmbeddedVpnService" android:permission="android.permission.BIND_VPN_SERVICE" android:exported="true" android:foregroundServiceType="specialUse">
  <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
  <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Private workstation VPN connectivity"/>
+ </service>
+ <service android:name=".NetworkLoginService" android:exported="false" android:foregroundServiceType="specialUse">
+ <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User initiated private workstation network authentication"/>
  </service></application>
 </manifest>

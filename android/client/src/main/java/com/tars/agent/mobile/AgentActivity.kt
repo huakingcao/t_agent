@@ -194,7 +194,10 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
  Text("无需另装Tailscale。首次账号与系统VPN授权仍由你完成。",color=Awr.muted)
  Notice(state.error,state.phase)
  Action("启动内嵌网络核心",Modifier.fillMaxWidth()){scope.launch{runCatching{network.initialize().await()}.onFailure{network.failure(it.message ?: "启动失败")}}}
- Action("登录私有网络账号",Modifier.fillMaxWidth()){network.login()}
+ Action(if(state.loginInProgress)"取消账号登录" else "登录私有网络账号",Modifier.fillMaxWidth()){
+  val intent=Intent(context,com.tars.agent.mobile.network.NetworkLoginService::class.java)
+  if(state.loginInProgress)context.startService(intent.setAction("cancel"))else context.startForegroundService(intent)
+ }
  state.loginUrl?.let {url->Action("打开账号授权页面",Modifier.fillMaxWidth()){val parsed=android.net.Uri.parse(url);if(parsed.scheme=="https"&&(parsed.host=="login.tailscale.com"||parsed.host=="console.tailscale.com"))context.startActivity(Intent(Intent.ACTION_VIEW,parsed))else network.failure("登录URL不符合官方认证域名")}}
  Action(if(state.vpnActive)"断开应用内VPN" else "连接应用内VPN",Modifier.fillMaxWidth()) {
   if(state.vpnActive)context.startService(Intent(context,EmbeddedVpnService::class.java).setAction("stop"))

@@ -16,6 +16,7 @@ class EmbeddedVpnService : android.net.VpnService(), libtailscale.IPNService {
     private val descriptorLock=Any()
     private var descriptor: android.os.ParcelFileDescriptor?=null
     private val closed=AtomicBoolean(false)
+    private val established=AtomicBoolean(false)
     private var startup: Job?=null
     override fun id()=identity
     override fun onStartCommand(intent: Intent?,flags: Int,startId: Int): Int {
@@ -39,20 +40,25 @@ class EmbeddedVpnService : android.net.VpnService(), libtailscale.IPNService {
             override fun excludeRoute(value: String,prefix: Int){if(Build.VERSION.SDK_INT>=33)builder.excludeRoute(IpPrefix(InetAddress.getByName(value),prefix))}
             override fun addAddress(value: String,prefix: Int){builder.addAddress(value,prefix)}
             override fun establish():libtailscale.ParcelFileDescriptor? {
-                val next=builder.establish() ?: return null
+                val next=try { builder.establish() ?: throw IllegalStateException("系统未建立VPN，请重新授权") }
+                    catch(error:Exception){EmbeddedNetwork.get(this@EmbeddedVpnService).failure("系统未建立VPN，请重新授权");throw error}
                 synchronized(descriptorLock){
                     if(closed.get()){next.close();return null}
                     descriptor?.close();descriptor=next
                 }
                 return object:libtailscale.ParcelFileDescriptor {override fun detach():Int=synchronized(descriptorLock){
                     check(!closed.get() && descriptor===next){"VPN descriptor is no longer active"}
-                    next.detachFd().also {descriptor=null}
+                    next.detachFd().also {fd->
+                        check(fd>=0){"VPN descriptor detach failed"}
+                        descriptor=null;established.set(true)
+                        EmbeddedNetwork.get(this@EmbeddedVpnService).vpn(identity,true)
+                    }
                 }}
             }
         }
     }
-    override fun updateVpnStatus(value: Boolean){if(!closed.get())EmbeddedNetwork.get(this).vpn(identity,value)}
-    override fun disconnectVPN(){synchronized(descriptorLock){descriptor?.close();descriptor=null};EmbeddedNetwork.get(this).vpn(identity,false);stopSelf()}
+    override fun updateVpnStatus(value: Boolean){if(!closed.get())EmbeddedNetwork.get(this).vpn(identity,value && established.get())}
+    override fun disconnectVPN(){established.set(false);synchronized(descriptorLock){descriptor?.close();descriptor=null};EmbeddedNetwork.get(this).vpn(identity,false);stopSelf()}
     override fun close()=close(false)
     private fun close(stopNetwork:Boolean){
         if(!closed.compareAndSet(false,true))return

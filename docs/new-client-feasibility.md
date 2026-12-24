@@ -76,7 +76,7 @@ Android真实官方Go核心的服务注册、重复启动、手动停止、系�
 
 独立phone-agent模块的六项协议/手机工具实验及一项网络通知边界测试通过。包括DeepSeek/GLM各自官方HTTPS/Bearer/SSE与碎片工具协议、错误状态、手机实际文件/sh、审批、停止子进程和重启不重发。测试使用协议fixture，用户真实两家Key仍未验证。API Key在发HTTP头前验证换行与长度；SSE行有读取边界；任务最终落盘与释放run状态在同一锁内，避免完成回调覆盖下一条任务。前台服务进程死亡、完整新UI/文件导入/多任务公平调度仍待验证。
 
-临时Android节点登录实验发现通知的JSON null被optString转成字符串"null"；改为类型解析，测试覆盖null、事件遗漏字段及非法官方域名伪装。已生成官方登录页面，用户已授权准备临时节点，实际权限授予与VPN流量验证正在进行。不得据此更新P3/P4为全通过。
+临时Android节点登录实验发现通知的JSON null被optString转成字符串"null"；改为类型解析，测试覆盖null、事件遗漏字段及非法官方域名伪装。授权与真实VPN局部验证结果见下方新增记录，完整产品闸门仍未通过。
 # 2026-12-24 续作证据与限制
 
 本节只记录新增验证，不构成新产品交付结论。发布状态继续为 `architecture-prototype-not-deliverable`，保留 delivery hold。
@@ -86,10 +86,22 @@ Android真实官方Go核心的服务注册、重复启动、手动停止、系�
 - 可取消HTTP：真实loopback socket在读取取消后关闭，不等待60秒读取超时。坐标变换覆盖横竖视口、源像素反向映射、留白拒绝输入、缩放锚点、平移边界和分辨率变化使旧手势失效；共6项仪器测试通过。数学组件尚未接入最终远程桌面界面，不能据此宣称触摸端到端验收。证据：`geometry-cancellation-poc.log`。
 - 远程关闭协议：客户端发送controllerId/seq/lease，并在页面scope取消后用5秒有界清理释放；服务端支持匹配lease的旧客户端关闭，并为先到的cancel保留序号墓碑，拒绝迟到open。7项服务端回归通过；Android的真实HTTP fixture确认取消页面scope后仍发送完整关闭参数，连同状态测试共4项通过（`desktop-close-client-poc.log`）。真实桌面输入与按键释放尚需联合验证。
 - 本轮主服务测试68项：66通过、2项Windows专属跳过。电脑核心6项通过。这不包含Windows真实安装、桌面捕获或锁屏验证。
-- 新增真实Android私网验收测试：校验实际VPN、MagicDNS、证书验证的HTTPS、历史/模型读取及停止重启；尚未执行。临时节点 `tars-agent-acceptance-android` 停在最终网络授权按钮，未加入，不能将其标为VPN或DERP通过。
+- 新增真实Android私网验收测试：本节初次记录时尚未执行；临时节点停在最终授权按钮。后续授权与执行记录见下方，不能将不同时间的状态混作完整验收结果。
 
 仍需完成：新Compose完整界面及布局/真实操作验收、原生视频到产品控制通道整合、持续联合负载、Android内嵌私网与DERP、电脑系统服务与Windows Wintun/服务名称隔离、签名全新安装和跨平台精确提交CI。不得发布本阶段APK，也不得以源代码checkpoint替代产品完成。
 
 新增UI局部验证：320dp视口、字体1/2倍的工作台→手机Agent→模型设置→关闭返回通过真实Compose操作。检查文字实际行边界、导航等宽/触摸高度、模型按钮等宽等高，并以故意裁切中文的控件作负向验证；私有截图逐张复核。产品sheet已改为同一Activity中的原生Compose覆盖层，实际WindowInspector确认只有1个窗口，具有弹入/弹出、遮罩与背景可访问性隔离。大字体模型按钮改为纵向，避免英文换行导致组内高度不同。证据：`single-window-sheet-poc.log`。这不包含所有界面、IME/旋转、持续媒体下动画与帧率，不能称完整像素验收。
 
 源码检查点 `ebd171c` 的Linux/Windows CI均通过（GitHub run 51514214070）；其中Windows旧桌面worker捕获与独立窗口Unicode输入测试运行通过。此前失败是fixture使用Windows短路径别名而结果返回真实路径，已统一fixture为realpath；没有放宽目录权限或输入校验。该CI不包含新电脑应用的系统服务/Wintun安装与完整媒体互通。
+
+### Android内嵌真实私网与中继局部验证
+
+用户在实际授权按钮确认后，临时节点完成登录。测试中发现仪器进程退出会中断浏览器授权等待，现加入应用私有的前台登录服务、取消通知和10分钟等待上限。重复点击仅启动一个服务，已登录身份不会再次调用交互登录；登录失败保持明确错误，认证完成移除旧登录链接。服务与通知两项仪器测试通过，记录 `network-login-lifecycle.log`。未覆盖所有错误账号/ACL/进程死亡组合。
+
+真实Android VpnService使用包内官方Go核心，MagicDNS通过正常系统解析、HTTPS保留证书校验，成功配对并读取工作机历史与模型；手动停用、重新启用保留身份。关闭模拟器Wi-Fi后等待Wi-Fi网络确实消失、确认蜂窝网络存在，再通过HTTPS读取状态成功。修复后1项测试11.529秒通过，记录 `real-vpn-network-switch-fixed.log`。VPN状态现在在真实FD接管后才标记连接，避免上游在空FD检查之前报告true造成假连接。该蜂窝模拟器结果不是实体手机公网运营商测试。
+
+WebRTC原生接收端通过该VPN接收1280宽H264视频，实际RTC统计video/H264，双向DataChannel标记、错误fingerprint拒绝、实际Surface画面变化三项通过。SDK默认Android网络监控未提供VPN候选；PoC使用原生接口枚举，并仅导出临时节点私有候选，保留DTLS/fingerprint校验。正式产品必须从当前节点状态获取候选并处理网络变化，不能硬编码测试节点。
+
+`scripts/test-embedded-vpn-relay-poc.mjs`只对获授权的临时Android模拟器eth0/wlan0设置IPv4+IPv6出站UDP阻断，保留DNS；不修改工作机或用户手机。阻断期间实际Tailscale ping确认DERP(sin)，延迟145/148ms；视频、错误fingerprint和实际Surface三项仍通过。私有证据 `embedded-relay-poc/` 包含路由、阻断计数、仪器结果与截图；finally移除本轮规则。该实验验证真实中继路径，但不是完整双端内嵌网络、持续1080p/30FPS、完整输入延迟、实体Windows/Xiaomi或最终签名APK验收。
+
+检查点 `a6650c0` 的Linux/Windows CI通过（run 51515662022），本节后续源代码须以新的精确提交CI确认。新产品保持delivery hold，暂不发布APK。

@@ -9,6 +9,7 @@ from av import VideoFrame
 from aiortc.sdp import candidate_from_sdp
 import mss
 import aiortc.codecs.h264
+import ipaddress
 from dtls_compat import install as install_dtls_compat
 
 # aiortc 1.14 does not set DTLS MTU. New OpenSSL defaults can emit a record
@@ -28,6 +29,8 @@ logging.basicConfig(level=logging.INFO)
 if os.environ.get("TARS_POC_ANDROID_EMULATOR") == "true":
     import aioice.ice
     poc_host = os.environ.get("TARS_POC_HOST_IP", "127.0.0.1")
+    if os.environ.get("TARS_POC_PRIVATE_NETWORK") == "true" and not ipaddress.ip_address(poc_host) in ipaddress.ip_network("100.64.0.0/10"):
+        raise RuntimeError("Private media PoC requires a local Tailscale address")
     aioice.ice.get_host_addresses = lambda use_ipv4, use_ipv6: [poc_host]
     original_send_data = aioice.ice.StunProtocol.send_data
     async def diagnostic_send_data(self, data, addr):
