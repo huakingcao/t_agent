@@ -3,7 +3,16 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {createHash} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {Supervisor} from './supervisor.mjs';
+const run=promisify(execFile);
+export async function privateWindowsDirectory(directory){
+ const {stdout}=await run('whoami.exe',['/user','/fo','csv','/nh'],{timeout:5000,windowsHide:true});
+ const sid=stdout.match(/S-1-5-[\d-]+/)?.[0];if(!sid)throw new Error('Cannot identify workstation owner SID');
+ await run('icacls.exe',[directory,'/inheritance:r','/grant:r',`*${sid}:(OI)(CI)F`,'*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F'],{timeout:10000,windowsHide:true});
+ return sid;
+}
 
 /** App-bundled daemon and LocalAPI; no dependency on a separately installed Tailscale app. */
 export class NetworkCore {
@@ -25,6 +34,7 @@ export class NetworkCore {
   }
   async prepareOnce(userspace){
     await fs.mkdir(this.stateDirectory,{recursive:true,mode:0o700});
+    if(this.platform==='win32'&&process.platform==='win32')await privateWindowsDirectory(this.stateDirectory);
     if(this.platform!=='win32')await fs.chmod(this.stateDirectory,0o700);
     if(this.socketDirectory)await fs.mkdir(this.socketDirectory,{recursive:true,mode:0o700});
     if(this.socketDirectory)await fs.chmod(this.socketDirectory,0o700);

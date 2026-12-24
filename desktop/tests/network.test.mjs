@@ -1,5 +1,6 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import http from 'node:http';
 import {NetworkCore} from '../src/network.mjs';
+import {execFileSync} from 'node:child_process';
 test('private bundled core owns a distinct socket and state, not system daemon',async()=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'tars-network-poc-'));let options;
  const core=new NetworkCore({binary:process.execPath,stateDirectory:root,platform:'linux',supervisorFactory:value=>(options=value,{stop:async()=>{}})});
@@ -13,7 +14,13 @@ test('bounded local API uses only known product endpoints',async()=>{
 test('concurrent prepare owns one process configuration and preserves its routing mode',async()=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'tars-network-idempotent-'));let count=0;
  const core=new NetworkCore({binary:process.execPath,stateDirectory:root,supervisorFactory:()=>{count++;return {stop:async()=>{}};}});
- try{const result=await Promise.all(Array.from({length:10},()=>core.prepare({userspace:true})));assert.equal(count,1);assert.ok(result.every(value=>value===result[0]));assert.throws(()=>core.prepare({userspace:false}));assert.equal((await fs.stat(root)).mode&0o777,0o700);}finally{await core.stop();await fs.rm(root,{recursive:true,force:true});}
+ try{const result=await Promise.all(Array.from({length:10},()=>core.prepare({userspace:true})));assert.equal(count,1);assert.ok(result.every(value=>value===result[0]));assert.throws(()=>core.prepare({userspace:false}));
+  if(process.platform==='win32'){
+   const acl=execFileSync('icacls.exe',[root],{encoding:'utf8'});assert.ok(!acl.includes('(I)'),'Private identity directory must not inherit broad access');
+   const sid=execFileSync('whoami.exe',['/user','/fo','csv','/nh'],{encoding:'utf8'}).match(/S-1-5-[\d-]+/)[0];
+   const owner=execFileSync('whoami.exe',[],{encoding:'utf8'}).trim().split('\\').pop();assert.ok(acl.toLowerCase().includes(owner.toLowerCase()),'Owner must retain directory access');
+  }else assert.equal((await fs.stat(root)).mode&0o777,0o700);
+ }finally{await core.stop();await fs.rm(root,{recursive:true,force:true});}
 });
 test('Windows profiles have distinct private pipes',()=>{
  const a=new NetworkCore({binary:'C:\\core.exe',stateDirectory:'C:\\Users\\A\\Tars',platform:'win32'});
