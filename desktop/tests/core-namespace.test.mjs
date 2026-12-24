@@ -30,3 +30,14 @@ test('Windows user pipe explicitly requests dev ACL mode; Linux system tunnel ha
   }
  }finally{await fs.rm(root,{recursive:true,force:true})}
 });
+test('installed Windows network attaches to exact protected pipe without spawning or stopping SCM',async()=>{
+ let calls=0;const root=await fs.mkdtemp(path.join(os.tmpdir(),'tars-system-core-'));
+ try{
+  const core=new NetworkCore({binary:process.execPath,stateDirectory:root,platform:'win32',systemService:true,
+   supervisorFactory:()=>{throw new Error('System service must not be a UI child')},
+   bridgeRequest:async request=>{calls++;assert.equal(request.socket,'\\\\.\\pipe\\ProtectedPrefix\\Administrators\\TarsAgent\\network');return {BackendState:'NeedsLogin'}}});
+  await assert.rejects(core.prepare({userspace:true}),/system tunnel/);
+  await core.prepare({userspace:false});assert.equal(core.supervisor.phase,'running');assert.equal(calls,1);
+  await core.stop();assert.equal(core.supervisor.phase,'running');
+ }finally{await fs.rm(root,{recursive:true,force:true})}
+});

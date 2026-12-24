@@ -23,12 +23,18 @@ func execute() response {
  decoder:=json.NewDecoder(io.LimitReader(os.Stdin,65537));decoder.DisallowUnknownFields()
  if decoder.Decode(&args)!=nil{return response{Error:"Invalid bridge request"}}
  if decoder.Decode(new(any))!=io.EOF{return response{Error:"Invalid trailing request"}}
- if !strings.HasPrefix(args.Socket,`\\.\pipe\TarsAgentNetwork-`){return response{Error:"Invalid private pipe"}}
+ systemPipe:=args.Socket==`\\.\pipe\ProtectedPrefix\Administrators\TarsAgent\network`
+ if !systemPipe&&!strings.HasPrefix(args.Socket,`\\.\pipe\TarsAgentNetwork-`){return response{Error:"Invalid private pipe"}}
  methods:=map[string]bool{"GET":true,"POST":true,"PATCH":true}
  endpoints:=map[string]bool{"status":true,"start":true,"login-interactive":true,"prefs":true,"logout":true}
  if !methods[args.Method]||!endpoints[args.Endpoint]{return response{Error:"Unsupported bridge operation"}}
  ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second);defer cancel()
- transport:=&http.Transport{DialContext:func(ctx context.Context,_,_ string)(net.Conn,error){return safesocket.ConnectCurrentUserContext(ctx,args.Socket)}}
+ transport:=&http.Transport{DialContext:func(ctx context.Context,_,_ string)(net.Conn,error){
+  // The exact protected-prefix name can only be created by an administrator.
+  // Per-user prototype pipes continue to require owner and exclusive-DACL checks.
+  if systemPipe{return safesocket.ConnectContext(ctx,args.Socket)}
+  return safesocket.ConnectCurrentUserContext(ctx,args.Socket)
+ }}
  defer transport.CloseIdleConnections()
  client:=&http.Client{Transport:transport,CheckRedirect:func(*http.Request,[]*http.Request)error{return errors.New("Redirect rejected")}}
  req,err:=http.NewRequestWithContext(ctx,args.Method,"http://local-tailscaled.sock/localapi/v0/"+args.Endpoint,bytes.NewReader(args.Body))

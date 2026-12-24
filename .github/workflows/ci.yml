@@ -53,6 +53,13 @@ jobs:
           TARS_TEST_ISOLATED_DESKTOP: 'true'
           TARS_TEST_HEADLESS_RUNTIME: 'true'
         run: node scripts/test-staged-desktop-runtime.mjs
+      - name: Preserve verified Windows runtime for owned VM acceptance
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-workstation-runtime-acceptance
+          path: .state/desktop-bundle/win32-x64
+          retention-days: 3
       - name: Verify Linux service unit grammar
         if: runner.os == 'Linux'
         run: node scripts/test-desktop-service-plan.mjs
@@ -63,6 +70,11 @@ jobs:
         shell: powershell
         run: |
           Get-ChildItem scripts/*.ps1 | ForEach-Object {
+            $tokens=$null; $errors=$null
+            [Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors) | Out-Null
+            if($errors.Count){throw ($errors | Out-String)}
+          }
+          Get-ChildItem desktop/install/*.ps1 | ForEach-Object {
             $tokens=$null; $errors=$null
             [Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors) | Out-Null
             if($errors.Count){throw ($errors | Out-String)}
