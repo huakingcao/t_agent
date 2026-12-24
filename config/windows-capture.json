@@ -1,0 +1,8 @@
+{
+  "status": "source-build-prototype-not-deliverable",
+  "repository": "https://github.com/ultravnc/UltraVNC.git",
+  "commit": "2b72d127df4e2d3b1ed6202c64993bf29c6cc1af",
+  "license": "GPL-3.0-or-later",
+  "purpose": "App-owned loopback-only compatibility capture and input; no separate VNC installation or user VNC configuration reuse.",
+  "interactiveAcceptance": false
+}

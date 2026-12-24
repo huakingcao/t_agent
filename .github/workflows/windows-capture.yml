@@ -1,0 +1,24 @@
+name: Windows bundled capture source build
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - config/windows-capture.json
+      - scripts/build-windows-capture.ps1
+      - .github/workflows/windows-capture.yml
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build pinned capture and input components
+        shell: powershell
+        run: ./scripts/build-windows-capture.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-capture-prototype
+          path: .state/windows-capture-runtime
+          retention-days: 7
