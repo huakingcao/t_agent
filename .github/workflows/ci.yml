@@ -20,6 +20,20 @@ jobs:
           python-version: '3.12'
       - run: npm ci
       - run: npm test
+      - name: Verify new desktop core adapters
+        run: node --test desktop/tests/*.test.mjs
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+      - name: Build pinned product network core
+        env:
+          TARS_GO: go
+          TARS_CORE_BUILD_PLATFORM: ${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+        run: node scripts/build-desktop-network-core.mjs
+      - name: Run bundled network core on this platform
+        env:
+          TARS_TEST_ISOLATED_DESKTOP: 'true'
+        run: node scripts/test-platform-core-poc.mjs
       - name: Initialize a fresh portable checkout
         run: node scripts/setup.mjs
       - name: Parse PowerShell deployment scripts

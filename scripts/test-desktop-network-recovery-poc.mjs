@@ -5,7 +5,7 @@ import {NetworkCore} from '../desktop/src/network.mjs';
 import {Supervisor} from '../desktop/src/supervisor.mjs';
 
 if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Explicit architecture test mode is required');
-const root=process.cwd(),binary=path.join(root,'.state','prototype-tailscaled-linux');
+const root=process.cwd(),binary=process.env.TARS_NETWORK_CORE_BINARY||path.join(root,'.state','prototype-tailscaled-linux');
 await fs.access(binary);
 const state=await fs.mkdtemp(path.join(root,'.state','desktop-network-recovery-'));
 const core=new NetworkCore({binary,stateDirectory:path.join(state,'network')});

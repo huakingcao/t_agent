@@ -12,7 +12,7 @@ export class NetworkCore {
     const ordinary=path.join(stateDirectory,'tailscaled.sock');
     this.socketDirectory=platform!=='win32'&&Buffer.byteLength(ordinary)>90?
       path.join(os.tmpdir(),'tars-net-'+createHash('sha256').update(stateDirectory).digest('hex').slice(0,20)):null;
-    this.socket=platform==='win32'?'\\\\.\\pipe\\TarsAgentTailscale-'+createHash('sha256').update(stateDirectory).digest('hex').slice(0,20):
+    this.socket=platform==='win32'?'\\\\.\\pipe\\TarsAgentNetwork-'+createHash('sha256').update(stateDirectory).digest('hex').slice(0,20):
       this.socketDirectory?path.join(this.socketDirectory,'core.sock'):ordinary;
     this.supervisor=null;
     this.preparing=null;this.preparedMode=null;
@@ -31,6 +31,9 @@ export class NetworkCore {
     await fs.access(this.binary);
     const args=['--state='+path.join(this.stateDirectory,'tailscaled.state'),'--socket='+this.socket];
     if(userspace)args.push('--tun=userspace-networking');
+    // Per-user named pipes need the upstream dev-mode ACL; default mode rejects them.
+    if(this.platform==='win32')args.push('--windows-mode=dev');
+    if(!userspace&&this.platform==='linux')args.push('--tun=tarsagent0');
     this.supervisor=this.supervisorFactory({name:'embedded-network',executable:this.binary,args,restart:true});
     return this.supervisor;
   }

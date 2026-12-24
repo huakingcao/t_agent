@@ -18,5 +18,5 @@ test('concurrent prepare owns one process configuration and preserves its routin
 test('Windows profiles have distinct private pipes',()=>{
  const a=new NetworkCore({binary:'C:\\core.exe',stateDirectory:'C:\\Users\\A\\Tars',platform:'win32'});
  const b=new NetworkCore({binary:'C:\\core.exe',stateDirectory:'C:\\Users\\B\\Tars',platform:'win32'});
- assert.notEqual(a.socket,b.socket);assert.ok(a.socket.startsWith('\\\\.\\pipe\\TarsAgentTailscale-'));
+ assert.notEqual(a.socket,b.socket);assert.ok(a.socket.startsWith('\\\\.\\pipe\\TarsAgentNetwork-'));
 });
