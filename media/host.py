@@ -32,6 +32,7 @@ if private_ip:
 
 peers = {}
 tasks = {}
+tracks = {}
 
 @web.middleware
 async def authentication(request, handler):
@@ -60,6 +61,9 @@ class DesktopVideo(VideoStreamTrack):
         self.feedback_at = 0
         self.start = None
         self.next_at = 0
+        self.feedback = None
+        self.feedback_count = 0
+        self.frames = 0
 
     async def recv(self):
         loop = asyncio.get_running_loop()
@@ -72,14 +76,18 @@ class DesktopVideo(VideoStreamTrack):
             stats = await self.sender.getStats()
             for report in stats.values():
                 if report.type == "remote-inbound-rtp" and report.kind == "video":
+                    self.feedback_count += 1
+                    self.feedback = {"fractionLost": report.fractionLost / 256, "rtt": report.roundTripTime}
                     self.policy.sample(report.timestamp, report.fractionLost / 256, report.roundTripTime, stamp)
         width, height, fps = self.policy.preset
         self.next_at = stamp + 1/fps
         frame = await asyncio.to_thread(capture, width, height)
         frame.pts, frame.time_base = int((stamp-self.start)*90000), Fraction(1,90000)
+        self.frames += 1
         return frame
 
 async def close_peer(peer_id):
+    tracks.pop(peer_id, None)
     peer = peers.pop(peer_id, None)
     timer = tasks.pop(peer_id, None)
     if timer and timer is not asyncio.current_task():
@@ -112,6 +120,7 @@ async def offer(request):
     try:
         async with asyncio.timeout(20):
             track = DesktopVideo(quality)
+            tracks[peer_id] = track
             sender = peer.addTrack(track)
             track.sender = sender
             codecs = [c for c in RTCRtpSender.getCapabilities("video").codecs if c.mimeType == "video/H264"]
@@ -152,7 +161,11 @@ async def close(request):
         return web.json_response({"error": "Invalid close request"}, status=400)
 
 async def health(request):
-    return web.json_response({"ok": True, "peers": len(peers), "codec": "H264"})
+    return web.json_response({"ok": True, "peers": len(peers), "codec": "H264", "streams": [
+        {"peerId": key, "preset": track.policy.preset, "level": track.policy.level,
+         "quality": track.policy.quality, "feedbackCount": track.feedback_count,
+         "feedback": track.feedback, "frames": track.frames}
+        for key, track in tracks.items()]})
 
 async def shutdown(app):
     pending = list(tasks.values())

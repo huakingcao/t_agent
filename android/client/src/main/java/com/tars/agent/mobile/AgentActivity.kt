@@ -23,6 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -38,6 +40,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
 
 /** New client entry point. No reference to legacy Activity, views, sheets or stores. */
 class AgentActivity : ComponentActivity() {
@@ -107,14 +111,27 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             }
             "phone-chat" -> {
                 var draft by rememberSaveable(chat) { mutableStateOf(vm.phone.draft(chat)) }
+                val messages=phone.selected?.optJSONArray("messages").objects()
+                val conversation=rememberLazyListState()
+                var following by rememberSaveable(chat){mutableStateOf(true)}
+                val scope=rememberCoroutineScope()
+                LaunchedEffect(chat){conversation.interactionSource.interactions.collect{event->
+                    when(event){is DragInteraction.Start->following=false;is DragInteraction.Stop,is DragInteraction.Cancel->{
+                        snapshotFlow{conversation.isScrollInProgress}.first{!it};following=!conversation.canScrollForward
+                    }}
+                }}
+                LaunchedEffect(chat,phone.selected?.optLong("version")){
+                    if(following&&messages.isNotEmpty())conversation.scrollToItem(messages.lastIndex)
+                }
                 Column(Modifier.fillMaxSize().padding(padding).imePadding().padding(horizontal=16.dp)) {
                     Notice(phone.error,phone.selected?.optString("error"))
                     Text("手机本地 · ${phone.selected?.optString("phase") ?: "读取中"}",color=Awr.muted)
                     Action("手机模型、权限与文件",Modifier.fillMaxWidth()){sheet="phone-session"}
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(vertical=12.dp)) {
-                        items(phone.selected?.optJSONArray("messages").objects()) { message -> Panel(Modifier.fillMaxWidth()) {Text(message.optString("role"),fontWeight=FontWeight.SemiBold);if(message.optString("reasoning_content").isNotEmpty())Text(message.optString("reasoning_content"),color=Awr.muted);Text(message.optString("content"))} }
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=conversation,verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(vertical=12.dp)) {
+                        items(messages) { message -> PhoneMessage(message) }
                     }
-                    phone.approval?.let { approval -> Panel(Modifier.fillMaxWidth()) {Text("手机工具审批");Text(approval.toString());Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){Action("拒绝",Modifier.weight(1f)){vm.phone.approve(chat,false)};Action("批准",Modifier.weight(1f)){vm.phone.approve(chat,true)}}} }
+                    if(!following&&messages.isNotEmpty())Action("回到最新消息",Modifier.fillMaxWidth()){following=true;scope.launch{conversation.animateScrollToItem(messages.lastIndex)}}
+                    phone.approval?.let { approval -> Panel(Modifier.fillMaxWidth()) {Text("手机工具审批");PhoneApprovalArguments(approval){sheet="phone-approval"};Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(12.dp)){Action("拒绝",Modifier.weight(1f).fillMaxHeight()){vm.phone.approve(chat,false)};Action("批准",Modifier.weight(1f).fillMaxHeight()){vm.phone.approve(chat,true)}}} }
                     OutlinedTextField(draft,{draft=it;vm.phone.draft(chat,it)},Modifier.fillMaxWidth().heightIn(min=88.dp,max=180.dp),label={Text("手机本地任务输入")},maxLines=5)
                     val running=phone.selected?.optString("phase") in listOf("queued","running","approval")
                     Action(if(running)"停止手机任务" else "发送手机任务",Modifier.fillMaxWidth(),!phone.busy) {
@@ -159,6 +176,14 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
             when(active) {
                 "providers" -> ProviderPanel(vm.phone)
+                "phone-approval" -> {
+                    Text("完整手机工具审批参数",style=MaterialTheme.typography.titleLarge)
+                    val arguments=phone.approval?.optJSONObject("args")?.toString(2) ?: "此审批已结束"
+                    val pieces=remember(arguments){arguments.chunked(4000)}
+                    LazyColumn(Modifier.fillMaxWidth().height(320.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                        items(pieces){piece->androidx.compose.foundation.text.selection.SelectionContainer{Text(piece,fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace)}}
+                    }
+                }
                 "phone-files" -> PhoneFilesPanel(vm.phone)
                 "workstation-tools" -> WorkstationToolsPanel(vm.host)
                 "workstation-files" -> WorkstationFilesPanel(vm.host,remote.history?.optJSONObject("thread")?.optString("cwd") ?: "")

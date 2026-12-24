@@ -40,12 +40,14 @@ export class NetworkCore {
     if(this.socketDirectory)await fs.mkdir(this.socketDirectory,{recursive:true,mode:0o700});
     if(this.socketDirectory)await fs.chmod(this.socketDirectory,0o700);
     await fs.access(this.binary);
-    const args=['--state='+path.join(this.stateDirectory,'tailscaled.state'),'--socket='+this.socket];
+    const args=['--state='+path.join(this.stateDirectory,'tailscaled.state'),'--statedir='+this.stateDirectory,'--socket='+this.socket];
     if(userspace)args.push('--tun=userspace-networking');
     // Per-user named pipes need the upstream dev-mode ACL; default mode rejects them.
     if(this.platform==='win32')args.push('--windows-mode=dev');
     if(!userspace&&this.platform==='linux')args.push('--tun=tarsagent0');
-    this.supervisor=this.supervisorFactory({name:'embedded-network',executable:this.binary,args,restart:true});
+    const logs=path.join(this.stateDirectory,'logs');await fs.mkdir(logs,{recursive:true,mode:0o700});
+    this.supervisor=this.supervisorFactory({name:'embedded-network',executable:this.binary,args,
+      env:{...process.env,TS_LOGS_DIR:logs,TS_NO_LOGS_NO_SUPPORT:'true'},restart:true});
     return this.supervisor;
   }
   request(method,endpoint,body){

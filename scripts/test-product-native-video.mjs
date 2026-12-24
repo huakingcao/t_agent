@@ -11,6 +11,10 @@ const metadata=JSON.parse(await fs.readFile(path.join(config.state,'isolated-des
 const animation=path.join(metadata.state,'animate');const animationExisted=await fs.access(animation).then(()=>true,()=>false);
 const privateNetwork=process.env.TARS_TEST_PRODUCT_PRIVATE==='true';
 const sustained=Number(process.env.TARS_TEST_SUSTAINED_MS||0);
+const qualityGate=process.env.TARS_TEST_QUALITY_GATE==='true';
+const qualityOnly=process.env.TARS_TEST_QUALITY_ONLY==='true';
+if(qualityOnly&&!qualityGate)throw new Error('Focused quality gate must be explicit');
+if(qualityGate&&(privateNetwork||process.env.TARS_TEST_MEDIA_FAULT))throw new Error('Packet loss gate is scoped to owned local media only');
 if(sustained!==0&&(!Number.isInteger(sustained)||sustained<120000||sustained>600000))throw new Error('Sustained native gate requires 120–600 seconds');
 if(privateNetwork&&process.env.TARS_AUTHORIZED_TEMPORARY_NODE!=='tars-agent-acceptance-android')throw new Error('Authorized disposable Android node required');
 if(metadata.display!==':98')throw new Error('Wrong owned display');
@@ -42,8 +46,15 @@ try {
  await fs.unlink(credentials);
  const graphics=(await run(adb,['-s',device,'shell','dumpsys','SurfaceFlinger'])).stdout.split('\n').find(line=>line.startsWith('GLES:'));
  if(process.env.TARS_TEST_MEDIA_FAULT!=='fingerprint'&&(!graphics||/llvmpipe|swiftshader/i.test(graphics)))throw new Error('Native animation gate requires a real hardware GLES renderer');
- const result=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98',...privateNetwork?['-e','authorizedTemporaryNode','tars-agent-acceptance-android']:[],'-e','class','com.tars.agent.mobile.NativeVideoInteractionTest#'+(process.env.TARS_TEST_MEDIA_FAULT==='fingerprint'?'wrongFingerprintFallsBackWithoutNativePixels':'nativeVideoAndSameLeaseCompatibility'),
- 'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:180000,maxBuffer:4*1024*1024});
+ const result=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98',...privateNetwork?['-e','authorizedTemporaryNode','tars-agent-acceptance-android']:[],'-e','class',qualityOnly?'com.tars.agent.mobile.NativeVideoQualityTest':'com.tars.agent.mobile.NativeVideoInteractionTest#'+(process.env.TARS_TEST_MEDIA_FAULT==='fingerprint'?'wrongFingerprintFallsBackWithoutNativePixels':'nativeVideoAndSameLeaseCompatibility'),
+ 'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:qualityOnly?260000:180000,maxBuffer:4*1024*1024});
+ if(qualityOnly){
+  await fs.writeFile(path.join(config.state,'product-native-quality.log'),result.stdout+result.stderr);
+  const measurements=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-quality.json']);await fs.writeFile(path.join(config.state,'product-native-quality.json'),measurements.stdout);
+  if(!result.stdout.includes('OK (1 test)'))throw new Error('Actual packet loss/quality recovery failed; inspect native quality log');
+  console.log('Focused actual UDP loss and native receive-dimension recovery passed.');
+ }
+ if(!qualityOnly){
  await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private.log':process.env.TARS_TEST_MEDIA_FAULT==='fingerprint'?'product-native-video-fingerprint.log':'product-native-video.log'),result.stdout+result.stderr);
  if(!result.stdout.includes('OK (1 test)'))throw new Error('Native video interaction failed; inspect private acceptance log');
  if(process.env.TARS_TEST_MEDIA_FAULT!=='fingerprint'){
@@ -63,10 +74,20 @@ try {
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-gfx.txt':'product-native-video-gfx.txt'),timing.stdout);
   if(sustained){const endurance=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-sustained.json']);await fs.writeFile(path.join(config.state,'product-native-sustained.json'),endurance.stdout);}
   if(!performance.stdout.includes('OK (1 test)'))throw new Error('Production frame clock video/animation gate failed; inspect private acceptance log');
+  if(qualityGate){
+   await fs.writeFile(credentials,JSON.stringify({endpoint:'http://127.0.0.1:3106/',token:config.token}),{mode:0o600});await run(adb,['-s',device,'push',credentials,external]);await fs.unlink(credentials);
+   const quality=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98','-e','class','com.tars.agent.mobile.NativeVideoQualityTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:260000,maxBuffer:4*1024*1024});
+   await fs.writeFile(path.join(config.state,'product-native-quality.log'),quality.stdout+quality.stderr);
+   const measurements=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-quality.json']);await fs.writeFile(path.join(config.state,'product-native-quality.json'),measurements.stdout);
+   if(!quality.stdout.includes('OK (1 test)'))throw new Error('Actual packet loss/quality recovery failed; inspect native quality log');
+  }
  }
  console.log(process.env.TARS_TEST_MEDIA_FAULT==='fingerprint'?'Untrusted product video rejected; trusted compatibility remained usable.':'Real product native video, compositor touch and same-lease compatibility switching passed on isolated :98.');
+ }
 }finally{
  let cleanupError;
+ if(qualityGate)for(const args of [['-D','INPUT','-j','TARS_NATIVE_QUALITY'],['-F','TARS_NATIVE_QUALITY'],['-X','TARS_NATIVE_QUALITY']])await run(adb,['-s',device,'shell','su','0','iptables','-w','5',...args]).catch(()=>{});
+ if(qualityGate)for(const iface of ['eth0','wlan0']){const queue=await run(adb,['-s',device,'shell','su','0','tc','qdisc','show','dev',iface]);if(queue.stdout.includes('qdisc netem 7a1a:'))await run(adb,['-s',device,'shell','su','0','tc','qdisc','del','dev',iface,'root','handle','7a1a:']);}
  if(served)try{await sudoServe(['--https=8443','off'])}catch(error){cleanupError=error}
  if(!animationExisted)await fs.unlink(animation).catch(()=>{});
  await fs.unlink(credentials).catch(()=>{});await run(adb,['-s',device,'shell','rm','-f',external]).catch(()=>{});

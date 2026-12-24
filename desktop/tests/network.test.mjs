@@ -4,7 +4,9 @@ import {execFileSync} from 'node:child_process';
 test('private bundled core owns a distinct socket and state, not system daemon',async()=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'tars-network-poc-'));let options;
  const core=new NetworkCore({binary:process.execPath,stateDirectory:root,platform:'linux',supervisorFactory:value=>(options=value,{stop:async()=>{}})});
- try{await core.prepare({userspace:true});assert.equal(options.executable,process.execPath);assert.equal(options.args.includes('--tun=userspace-networking'),true);assert.equal(core.socket,path.join(root,'tailscaled.sock'));assert.equal(options.args.some(value=>value.includes('/var/run/tailscale')),false);}finally{await core.stop();await fs.rm(root,{recursive:true,force:true});}
+ try{await core.prepare({userspace:true});assert.equal(options.executable,process.execPath);assert.equal(options.args.includes('--tun=userspace-networking'),true);assert.equal(core.socket,path.join(root,'tailscaled.sock'));assert.equal(options.args.some(value=>value.includes('/var/run/tailscale')),false);
+  assert.ok(options.args.includes('--statedir='+root));assert.equal(options.env.TS_LOGS_DIR,path.join(root,'logs'));assert.equal(options.env.TS_NO_LOGS_NO_SUPPORT,'true');
+ }finally{await core.stop();await fs.rm(root,{recursive:true,force:true});}
 });
 test('bounded local API uses only known product endpoints',async()=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'tars-network-api-'));const core=new NetworkCore({binary:process.execPath,stateDirectory:root});

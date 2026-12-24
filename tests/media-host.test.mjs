@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {MediaHost} from '../src/media-host.mjs';
 const valid={type:'offer',sdp:'test-sdp',candidates:[]};
+test('media statistics are restricted to the current lease and omit internal peer identities',async()=>{
+ const media=new MediaHost({});media.peers.set('owned','lease-a');media.peers.set('foreign','lease-b');
+ media.request=async()=>({streams:[{peerId:'owned',preset:[1280,720,24]},{peerId:'foreign',preset:[1920,1080,30]}]});
+ assert.deepEqual(await media.statistics('lease-a'),{streams:[{preset:[1280,720,24]}]});assert.deepEqual(await media.statistics('unknown'),{streams:[]});await media.close();
+});
 test('obsolete media offer is closed before the response reaches the new desktop',async()=>{
  const media=new MediaHost({});media.start=async()=>{};let current=true,release;const entered=new Promise(resolve=>release=resolve);let deliver;
  const response=new Promise(resolve=>deliver=resolve),calls=[];

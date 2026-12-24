@@ -27,7 +27,14 @@ export class WorkstationHost {
   if(this.platform==='win32'&&process.platform==='win32')await privateWindowsDirectory(this.stateDirectory);
   else if(this.platform!=='win32')await fs.chmod(this.stateDirectory,0o700);
   const file=path.join(this.stateDirectory,'workstation.json');
-  try{this.config=JSON.parse(await fs.readFile(file,'utf8'))}catch(error){if(error.code!=='ENOENT')throw new Error('电脑服务配置损坏，原配置保留；请修复后启动');this.config={host:'127.0.0.1',port:this.port,roots:[os.homedir()],desktopDisplay:this.platform==='win32'?'windows':process.env.DISPLAY||null};await fs.writeFile(file,JSON.stringify(this.config),{mode:0o600,flag:'wx'});}
+  try{this.config=JSON.parse(await fs.readFile(file,'utf8'))}catch(error){
+   if(error.code!=='ENOENT')throw new Error('电脑服务配置损坏，原配置保留；请修复后启动');
+   let existing={};try{existing=JSON.parse(await fs.readFile(path.join(this.root,'config.json'),'utf8'))}catch(error){if(error.code!=='ENOENT')throw new Error('现有工作台配置损坏，原配置保留');}
+   // Reuse only execution metadata. Never copy a pairing key, VPN state or model credentials.
+   const execution={};for(const name of ['codexHome','codexExecutable','codexAppSocket','codexAppContextThreadId'])if(typeof existing[name]==='string')execution[name]=existing[name];
+   this.config={...execution,host:'127.0.0.1',port:this.port,roots:Array.isArray(existing.roots)&&existing.roots.length?existing.roots:[os.homedir()],desktopDisplay:this.platform==='win32'?'windows':process.env.DISPLAY||null};
+   await fs.writeFile(file,JSON.stringify(this.config),{mode:0o600,flag:'wx'});
+  }
   this.validateConfig(this.config);
   const identity=path.join(this.stateDirectory,'access-token');
   try{this.token=(await fs.readFile(identity,'utf8')).trim()}catch(error){if(error.code!=='ENOENT')throw error;this.token=randomBytes(32).toString('hex');await fs.writeFile(identity,this.token,{mode:0o600,flag:'wx'});}
@@ -42,18 +49,19 @@ export class WorkstationHost {
  validateConfig(config){
   if(!config||config.host!=='127.0.0.1'||config.port!==this.port||!Array.isArray(config.roots)||config.roots.length<1||config.roots.length>20||config.roots.some(value=>typeof value!=='string'||!path.isAbsolute(value)))throw new Error('电脑服务配置无效');
  }
- async configure({directory,mediaPython,display}={}){
+ async configure({directory,mediaPython,display,codexContext}={}){
   await this.prepare();
   if(this.supervisor.phase!=='stopped')throw new Error('请先停止电脑服务再修改配置');
   const next={...this.config};
   if(directory!=null){if(typeof directory!=='string'||!path.isAbsolute(directory)||(await fs.stat(directory)).isDirectory()!==true)throw new Error('请选择存在的工作目录');next.roots=[directory];}
   if(mediaPython!=null){if(typeof mediaPython!=='string'||!path.isAbsolute(mediaPython)||!(await fs.stat(mediaPython)).isFile())throw new Error('媒体运行时不可用');next.mediaPython=mediaPython;}
   if(display!=null){if(this.platform==='linux'&&!/^:\d+$/.test(display))throw new Error('图形会话标识无效');next.desktopDisplay=display;}
+  if(codexContext!=null){if(typeof codexContext!=='string'||!/^\w[\w-]{7,99}$/.test(codexContext))throw new Error('请输入有效的本机 Codex 工作上下文 ID');next.codexAppContextThreadId=codexContext;}
   this.validateConfig(next);
   const file=path.join(this.stateDirectory,'workstation.json');await fs.writeFile(file+'.tmp',JSON.stringify(next),{mode:0o600});await fs.rename(file+'.tmp',file);this.config=next;
   return this.publicConfig();
  }
- publicConfig(){return {port:this.port,directories:this.config?.roots||[],display:this.config?.desktopDisplay||null,mediaConfigured:!!this.config?.mediaPython};}
+ publicConfig(){return {port:this.port,directories:this.config?.roots||[],display:this.config?.desktopDisplay||null,mediaConfigured:!!this.config?.mediaPython,codexConfigured:!!this.config?.codexAppContextThreadId};}
  async start(){await this.prepare();this.stopping=false;this.supervisor.start();const deadline=Date.now()+15000;
   while(Date.now()<deadline&&!this.stopping){if(this.supervisor.phase==='failed')break;try{const result=await this.request('GET','api/health');await this.request('GET','api/tasks/receipt?requestId=companion-readiness-check');if(result.ok===true)return this.status()}catch{}await new Promise(resolve=>setTimeout(resolve,100));}
   throw new Error('电脑工作服务未就绪，请查看连接状态后重试');

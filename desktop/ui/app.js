@@ -11,10 +11,10 @@ function render(page){content.replaceChildren();status.textContent='';
  if(page==='settings'||page==='desktop'){
   const fields=document.createElement('div');fields.className='fields';
   const field=(label,type='text')=>{const wrapper=document.createElement('label');wrapper.textContent=label;const input=document.createElement('input');input.type=type;wrapper.append(input);fields.append(wrapper);return input;};
-  const directory=field('电脑工作目录'),runtime=field('媒体 Python 运行时完整路径');
+  const directory=field('电脑工作目录'),runtime=field('媒体 Python 运行时完整路径'),context=field('本机 Codex 工作上下文 ID');
   const mediaNote=document.createElement('p');mediaNote.textContent='此阶段媒体运行时尚需指定；最终安装器必须随包提供，不能以本页面替代一体化交付。';fields.append(mediaNote);card.append(fields);
   buttons.append(action('停止电脑工作服务',()=>window.tars.stopWorkstation()),action('重启电脑工作服务',()=>window.tars.restartWorkstation()),
-   action('保存工作服务配置',()=>window.tars.configureWorkstation({...directory.value?{directory:directory.value}:{},...runtime.value?{mediaPython:runtime.value}:{}})),
+   action('保存工作服务配置',()=>window.tars.configureWorkstation({...directory.value?{directory:directory.value}:{},...runtime.value?{mediaPython:runtime.value}:{},...context.value?{codexContext:context.value}:{}})),
    action('显示电脑配对密钥',async()=>{const key=await window.tars.workstationPairingKey();let output=card.querySelector('.pairing-key');if(!output){output=document.createElement('input');output.className='pairing-key';output.type='password';output.readOnly=true;output.setAttribute('aria-label','电脑配对密钥');card.append(output);}output.value=key;return {ready:true,note:'密钥保存在密码框中，可选择复制，切换页面后隐藏'};}));
   return;
  }

@@ -127,6 +127,14 @@ export class MediaHost {
     return {ok: true};
   }
 
+  async statistics(lease) {
+    if (this.closed || ![...this.peers.values()].includes(lease)) return {streams: []};
+    const response = await this.request('/health', undefined, 3000);
+    return {streams: (Array.isArray(response.streams) ? response.streams : [])
+      .filter(row => this.peers.get(row.peerId) === lease)
+      .map(({peerId, ...value}) => value)};
+  }
+
   revoke(lease) {
     this.epochs.delete(lease);
     for (const [peerId, key] of this.peers) if (key === lease) this.closePeer(peerId, lease).catch(() => {});
