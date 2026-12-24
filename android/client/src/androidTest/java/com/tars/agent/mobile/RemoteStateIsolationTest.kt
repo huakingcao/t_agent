@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Own loopback protocol fixture: controlled late responses and real HTTP calls. */
 class RemoteStateIsolationTest {
-    private class Fixture(val response: (String) -> String) : AutoCloseable {
+    private class Fixture(val onRequest:(String,String)->Unit={_,_->},val response: (String) -> String) : AutoCloseable {
         val socket=ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"))
         val workers=Executors.newFixedThreadPool(4)
         val accepting=Thread {
@@ -32,7 +32,9 @@ class RemoteStateIsolationTest {
             require(length in 0..100000)
             var remaining=length
             val buffer=CharArray(8192)
-            while(remaining>0){val count=input.read(buffer,0,minOf(buffer.size,remaining));require(count>0);remaining-=count}
+            val body=StringBuilder()
+            while(remaining>0){val count=input.read(buffer,0,minOf(buffer.size,remaining));require(count>0);body.append(buffer,0,count);remaining-=count}
+            onRequest(path,body.toString())
             val bytes=response(path).toByteArray(Charsets.UTF_8)
             it.getOutputStream().apply {
                 write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray());write(bytes);flush()
@@ -107,5 +109,27 @@ class RemoteStateIsolationTest {
             assertTrue(received.await(5,TimeUnit.SECONDS));reading.cancelAndJoin()
             assertTrue("Cancellation must close the connection without waiting 60 seconds",disconnected.await(2,TimeUnit.SECONDS))
         }finally{server.close();worker.join(6000)}
+    }
+    @Test fun desktopCloseCarriesControllerAndSequenceAfterOwnerCancellation()=runBlocking {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
+        val opened=java.util.concurrent.atomic.AtomicReference<org.json.JSONObject>()
+        val closed=java.util.concurrent.atomic.AtomicReference<org.json.JSONObject>()
+        val closedLatch=CountDownLatch(1)
+        Fixture(onRequest={path,body->
+            if(path=="/api/remote/open")opened.set(org.json.JSONObject(body))
+            if(path=="/api/remote/close"){closed.set(org.json.JSONObject(body));closedLatch.countDown()}
+        }) {path->if(path=="/api/remote/open")"{\"threadId\":\"desktop\",\"lease\":\"owned-lease\",\"password\":\"private\"}" else "{}"}.use {fixture->
+            val desktop=DesktopStream(HostGateway(context,fixture.endpoint),scope)
+            try {
+                desktop.open("desktop")
+                withTimeout(5000){while(desktop.state.value.lease==null)delay(10)}
+                desktop.close();scope.cancel()
+                assertTrue("Cleanup must outlive the cancelled UI scope",closedLatch.await(5,TimeUnit.SECONDS))
+                assertEquals(opened.get().getString("controllerId"),closed.get().getString("controllerId"))
+                assertEquals(opened.get().getLong("seq"),closed.get().getLong("seq"))
+                assertEquals("owned-lease",closed.get().getString("lease"))
+            }finally{desktop.close();scope.cancel()}
+        }
     }
 }

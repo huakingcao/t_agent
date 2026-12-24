@@ -84,7 +84,7 @@ Android真实官方Go核心的服务注册、重复启动、手动停止、系�
 - 手机 harness：11项仪器测试通过，新增200KB命令输出溢出、命令启动前停止和32任务队列上限；超限不会保存下一条消息。工具启动握手先登记PID，再放行命令，输出溢出明确失败。测试创建的记录与文件在测试结束后清理。证据：私有运行目录 `phone-bounds-poc.log`。
 - 开发机状态：旧历史/模型迟到响应、忙碌状态计数、快速重复创建、多电脑独立状态通过仪器测试。修改目录立即使旧catalog失效，正在提交的创建/回执操作不会并发修改pending。证据：`state-isolation-poc.log`。
 - 可取消HTTP：真实loopback socket在读取取消后关闭，不等待60秒读取超时。坐标变换覆盖横竖视口、源像素反向映射、留白拒绝输入、缩放锚点、平移边界和分辨率变化使旧手势失效；共6项仪器测试通过。数学组件尚未接入最终远程桌面界面，不能据此宣称触摸端到端验收。证据：`geometry-cancellation-poc.log`。
-- 远程关闭协议：客户端发送controllerId/seq/lease，并在页面scope取消后用5秒有界清理释放；服务端支持匹配lease的旧客户端关闭，并为先到的cancel保留序号墓碑，拒绝迟到open。7项服务端回归通过；客户端关闭的真实桌面输入与按键释放尚需联合验证。
+- 远程关闭协议：客户端发送controllerId/seq/lease，并在页面scope取消后用5秒有界清理释放；服务端支持匹配lease的旧客户端关闭，并为先到的cancel保留序号墓碑，拒绝迟到open。7项服务端回归通过；Android的真实HTTP fixture确认取消页面scope后仍发送完整关闭参数，连同状态测试共4项通过（`desktop-close-client-poc.log`）。真实桌面输入与按键释放尚需联合验证。
 - 本轮主服务测试68项：66通过、2项Windows专属跳过。电脑核心6项通过。这不包含Windows真实安装、桌面捕获或锁屏验证。
 - 新增真实Android私网验收测试：校验实际VPN、MagicDNS、证书验证的HTTPS、历史/模型读取及停止重启；尚未执行。临时节点 `tars-agent-acceptance-android` 停在最终网络授权按钮，未加入，不能将其标为VPN或DERP通过。
 
