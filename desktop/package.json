@@ -38,7 +38,8 @@
         },
         {
           "from": "install",
-          "to": "tars-install"
+          "to": "tars-install",
+          "filter": ["**/*", "!**/__pycache__/**", "!test_*.py"]
         }
       ]
     },
@@ -55,7 +56,8 @@
         },
         {
           "from": "install",
-          "to": "tars-install"
+          "to": "tars-install",
+          "filter": ["**/*", "!**/__pycache__/**", "!test_*.py"]
         }
       ]
     }

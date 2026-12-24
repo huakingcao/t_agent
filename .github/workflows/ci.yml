@@ -86,6 +86,9 @@ jobs:
       - name: Verify Linux service unit grammar
         if: runner.os == 'Linux'
         run: node scripts/test-desktop-service-plan.mjs
+      - name: Verify bounded Linux update extraction
+        if: runner.os == 'Linux'
+        run: python desktop/install/test_extract_linux_update.py
       - name: Initialize a fresh portable checkout
         run: node scripts/setup.mjs
       - name: Parse PowerShell deployment scripts

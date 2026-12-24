@@ -55,3 +55,4 @@ __pycache__/
 *.pyc
 
 !docs/phone-provider-protocol.md
+!docs/delivery-exit-criteria.md
