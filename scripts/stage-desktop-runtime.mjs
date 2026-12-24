@@ -34,7 +34,7 @@ if(process.platform==='win32')names.networkBridge='network/tars-agent-core-bridg
 if(process.platform==='win32')names.networkDriver='network/wintun.dll';
 if(process.platform==='win32'){
  const capture=path.join(root,'.state/windows-capture-runtime');
- const captureBuild=JSON.parse(await fs.readFile(path.join(capture,'build.json'),'utf8'));
+ const captureBuild=JSON.parse((await fs.readFile(path.join(capture,'build.json'),'utf8')).replace(/^\uFEFF/,''));
  const pin=JSON.parse(await fs.readFile(path.join(root,'config/windows-capture.json'),'utf8'));
  if(captureBuild.commit!==pin.commit||captureBuild.source!==pin.repository)throw new Error('Windows capture source pin mismatch');
  for(const entry of captureBuild.files){
