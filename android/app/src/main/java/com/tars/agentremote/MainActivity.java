@@ -47,6 +47,35 @@ public final class MainActivity extends Activity {
   Dialog activeDialog;
   final Set<Dialog> dialogs = new LinkedHashSet<>();
   private DesktopSession desktop;
+  private NativeLocalAgent localAgent;
+  private String localAttachmentSession, localExportPath;
+
+  void localContent(View view) { content.removeAllViews();content.addView(view,new FrameLayout.LayoutParams(-1,-1)); }
+  void pickLocalAttachment(String id) {
+    localAttachmentSession=id;
+    Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+    startActivityForResult(intent,7001);
+  }
+  void exportLocalFile(String path) {
+    localExportPath=path;
+    Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,new File(path).getName());
+    startActivityForResult(intent,7002);
+  }
+  @Override protected void onActivityResult(int code,int result,Intent data) {
+    super.onActivityResult(code,result,data);
+    if(result!=RESULT_OK||data==null||data.getData()==null)return;
+    Uri uri=data.getData();LocalAgentEngine engine=LocalAgentEngine.get(this);
+    if(code==7001) {String id=localAttachmentSession;
+      work(() -> {
+        String name="attachment-"+System.currentTimeMillis()+".txt";
+        try(android.database.Cursor cursor=getContentResolver().query(uri,null,null,null,null)) {if(cursor!=null&&cursor.moveToFirst()){int i=cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);if(i>=0)name=cursor.getString(i);}}
+        name=new File(name).getName().replaceAll("[^\\p{L}\\p{N}._-]","_");
+        if(name.isEmpty()||name.equals(".")||name.equals(".."))name="attachment-"+System.currentTimeMillis()+".txt";File target=engine.resolve(name,false);if(target.exists())target=engine.resolve(System.currentTimeMillis()+"-"+name,false);int total=0;
+        try(java.io.InputStream in=getContentResolver().openInputStream(uri);java.io.OutputStream out=new java.io.FileOutputStream(target)) {byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){total+=n;if(total>2*1024*1024){target.delete();throw new Exception("手机本地附件限制2MB");}out.write(buffer,0,n);}}
+        return target.getPath();
+      },path -> {if(localAgent!=null&&id!=null&&id.equals(localAgent.current)) localAgent.input.append("\n请读取手机本地附件："+path);toast("附件已复制到手机工作目录");},e->toast(e.getMessage()));
+    } else if(code==7002) {String path=localExportPath;work(()->{File source=engine.resolve(path,true);try(java.io.InputStream in=new java.io.FileInputStream(source);java.io.OutputStream out=getContentResolver().openOutputStream(uri)){byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);}return true;},ok->toast("手机本地文件已导出"),e->toast(e.getMessage()));}
+  }
   private final Runnable hideNotice =
       () -> {
         if (notice != null) notice.setVisibility(View.GONE);
@@ -55,7 +84,7 @@ public final class MainActivity extends Activity {
       () -> {
         if (!resumed || disposed) return;
         if (chatId != null && chatCursor == null && page.equals("会话")) loadChat(chatId, false);
-        else if (status == null) refresh();
+        else if (status == null && !page.equals("手机本地Agent")) refresh();
         schedulePoll();
       };
 
@@ -158,8 +187,8 @@ public final class MainActivity extends Activity {
     content = new FrameLayout(this);
     root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
     navigation = ui.actions();
-    for (String name : new String[] {"工作台", "会话", "文件", "桌面", "设置"})
-      ui.action(navigation, ui.button(name, () -> navigate(name)));
+    for (String name : new String[] {"工作台", "会话", "文件", "桌面", "本地"})
+      ui.action(navigation, ui.button(name, () -> navigate(name.equals("本地")?"手机本地Agent":name)));
     root.addView(navigation);
     setContentView(root);
     if (Build.VERSION.SDK_INT >= 33)
@@ -245,16 +274,18 @@ public final class MainActivity extends Activity {
   }
 
   private void navigate(String name) {
+    if(localAgent!=null)localAgent.dispose();
     generation++;
     chatId = null;
     page = name;
     closeDialog();
-    render();
+    if(name.equals("手机本地Agent")&&localAgent!=null&&localAgent.current!=null)localAgent.open(localAgent.current);else render();
     if (name.equals("会话")) loadSessions();
     if (name.equals("文件") && status != null) files(directory == null ? rootDirectory() : directory);
   }
 
   private void render() {
+    if(page.equals("手机本地Agent")) {if(localAgent==null)localAgent=new NativeLocalAgent(this);if(localAgent.current==null)localAgent.list();return;}
     if (page.equals("设置")) {
       renderSettings();
       return;
@@ -303,7 +334,7 @@ public final class MainActivity extends Activity {
                       && result.optJSONObject("codexApp").optBoolean("connected")
                   ? "开发机在线"
                   : "已配对 · Codex 未连接");
-          if (current == generation) render();
+          if (current == generation && !page.equals("手机本地Agent")) render();
           if (page.equals("工作台") || page.equals("会话")) loadSessions();
         },
         error -> {
@@ -316,17 +347,8 @@ public final class MainActivity extends Activity {
                       && ((WorkspaceClient.Failure) error).status == 401
                   ? "需要配对"
                   : "连接失败 · 重试");
-          if (current == generation) render();
-          if (error instanceof WorkspaceClient.Failure
-              && ((WorkspaceClient.Failure) error).status == 401
-              && store.cookie().isEmpty()
-              && !pairingPrompted
-              && activeDialog == null
-              && page.equals("工作台")) {
-            pairingPrompted = true;
-            pair();
-          }
-          toast(error.getMessage());
+          if (current == generation && !page.equals("手机本地Agent")) render();
+          if (!page.equals("手机本地Agent")) toast(error.getMessage());
           if (failures >= 3 && !store.cookie().isEmpty()) recover(false, null);
         });
   }
@@ -338,8 +360,9 @@ public final class MainActivity extends Activity {
 
   private void home() {
     LinearLayout body = ui.column();
-    ui.add(body, ui.title("让工作，继续向前。"));
-    ui.add(body, ui.text("原生 Android 客户端 · 工作机执行", 14));
+    ui.add(body, ui.title("三个工作空间"));
+    ui.add(body,ui.button("手机本地 Agent · DeepSeek / GLM",()->navigate("手机本地Agent")));
+    ui.add(body, ui.text("开发机任务 · 远程桌面 · 手机本地Agent，执行环境与Key独立", 14));
     LinearLayout hero = ui.card();
     ui.add(hero, ui.title("从这里，开始下一项工作"));
     ui.add(hero, ui.text("保留原有 Codex 会话、模型、权限与本机技能。", 16));
@@ -749,6 +772,7 @@ public final class MainActivity extends Activity {
               refresh();
             }));
     ui.add(body, ui.text("当前端点的配对与草稿独立保存。任务及全部工具在工作机运行。", 15));
+    ui.add(body, ui.button("手机本地Agent模型与Key",()->{if(localAgent==null)localAgent=new NativeLocalAgent(this);localAgent.configure();}));
     ui.add(body, ui.button("工作台配对", this::pair));
     ui.add(body, ui.button("工作服务状态", () -> recover(false, null)));
     ui.add(
@@ -1048,6 +1072,9 @@ public final class MainActivity extends Activity {
         },
         error -> toast(error.getMessage()));
   }
+
+  void fullscreenQuality() { if(desktop != null) desktop.qualitySheet(); }
+  void fullscreenDisplay() { if(desktop != null) desktop.displaySheet(); }
 
   private void openDesktop(String id) {
     closeDialog();
@@ -1517,7 +1544,7 @@ public final class MainActivity extends Activity {
     activeDialog = null;
   }
 
-  private void confirm(String title, String body, Runnable action) {
+  void confirm(String title, String body, Runnable action) {
     LinearLayout panel = ui.column();
     ui.add(panel, ui.title(title));
     ui.add(panel, ui.text(body, 16));
@@ -1565,8 +1592,11 @@ public final class MainActivity extends Activity {
   }
 
   private void back() {
+    if(page.equals("手机本地Agent")&&localAgent!=null&&localAgent.current!=null&&dialogs.isEmpty()) {localAgent.list();return;}
     if (desktop != null && desktop.fullscreen != null) {
-      desktop.fullscreen.close();
+      Dialog top = null;for(Dialog dialog : dialogs) top = dialog;
+      if(top != null && top != desktop.dialog) {top.cancel();return;}
+      if (!desktop.fullscreen.back()) desktop.fullscreen.close();
       return;
     }
     if (!dialogs.isEmpty()) {
@@ -1592,6 +1622,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onDestroy() {
     disposed = true;
+    if(localAgent!=null)localAgent.dispose();
     closeDialog();
     handler.removeCallbacksAndMessages(null);
     api.close();

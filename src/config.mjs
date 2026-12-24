@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import {platformDefaults} from './platform.mjs';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-export const APP_VERSION = '0.2.2';
+export const APP_VERSION = '0.3.0';
 export async function loadConfig() {
   const state = path.join(ROOT, '.state');
   await fs.mkdir(state, { recursive: true, mode: 0o700 });

@@ -37,3 +37,18 @@ tests/fixtures/generated-*.pdf
 
 # Defensive exclusion for a disposable Tailscale test state filename.
 mem
+
+!docs/rebuild-architecture.md
+!docs/acceptance-0.3.0.md
+
+!docs/new-client-architecture.md
+!docs/new-client-feasibility.md
+!docs/new-client-acceptance.md
+!docs/adr/
+!docs/adr/*.md
+
+android/network-core/libs/
+
+desktop/dist/
+__pycache__/
+*.pyc

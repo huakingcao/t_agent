@@ -13,6 +13,7 @@ import org.json.*;
 final class WorkspaceClient implements AutoCloseable {
   static final class Failure extends IOException {
     final int status;
+    boolean taskNotStarted;
 
     Failure(int status, String message) {
       super(message);
@@ -147,12 +148,16 @@ final class WorkspaceClient implements AutoCloseable {
       }
       if (status < 200 || status >= 300) {
         String message = status == 401 ? "配对已过期，请重新连接开发机" : "开发机请求失败（" + status + "）";
+        boolean taskNotStarted = false;
         try {
-          message =
-              new JSONObject(new String(bytes, StandardCharsets.UTF_8)).optString("error", message);
+          JSONObject failure = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+          taskNotStarted = failure.optBoolean("taskNotStarted");
+          message = failure.optString("error", message);
         } catch (Exception ignored) {
         }
-        throw new Failure(status, message);
+        Failure failure = new Failure(status, message);
+        failure.taskNotStarted = taskNotStarted;
+        throw failure;
       }
       if (path.equals("api/login")) {
         String header = connection.getHeaderField("Set-Cookie");

@@ -466,12 +466,14 @@ public class NativeClientTest {
       visualShot("desktop-controls");
       click("关闭");
       click("全屏");
-      node("退出全屏");
+      node("全屏操作菜单");
       visualShot("fullscreen");
+      click("全屏操作菜单");
       click("输入");
       node("填入原始输入框");
       visualShot("fullscreen-input");
       click("返回画面");
+      click("全屏操作菜单");
       click("退出全屏");
       node("全屏");
       click("关闭");
@@ -520,6 +522,33 @@ public class NativeClientTest {
       instrumentation.runOnMainSync(() -> activity.openChat("native-fixture-thread"));
       node("重试读取");
       visualShot("history-error");
+      click("工作台");
+      click("手机本地 Agent · DeepSeek / GLM");
+      node("手机本地 Agent");
+      visualShot("local-list");
+      click("本地模型与Key");
+      node("手机本地模型与API Key");
+      visualShot("local-provider");
+      click("关闭");
+      LocalAgentEngine local=LocalAgentEngine.get(activity);
+      local.providers.save("deepseek","deepseek-flash","LOCAL_VISUAL_TEST_KEY");
+      JSONObject localSession=local.create("deepseek","ask");
+      String localId=localSession.getString("id");
+      NativeLocalAgent localUi=(NativeLocalAgent)field("localAgent");
+      instrumentation.runOnMainSync(()->localUi.open(localId));
+      node("手机本地任务输入");
+      visualShot("local-chat");
+      click("本地工作目录");
+      node("手机本地工作目录");
+      visualShot("local-files");
+      click("关闭");
+      LocalAgentEngine.Run pending=new LocalAgentEngine.Run();
+      pending.approval=new JSONObject().put("name","write_file").put("arguments",new JSONObject().put("path","sample.txt").put("text","preview approval"));
+      local.runs.put(localId,pending);
+      try{
+        click("本地审批");node("手机本地工具审批");visualShot("local-approval");click("拒绝本地执行");
+      }finally{local.runs.remove(localId);}
+
     } finally {
       finish();
       fixture("normal");
@@ -660,6 +689,40 @@ public class NativeClientTest {
   }
 
   @Test
+  public void nativeRejectedTaskCanEditAndLegacyRequestCanRelease() throws Exception {
+    fixture("reject-task");launch();
+    try {
+      NativeStore store=(NativeStore)field("store");
+      click("发起新任务");node("native-test");text("任务内容","OLD_REJECTED");click("创建任务");
+      node("工作目录不存在\n任务未创建，草稿已保留。修改后可重新创建。");assertNull(store.pending());
+      text("任务内容","CURRENT_EDITED");fixture("normal");click("创建任务");node("任务已由开发机接收 · native-test");
+      assertEquals("CURRENT_EDITED",stats().optString("lastPrompt"));assertNull(store.pending());click("关闭");Thread.sleep(300);
+      store.put("pending",new JSONObject().put("requestId","legacy-request-001").put("directory","/missing").put("prompt","OLD").toString());
+      store.put("taskDraft","CURRENT_AFTER_LEGACY");click("发起新任务");node("native-test");click("解除失败请求并保留草稿");
+      node("旧请求已解除，草稿保留；使用当前目录和内容创建新任务");assertNull(store.pending());assertEquals("CURRENT_AFTER_LEGACY",store.get("taskDraft"));
+      click("创建任务");node("任务已由开发机接收 · native-test");assertEquals("CURRENT_AFTER_LEGACY",stats().optString("lastPrompt"));
+    } finally {finish();fixture("normal");}
+  }
+
+  @Test
+  public void nativeFullscreenControlsCollapseAndNeverCoverBrowsing() throws Exception {
+    fixture("normal");launch();
+    try {
+      click("桌面");click("开发机实时桌面");node("桌面原始输入框");Thread.sleep(1800);click("全屏");node("全屏操作菜单");
+      android.view.View overlay=activity.findViewById(android.R.id.content);
+      final android.view.View[] menu={null};
+      instrumentation.runOnMainSync(() -> menu[0]=overlay.findViewWithTag("fullscreen-controls"));
+      assertNotNull(menu[0]);assertEquals(android.view.View.GONE,menu[0].getVisibility());
+      click("全屏操作菜单");node("退出全屏");assertEquals(android.view.View.VISIBLE,menu[0].getVisibility());
+      assertTrue("Expanded menu uses at most one third of screen",menu[0].getHeight()<=overlay.getHeight()/3+2);
+      Thread.sleep(5000);assertEquals(android.view.View.GONE,menu[0].getVisibility());
+      click("全屏操作菜单");call("back",new Class[]{});assertEquals(android.view.View.GONE,menu[0].getVisibility());node("全屏操作菜单");
+      click("全屏操作菜单");click("输入");node("填入原始输入框");call("back",new Class[]{});node("全屏操作菜单");
+      call("back",new Class[]{});node("全屏");
+    }finally{finish();}
+  }
+
+  @Test
   public void nativeTaskSelectionAndLostReceiptNeverDuplicate() throws Exception {
     fixture("lost-response");
     launch();
@@ -680,7 +743,7 @@ public class NativeClientTest {
       while (stats().optInt("creates") != 1 && System.currentTimeMillis() < end) Thread.sleep(100);
       assertEquals(1, stats().optInt("creates"));
       click("核查原请求");
-      node("原任务已接收");
+      node("原任务已接收，可继续创建新任务");
       assertNull(store.pending());
       assertEquals(1, stats().optInt("creates"));
     } finally {
@@ -874,7 +937,7 @@ public class NativeClientTest {
       fullLease.setAccessible(true);
       String preservedLease = (String) fullLease.get(desktop);
       click("全屏");
-      node("退出全屏");
+      node("全屏操作菜单");
       Field fullViewport = desktop.getClass().getDeclaredField("viewport");
       fullViewport.setAccessible(true);
       NativeDesktopView expanded = (NativeDesktopView) fullViewport.get(desktop);
@@ -882,6 +945,7 @@ public class NativeClientTest {
       assertTrue("Fullscreen expands the native viewport", expanded.getHeight() > 1500);
       assertSame(client, source.get(desktop));
       assertEquals(preservedLease, fullLease.get(desktop));
+      click("全屏操作菜单");
       click("输入");
       node("填入原始输入框");
       long keyboardEnd = System.currentTimeMillis() + 6000;
@@ -912,6 +976,7 @@ public class NativeClientTest {
           "Fullscreen input remains above the keyboard",
           fillBounds.bottom <= activity.getResources().getDisplayMetrics().heightPixels - ime);
       click("返回画面");
+      click("全屏操作菜单");
       click("退出全屏");
       node("全屏");
       assertSame(client, source.get(desktop));

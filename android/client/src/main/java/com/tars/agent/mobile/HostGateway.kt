@@ -1,0 +1,131 @@
+package com.tars.agent.mobile
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.IOException
+import java.security.KeyStore
+import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+class HostFailure(val status: Int, val notStarted: Boolean, message: String) : IOException(message)
+
+/** Workstation identity is deliberately independent of the phone model module. */
+class HostGateway(context: Context, private val fixedEndpoint: String? = null) {
+    private val preferences = context.getSharedPreferences("mobile-host-v3", 0)
+    val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(false).followSslRedirects(false).pingInterval(15, TimeUnit.SECONDS).build()
+    var endpoint: String
+        get() = fixedEndpoint ?: preferences.getString("endpoint", DEFAULT_HOST)!!
+        private set(value) { check(preferences.edit().putString("endpoint", value).commit()) }
+    companion object {
+        private val keyLock=Any()
+        const val DEFAULT_HOST = "https://tars-system-product-name.tail83106a.ts.net/"
+    }
+    private fun key(): SecretKey = synchronized(keyLock) {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val alias = "mobile-workstation-v3"
+        if (!store.containsAlias(alias)) KeyGenerator.getInstance("AES", "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            generateKey()
+        }
+        store.getKey(alias, null) as SecretKey
+    }
+    fun cookie(): String {
+        val raw = preferences.getString("cookie:$endpoint", "")!!
+        if (raw.isEmpty()) return ""
+        return try {
+            val parts = raw.split(':')
+            Cipher.getInstance("AES/GCM/NoPadding").run {
+                init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
+                String(doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), Charsets.UTF_8)
+            }
+        } catch (e: Exception) { throw IOException("开发机配对身份无法解密，请重新配对") }
+    }
+    private fun saveCookie(value: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+        val encoded = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
+            Base64.encodeToString(cipher.doFinal(value.toByteArray()), Base64.NO_WRAP)
+        check(preferences.edit().putString("cookie:$endpoint", encoded).commit())
+    }
+    fun changeHost(value: String) {
+        check(fixedEndpoint == null) { "固定电脑连接不能更改目标，请添加新电脑" }
+        val url = java.net.URI(value.trim())
+        require(url.userInfo == null && url.query == null && url.fragment == null && (url.path.isNullOrEmpty() || url.path == "/")) { "请输入完整工作机根地址" }
+        require((url.scheme == "https" && url.host?.endsWith(".ts.net") == true) ||
+            (BuildConfig.DEBUG && url.scheme == "http" && url.host == "127.0.0.1")) { "工作机必须使用Tailscale HTTPS地址" }
+        endpoint = value.trim().trimEnd('/') + "/"
+    }
+    private suspend fun <T> execute(request: Request, read: (Response)->T): T = suspendCancellableCoroutine { continuation ->
+        val call=client.newCall(request)
+        continuation.invokeOnCancellation {call.cancel()}
+        call.enqueue(object:Callback {
+            override fun onFailure(call:Call,error:IOException){if(continuation.isActive)continuation.resumeWithException(error)}
+            override fun onResponse(call:Call,response:Response){
+                response.use {
+                    if(!continuation.isActive)return
+                    try {val value=read(it);if(continuation.isActive)continuation.resume(value)}
+                    catch(error:Exception){if(continuation.isActive)continuation.resumeWithException(error)}
+                }
+            }
+        })
+    }
+    suspend fun pair(token: String) = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(endpoint + "api/login")
+            .post(JSONObject().put("token", token).toString().toRequestBody("application/json".toMediaType())).build()
+        execute(request) { response ->
+            if (!response.isSuccessful) throw HostFailure(response.code, false, "工作台配对失败，请检查密钥和地址")
+            val cookie = response.header("Set-Cookie")?.substringBefore(';') ?: throw IOException("工作台未返回配对身份")
+            require(cookie.matches(Regex("happy_core=[a-f0-9]{64}"))) { "工作台身份格式错误" }
+            saveCookie(cookie)
+        }
+    }
+    suspend fun json(path: String, body: JSONObject? = null): Any = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(endpoint + path).header("Cookie", cookie())
+        body?.let { request.post(it.toString().toRequestBody("application/json".toMediaType())) }
+        execute(request.build()) { response ->
+            val stream = response.body?.byteStream() ?: throw IOException("工作台返回为空")
+            val bytes = stream.readBounded(8 * 1024 * 1024)
+            val value = try { org.json.JSONTokener(String(bytes, Charsets.UTF_8)).nextValue() }
+            catch (e: Exception) { throw IOException("工作台返回格式错误，可重试读取") }
+            if (!response.isSuccessful) throw HostFailure(response.code, (value as? JSONObject)?.optBoolean("taskNotStarted") == true,
+                (value as? JSONObject)?.optString("error", "工作台请求失败（${response.code}）") ?: "工作台请求失败（${response.code}）")
+            value
+        }
+    }
+    suspend fun bytes(path: String, limit: Int = 24 * 1024 * 1024): ByteArray = withContext(Dispatchers.IO) {
+        execute(Request.Builder().url(endpoint + path).header("Cookie", cookie()).build()) { response ->
+            if (!response.isSuccessful) throw IOException("文件下载失败（${response.code}）")
+            response.body!!.byteStream().readBounded(limit)
+        }
+    }
+    fun draft(id: String) = preferences.getString("draft:$endpoint:$id", "")!!
+    fun draft(id: String, value: String) { preferences.edit().putString("draft:$endpoint:$id", value).apply() }
+    fun pending(): JSONObject? = preferences.getString("pending:$endpoint", null)?.let { JSONObject(it) }
+    fun pending(value: JSONObject?) { check(preferences.edit().putString("pending:$endpoint", value?.toString()).commit()) }
+}
+
+fun java.io.InputStream.readBounded(limit: Int): ByteArray {
+    val output = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) { val n = read(buffer); if (n < 0) return output.toByteArray()
+        if (output.size() + n > limit) throw IOException("返回内容超过读取限制")
+        output.write(buffer, 0, n)
+    }
+}
+fun q(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")

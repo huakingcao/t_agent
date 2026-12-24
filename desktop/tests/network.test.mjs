@@ -1,0 +1,22 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import os from 'node:os';import path from 'node:path';import http from 'node:http';
+import {NetworkCore} from '../src/network.mjs';
+test('private bundled core owns a distinct socket and state, not system daemon',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'tars-network-poc-'));let options;
+ const core=new NetworkCore({binary:process.execPath,stateDirectory:root,platform:'linux',supervisorFactory:value=>(options=value,{stop:async()=>{}})});
+ try{await core.prepare({userspace:true});assert.equal(options.executable,process.execPath);assert.equal(options.args.includes('--tun=userspace-networking'),true);assert.equal(core.socket,path.join(root,'tailscaled.sock'));assert.equal(options.args.some(value=>value.includes('/var/run/tailscale')),false);}finally{await core.stop();await fs.rm(root,{recursive:true,force:true});}
+});
+test('bounded local API uses only known product endpoints',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'tars-network-api-'));const core=new NetworkCore({binary:process.execPath,stateDirectory:root});
+ const server=http.createServer((request,response)=>{assert.equal(request.url,'/localapi/v0/status');response.setHeader('Content-Type','application/json');response.end('{"BackendState":"NeedsLogin"}');});
+ try{await new Promise(resolve=>server.listen(core.socket,resolve));assert.equal((await core.status()).BackendState,'NeedsLogin');assert.throws(()=>core.request('GET','arbitrary-command'));}finally{await new Promise(resolve=>server.close(resolve));await fs.rm(root,{recursive:true,force:true});}
+});
+test('concurrent prepare owns one process configuration and preserves its routing mode',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'tars-network-idempotent-'));let count=0;
+ const core=new NetworkCore({binary:process.execPath,stateDirectory:root,supervisorFactory:()=>{count++;return {stop:async()=>{}};}});
+ try{const result=await Promise.all(Array.from({length:10},()=>core.prepare({userspace:true})));assert.equal(count,1);assert.ok(result.every(value=>value===result[0]));assert.throws(()=>core.prepare({userspace:false}));assert.equal((await fs.stat(root)).mode&0o777,0o700);}finally{await core.stop();await fs.rm(root,{recursive:true,force:true});}
+});
+test('Windows profiles have distinct private pipes',()=>{
+ const a=new NetworkCore({binary:'C:\\core.exe',stateDirectory:'C:\\Users\\A\\Tars',platform:'win32'});
+ const b=new NetworkCore({binary:'C:\\core.exe',stateDirectory:'C:\\Users\\B\\Tars',platform:'win32'});
+ assert.notEqual(a.socket,b.socket);assert.ok(a.socket.startsWith('\\\\.\\pipe\\TarsAgentTailscale-'));
+});

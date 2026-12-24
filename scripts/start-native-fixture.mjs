@@ -3,14 +3,14 @@ import http from 'node:http';import net from 'node:net';import fs from 'node:fs'
 import {BrowserTools} from '../src/browser.mjs';
 const config=await loadConfig();const metadata=JSON.parse(fs.readFileSync(config.state+'/isolated-desktop-target.json'));
 if(metadata.display!==':98')throw new Error('Native tests require an isolated desktop');
-let approvalPending=true;let mode='normal',creates=0;const receipts=new Map(),sockets=new Set();
+let approvalPending=true;let mode='normal',creates=0,lastPrompt='';const receipts=new Map(),sockets=new Set();
 const realBrowser=new BrowserTools({...config,state:metadata.state+'/native-browser',desktopDisplay:null,browserCdpUrl:null});
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
 const server=http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1:3101');
  if(url.pathname==='/__test/mode'){mode=url.searchParams.get('value')||'normal';approvalPending=true;creates=0;receipts.clear();return json(res,200,{ok:true});}
  if(url.pathname==='/__test/events'){let events=[];try{events=fs.readFileSync(metadata.state+'/animate.events','utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line));}catch(error){if(error.code!=='ENOENT')return json(res,500,{error:'Fixture event capture failed'});}return json(res,200,{events});}
- if(url.pathname==='/__test/stats')return json(res,200,{creates,receipts:receipts.size});
+ if(url.pathname==='/__test/stats')return json(res,200,{creates,receipts:receipts.size,lastPrompt});
  if(mode==='offline'&&url.pathname!=='/__test/mode'){req.socket.destroy();return;}
  if(mode==='expired'&&url.pathname.startsWith('/api/'))return json(res,401,{error:'Injected expired pairing'});
  if(mode==='malformed'&&url.pathname==='/api/status'){res.end('invalid JSON');return;}
@@ -36,11 +36,14 @@ const server=http.createServer(async(req,res)=>{
  }
  if(url.pathname==='/api/models')return json(res,200,{defaultModel:'native-test',defaultEffort:'high',models:[{id:'native-test',efforts:['low','high'],defaultEffort:'high'},{id:'native-second',efforts:['low'],defaultEffort:'low'}]});
  if(url.pathname==='/api/tasks'&&req.method==='POST'){
-  const chunks=[];for await(const data of req)chunks.push(data);const body=JSON.parse(Buffer.concat(chunks));creates++;
+  const chunks=[];for await(const data of req)chunks.push(data);const body=JSON.parse(Buffer.concat(chunks));creates++;lastPrompt=body.prompt;
+  if(mode==='reject-task')return json(res,422,{error:'工作目录不存在',taskNotStarted:true});
   const accepted={threadId:'native-fixture-thread',accepted:true,model:body.model,effort:body.effort};receipts.set(body.requestId,accepted);
   if(mode==='lost-response'){req.socket.destroy();return;}if(mode==='pending-receipt'){receipts.set(body.requestId,null);req.socket.destroy();return;}
   return json(res,200,accepted);
  }
+ if(url.pathname==='/api/tasks/release'){const chunks=[];for await(const data of req)chunks.push(data);const body=JSON.parse(Buffer.concat(chunks));if(receipts.has(body.requestId))return json(res,409,{error:'原请求可能已创建任务'});return json(res,200,{released:true});}
+ if(url.pathname==='/api/directories')return json(res,200,{created:true});
  if(url.pathname==='/api/tasks/receipt'){const id=url.searchParams.get('requestId');return json(res,200,{found:receipts.has(id),phase:receipts.has(id)?'creating':null,result:receipts.get(id)||null});}
  if(url.pathname==='/api/codex/threads')return json(res,200,{threads:[{id:'native-fixture-thread',title:'Native fixture chat',kind:'codex',hostId:'local',status:'active',cwd:ROOT}],pinnedThreads:[]});
  if(url.pathname==='/api/codex/thread/native-fixture-thread'){

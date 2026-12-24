@@ -11,13 +11,24 @@ export class Files {
   constructor(config) { this.config = config; }
   async resolve(input, directory = false) {
     if (typeof input !== 'string' || !path.isAbsolute(input) || input.includes('\0')) throw new Error('必须指定绝对路径');
-    const candidate = await fs.realpath(input);
+    let candidate;
+    try{candidate=await fs.realpath(input);}catch(e){if(e.code==='ENOENT')throw new Error('工作目录不存在，请选择已有目录或创建目录后重试');throw e;}
     if (isPrivate(candidate)) throw new Error('该路径包含私有配置，不提供远程预览');
     const roots = await Promise.all(this.config.roots.map(p => fs.realpath(p)));
     if (!roots.some(root => candidate === root || candidate.startsWith(root + path.sep))) throw new Error('路径超出已配置工作目录');
     const stat = await fs.stat(candidate);
     if (directory ? !stat.isDirectory() : !stat.isFile()) throw new Error(directory ? '不是目录' : '不是文件');
     return { path: candidate, stat };
+  }
+  async createDirectory(input) {
+    if(typeof input!=='string'||!path.isAbsolute(input)||input.includes('\0'))throw new Error('必须指定绝对路径');
+    // Create one explicitly requested folder under an existing, authorized parent.
+    const normalized=path.normalize(input),name=path.basename(normalized);
+    if(isPrivate(normalized))throw new Error('该路径包含私有配置');
+    const parent=await this.resolve(path.dirname(normalized),true);
+    const target=path.join(parent.path,name);
+    try{await fs.mkdir(target,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}
+    return {path:(await this.resolve(target,true)).path,created:true};
   }
   async list(input) {
     const item = await this.resolve(input, true);

@@ -1,0 +1,189 @@
+package com.tars.agent.mobile
+
+import android.app.Application
+import android.os.Bundle
+import android.content.Intent
+import android.net.VpnService
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.ui.platform.LocalContext
+import com.tars.agent.mobile.network.EmbeddedNetwork
+import com.tars.agent.mobile.network.EmbeddedVpnService
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.*
+
+/** New client entry point. No reference to legacy Activity, views, sheets or stores. */
+class AgentActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { AgentTheme { AgentRoot() } }
+    }
+}
+class AgentViewModel(application: Application) : AndroidViewModel(application) {
+    private val defaultHost = HostGateway(application)
+    private val defaultRemote = RemoteTasks(defaultHost, viewModelScope)
+    private val defaultDesktop = DesktopStream(defaultHost, viewModelScope)
+    val registry=WorkstationRegistry(application,viewModelScope)
+    val selected=kotlinx.coroutines.flow.MutableStateFlow<WorkstationSession?>(null)
+    val host get()=selected.value?.host ?: defaultHost
+    val remote get()=selected.value?.tasks ?: defaultRemote
+    val desktop get()=selected.value?.desktop ?: defaultDesktop
+    val phone = PhoneTasks(application, viewModelScope)
+    fun select(id:String){desktop.close();selected.value=registry.session(id);remote.connect()}
+    override fun onCleared() { desktop.close(); registry.close(); super.onCleared() }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable fun AgentRoot(vm: AgentViewModel = viewModel()) {
+    var screen by rememberSaveable { mutableStateOf("home") }
+    var chat by rememberSaveable { mutableStateOf("") }
+    var sheet by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedHost by vm.selected.collectAsStateWithLifecycle()
+    val devices by vm.registry.devices.collectAsStateWithLifecycle()
+    val phone by vm.phone.state.collectAsStateWithLifecycle()
+    val remote by vm.remote.state.collectAsStateWithLifecycle()
+    BackHandler(sheet != null || screen != "home") { if(sheet != null)sheet=null else screen="home" }
+    Scaffold(containerColor=Awr.background, topBar={
+        TopAppBar(title={ Text(when(screen){"phone"->"手机 Agent";"phone-chat"->"手机本地任务";"remote"->"开发机 Agent";"history"->"开发机历史";"desktop"->"远程桌面";else->"Tars Agent"}) },
+            actions={ IconButton(onClick={sheet="devices"}) { Icon(Icons.Outlined.Computer,"选择工作电脑") };IconButton(onClick={sheet="settings"}) { Icon(Icons.Outlined.Settings,"连接与设置") } },
+            colors=TopAppBarDefaults.topAppBarColors(containerColor=Awr.background))
+    },bottomBar={
+        NavigationBar(containerColor=Awr.background) {
+            listOf(Triple("home","工作台",Icons.Outlined.Home),Triple("remote","开发机",Icons.Outlined.Computer),
+                Triple("desktop","桌面",Icons.Outlined.DesktopWindows),Triple("phone","手机",Icons.Outlined.Smartphone)).forEach { (route,label,icon)->
+                NavigationBarItem(selected=screen.startsWith(route),onClick={screen=route;if(route=="phone")vm.phone.list();if(route=="remote")vm.remote.connect()},
+                    icon={Icon(icon,label)},label={Text(label)})
+            }
+        }
+    }) { padding ->
+        when(screen) {
+            "home" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(16.dp),contentPadding=PaddingValues(bottom=24.dp)) {
+                item { Text("三个独立工作空间",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.padding(vertical=16.dp)) }
+                item { Panel(Modifier.fillMaxWidth()) { Text("开发机 Agent",style=MaterialTheme.typography.titleLarge);Text("保留电脑上的任务、模型与skills。手机发起和操作，电脑执行。");Action("进入开发机任务",Modifier.fillMaxWidth()){screen="remote";vm.remote.connect()} } }
+                item { Panel(Modifier.fillMaxWidth()) { Text("远程桌面",style=MaterialTheme.typography.titleLarge);Text("实时画面、直接操作、键盘、画质与显示设置。");Action("进入远程桌面",Modifier.fillMaxWidth()){screen="desktop"} } }
+                item { Panel(Modifier.fillMaxWidth()) { Text("手机本地 Agent",style=MaterialTheme.typography.titleLarge);Text("手机独立DeepSeek / GLM Key。会话与工具在手机执行，不依赖开发机。");Action("进入手机 Agent",Modifier.fillMaxWidth()){screen="phone";vm.phone.list()} } }
+            }
+            "phone" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                item { Notice(phone.error,phone.result);Action("手机模型与 Key",Modifier.fillMaxWidth()){sheet="providers"} }
+                items(phone.profiles,key={it.optString("id")}) { profile -> Action("新建 · ${profile.optString("kind")} / ${profile.optString("model")}",Modifier.fillMaxWidth(),!phone.busy) {vm.phone.create(profile.optString("id")){id->chat=id;screen="phone-chat";vm.phone.select(id)}} }
+                if(phone.sessions.isEmpty())item {Text("还没有本地任务。配置手机模型后即可开始。",modifier=Modifier.padding(12.dp))}
+                items(phone.sessions,key={it.optString("id")}) { session -> Panel(Modifier.fillMaxWidth()) {Text(session.optString("title"));Text(session.optString("phase"),color=Awr.muted);Action("打开本地会话",Modifier.fillMaxWidth()){chat=session.optString("id");screen="phone-chat";vm.phone.select(chat)}} }
+            }
+            "phone-chat" -> {
+                var draft by rememberSaveable(chat) { mutableStateOf(vm.phone.draft(chat)) }
+                Column(Modifier.fillMaxSize().padding(padding).imePadding().padding(horizontal=16.dp)) {
+                    Notice(phone.error,phone.selected?.optString("error"))
+                    Text("手机本地 · ${phone.selected?.optString("phase") ?: "读取中"}",color=Awr.muted)
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(vertical=12.dp)) {
+                        items(phone.selected?.optJSONArray("messages").objects()) { message -> Panel(Modifier.fillMaxWidth()) {Text(message.optString("role"),fontWeight=FontWeight.SemiBold);if(message.optString("reasoning_content").isNotEmpty())Text(message.optString("reasoning_content"),color=Awr.muted);Text(message.optString("content"))} }
+                    }
+                    phone.approval?.let { approval -> Panel(Modifier.fillMaxWidth()) {Text("手机工具审批");Text(approval.toString());Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){Action("拒绝",Modifier.weight(1f)){vm.phone.approve(chat,false)};Action("批准",Modifier.weight(1f)){vm.phone.approve(chat,true)}}} }
+                    OutlinedTextField(draft,{draft=it;vm.phone.draft(chat,it)},Modifier.fillMaxWidth().heightIn(min=88.dp,max=180.dp),label={Text("手机本地任务输入")},maxLines=5)
+                    val running=phone.selected?.optString("phase") in listOf("queued","running","approval")
+                    Action(if(running)"停止手机任务" else "发送手机任务",Modifier.fillMaxWidth(),!phone.busy) {
+                        if(running)vm.phone.stop(chat)else{val submitted=draft;vm.phone.submit(chat,submitted).invokeOnCompletion{if(vm.phone.draft(chat).isEmpty())draft=""}}
+                    }
+                }
+            }
+            "remote" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                item {Text("当前电脑：${selectedHost?.record?.name ?: "默认工作机"}",color=Awr.muted);Notice(remote.error,remote.result);Action("配对开发机",Modifier.fillMaxWidth()){sheet="pair"};Action("新建开发机任务",Modifier.fillMaxWidth()){sheet="new-task"}}
+                items(remote.threads,key={it.optString("id")}) { row -> Panel(Modifier.fillMaxWidth()) {Text(row.optString("title"));Action("查看开发机任务",Modifier.fillMaxWidth()){chat=row.optString("id");screen="history";vm.remote.history(chat)}} }
+            }
+            "history" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp)) {
+                item { Notice(remote.error);Action("电脑原始输入框",Modifier.fillMaxWidth()){vm.desktop.open(chat);screen="desktop"};Text(remote.history?.toString(2) ?: "读取原始任务…") }
+            }
+            "desktop" -> Column(Modifier.fillMaxSize().padding(padding).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                Text("媒体与内嵌组网正在进行技术验证。当前工程不可交付。",color=Awr.muted)
+                Action("验证隔离桌面连接",Modifier.fillMaxWidth()){vm.desktop.open("desktop")}
+                val desktop by vm.desktop.state.collectAsStateWithLifecycle();Notice(desktop.error,desktop.phase)
+            }
+        }
+    }
+    sheet?.let { active -> ModalBottomSheet(onDismissRequest={sheet=null},containerColor=Awr.surface) {
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+            when(active) {
+                "providers" -> ProviderPanel(vm.phone)
+                "devices" -> {
+                    var name by remember{mutableStateOf("")};var address by remember{mutableStateOf("")};var error by remember{mutableStateOf<String?>(null)}
+                    Text("我的工作电脑",style=MaterialTheme.typography.titleLarge)
+                    Text("每台电脑独立配对、历史与任务。切换时释放原桌面控制。")
+                    devices.forEach{device->Action((if(selectedHost?.record?.id==device.id)"当前 · " else "")+device.name,Modifier.fillMaxWidth()){vm.select(device.id);sheet=null;screen="remote"}}
+                    OutlinedTextField(name,{name=it},Modifier.fillMaxWidth(),label={Text("电脑名称")})
+                    OutlinedTextField(address,{address=it},Modifier.fillMaxWidth(),label={Text("电脑Tailscale HTTPS地址")})
+                    Action("添加工作电脑",Modifier.fillMaxWidth()){runCatching{vm.registry.add(name,address)}.onSuccess{name="";address="";error=null}.onFailure{error=it.message}}
+                    Notice(error)
+                }
+                "pair" -> { var token by remember { mutableStateOf("") };Text("开发机配对");OutlinedTextField(token,{token=it},Modifier.fillMaxWidth(),label={Text("工作台配对密钥")},visualTransformation=PasswordVisualTransformation());Action("配对",Modifier.fillMaxWidth(),!remote.busy){vm.remote.pair(token)};Notice(remote.error,remote.result) }
+                "settings" -> {var endpoint by remember {mutableStateOf(vm.host.endpoint)};Text("工作机与组网");Text("内嵌组网尚在PoC，不要求手机本地Agent配对。");OutlinedTextField(endpoint,{endpoint=it},Modifier.fillMaxWidth(),label={Text("开发机HTTPS地址")});var error by remember{mutableStateOf<String?>(null)};Action("保存工作机地址",Modifier.fillMaxWidth()){runCatching{vm.host.changeHost(endpoint)}.onFailure{error=it.message}};Notice(error);NetworkPanel()}
+                "new-task" -> NewTaskPanel(vm.remote)
+            }
+            Action("关闭",Modifier.fillMaxWidth()){sheet=null}
+        }
+    } }
+}
+@Composable private fun ProviderPanel(phone: PhoneTasks) {
+    val state by phone.state.collectAsStateWithLifecycle()
+    var kind by remember { mutableStateOf("deepseek") };var model by remember { mutableStateOf("deepseek-flash") };var key by remember { mutableStateOf("") }
+    Text("手机独立模型与 Key",style=MaterialTheme.typography.titleLarge)
+    Text("密钥在手机独立加密保存，不发送到开发机。")
+    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){Action("DeepSeek",Modifier.weight(1f)){kind="deepseek";model="deepseek-flash"};Action("GLM",Modifier.weight(1f)){kind="glm";model="glm-5.4"}}
+    OutlinedTextField(model,{model=it},Modifier.fillMaxWidth(),label={Text("手机模型名称")})
+    OutlinedTextField(key,{key=it},Modifier.fillMaxWidth(),label={Text("手机 API Key")},visualTransformation=PasswordVisualTransformation())
+    Action("保存手机 Key",Modifier.fillMaxWidth(),!state.busy){phone.save(kind,model,key)}
+    Action("验证手机直连",Modifier.fillMaxWidth(),!state.busy){phone.verify(kind,model,key)}
+    Notice(state.error,state.result)
+}
+@Composable private fun NewTaskPanel(remote: RemoteTasks) {
+    val state by remote.state.collectAsStateWithLifecycle()
+    var directory by rememberSaveable {mutableStateOf(remote.host.draft("directory"))};var prompt by rememberSaveable{mutableStateOf(remote.host.draft("new"))};var model by rememberSaveable{mutableStateOf("")}
+    Text("创建开发机任务",style=MaterialTheme.typography.titleLarge)
+    OutlinedTextField(directory,{directory=it;model="";remote.invalidateModels();remote.host.draft("directory",it)},Modifier.fillMaxWidth(),label={Text("开发机工作目录")})
+    Action("读取当前目录模型",Modifier.fillMaxWidth(),!state.busy){remote.models(directory)}
+    state.models.forEach { item -> Action(item.optString("id"),Modifier.fillMaxWidth()){model=item.optString("id")} }
+    OutlinedTextField(prompt,{prompt=it;remote.host.draft("new",it)},Modifier.fillMaxWidth(),label={Text("开发机任务内容")},maxLines=5)
+    Action("创建开发机任务",Modifier.fillMaxWidth(),!state.busy && model.isNotEmpty()){remote.create(directory,prompt,model,"")}
+    Action("创建工作目录",Modifier.fillMaxWidth(),!state.busy){remote.createDirectory(directory)}
+    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){Action("查询原回执",Modifier.weight(1f),!state.busy){remote.receipt(false)};Action("解除失败请求",Modifier.weight(1f),!state.busy){remote.receipt(true)}}
+    Notice(state.error,state.result)
+}
+
+@Composable private fun NetworkPanel() {
+ val context=LocalContext.current
+ val network=remember {EmbeddedNetwork.get(context)}
+ val state by network.state.collectAsStateWithLifecycle()
+ val scope=rememberCoroutineScope()
+ val consent=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {result->
+  if(result.resultCode==android.app.Activity.RESULT_OK)context.startForegroundService(Intent(context,EmbeddedVpnService::class.java))
+  else network.failure("VPN授权未完成；手机本地Agent仍可使用")
+ }
+ Text("应用内私有组网",style=MaterialTheme.typography.titleMedium)
+ Text("无需另装Tailscale。首次账号与系统VPN授权仍由你完成。",color=Awr.muted)
+ Notice(state.error,state.phase)
+ Action("启动内嵌网络核心",Modifier.fillMaxWidth()){scope.launch{runCatching{network.initialize().await()}.onFailure{network.failure(it.message ?: "启动失败")}}}
+ Action("登录私有网络账号",Modifier.fillMaxWidth()){network.login()}
+ state.loginUrl?.let {url->Action("打开账号授权页面",Modifier.fillMaxWidth()){val parsed=android.net.Uri.parse(url);if(parsed.scheme=="https"&&(parsed.host=="login.tailscale.com"||parsed.host=="console.tailscale.com"))context.startActivity(Intent(Intent.ACTION_VIEW,parsed))else network.failure("登录URL不符合官方认证域名")}}
+ Action(if(state.vpnActive)"断开应用内VPN" else "连接应用内VPN",Modifier.fillMaxWidth()) {
+  if(state.vpnActive)context.startService(Intent(context,EmbeddedVpnService::class.java).setAction("stop"))
+  else {val intent=VpnService.prepare(context);if(intent==null)context.startForegroundService(Intent(context,EmbeddedVpnService::class.java))else consent.launch(intent)}
+ }
+}

@@ -13,3 +13,12 @@ for(const [prepare,verify] of [['prepare','verify'],['preparePending','verifyPen
 }
 await fs.writeFile('.state/candidate-results/native-process-death.txt',results.join('\n'));
 console.log('Native process death preserved encrypted pairing, draft and pending request; pending task remained blocked without automatic resubmission.');
+
+const phoneInvoke=method=>run(['shell','am','instrument','-w','-e','class','com.tars.agentremote.LocalProcessDeathTest#'+method,'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner']);
+const phoneFirst=phoneInvoke('prepare');if(!phoneFirst.includes('OK (1 test)'))throw new Error(phoneFirst);
+const phonePid=run(['shell','run-as','com.tars.agentremote','cat','files/local-prepared-pid.txt']);
+run(['shell','am','force-stop','com.tars.agentremote']);
+const phoneSecond=phoneInvoke('verify');if(!phoneSecond.includes('OK (1 test)'))throw new Error(phoneSecond);
+if(phonePid===run(['shell','run-as','com.tars.agentremote','cat','files/local-verified-pid.txt']))throw new Error('Phone local process did not change');
+await fs.writeFile('.state/candidate-results/local-process-death.txt',phoneFirst+'\n'+phoneSecond);
+console.log('Actual phone process death retained independent encrypted Key, history and draft; interrupted run did not resend.');

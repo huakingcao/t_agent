@@ -17,8 +17,10 @@ import org.json.JSONObject;
 /** Endpoint-isolated workflow state and Android Keystore encrypted pairing cookie. */
 final class NativeStore {
   private final SharedPreferences preferences;
+  private final String secretAlias;
 
   NativeStore(Context context, String endpoint) {
+    secretAlias=endpoint.equals("phone-local-api-v1")?"tars-phone-model-v1":"tars-native-pairing-v1";
     try {
       String namespace =
           Base64.encodeToString(
@@ -58,18 +60,23 @@ final class NativeStore {
     }
   }
 
+  synchronized void release(String request) {
+    JSONObject pending = pending();
+    if (pending != null && request.equals(pending.optString("requestId"))) remove("pending");
+  }
+
   synchronized void complete(String request) {
     JSONObject pending = pending();
     if (pending != null && request.equals(pending.optString("requestId"))) {
       remove("pending");
-      if (get("taskDraft").equals(pending.optString("prompt"))) remove("taskDraft");
+      if (get("taskDraft").equals(pending.optString("prompt")) && get("taskDirectory").equals(pending.optString("directory"))) remove("taskDraft");
     }
   }
 
   private SecretKey key() throws Exception {
     KeyStore store = KeyStore.getInstance("AndroidKeyStore");
     store.load(null);
-    String alias = "tars-native-pairing-v1";
+    String alias = secretAlias;
     if (!store.containsAlias(alias)) {
       KeyGenerator generator =
           KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");

@@ -1,0 +1,272 @@
+package com.tars.agent.mobile
+
+import android.graphics.Bitmap
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import okhttp3.*
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import org.json.JSONObject
+import java.io.*
+import java.util.UUID
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.Inflater
+import javax.crypto.Cipher
+import javax.crypto.spec.SecretKeySpec
+
+data class DesktopState(val phase: String = "尚未连接", val width: Int = 0, val height: Int = 0,
+    val frames: Long = 0, val error: String? = null, val quality: Int = 0, val lease: String? = null)
+
+/** Lease owner: reconnects the same desktop, never silently opens a previously selected chat. */
+class DesktopStream(private val host: HostGateway, private val scope: CoroutineScope) {
+    private val mutable = MutableStateFlow(DesktopState())
+    val state = mutable.asStateFlow()
+    private var generation = 0
+    private val controllerId=UUID.randomUUID().toString()
+    private var selectionSeq=0L
+    private var requestedSeq=0L
+    private var lease: String? = null
+    private var password = ""
+    private var task = "desktop"
+    private var attempt: Job? = null
+    private var decoder: RfbDecoder? = null
+    var onFrame: (() -> Unit)? = null
+    val bitmap: Bitmap? get() = decoder?.bitmap
+    fun open(id: String) {
+        close()
+        task = id
+        val current = ++generation
+        val seq=++selectionSeq
+        requestedSeq=seq
+        attempt = scope.launch {
+            mutable.value = DesktopState(phase = "连接工作机…", quality = state.value.quality)
+            try {
+                val result = host.json("api/remote/open", JSONObject().put("id", id).put("controllerId", controllerId).put("seq", seq)) as JSONObject
+                require(result.getString("threadId") == id) { "远程桌面目标不一致" }
+                val granted = result.getString("lease")
+                if (current != generation) { release(granted,seq); return@launch }
+                lease = granted
+                password = result.getString("password")
+                connect(current)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { if(current==generation)mutable.update { it.copy(phase = "连接失败", error = e.message) } }
+        }
+    }
+    private suspend fun connect(current: Int) {
+        val pauses = longArrayOf(0, 1000, 2000, 4000, 8000, 15000)
+        for ((index, pause) in pauses.withIndex()) {
+            delay(pause)
+            if (current != generation) return
+            decoder?.close()
+            mutable.update { it.copy(phase = if (index == 0) "加载实时画面…" else "正在重连（$index/5）", error = null, lease = lease) }
+            val next = RfbDecoder(host, lease!!, password, state.value.quality) { frame ->
+                if (current == generation) {
+                    mutable.update { it.copy(phase = "实时连接 · $task", width = frame.width, height = frame.height, frames = frame.frames, error = null) }
+                    onFrame?.invoke()
+                }
+            }
+            decoder = next
+            try { withContext(Dispatchers.IO) { next.run() }; return }
+            catch (e: CancellationException) { next.close(); throw e }
+            catch (e: Exception) {
+                if (current != generation) return
+                mutable.update { it.copy(error = e.message ?: "桌面连接中断") }
+            }
+        }
+        mutable.update { it.copy(phase = "连接未恢复，请重新打开当前桌面") }
+    }
+    fun quality(value: Int) {
+        require(value in 0..3)
+        mutable.update { it.copy(quality = value) }
+        val current = ++generation
+        attempt?.cancel(); decoder?.close()
+        if (lease != null) attempt = scope.launch { connect(current) }
+    }
+    fun pointer(x: Int, y: Int, mask: Int) { decoder?.pointer(x, y, mask) }
+    fun key(code: Int, down: Boolean) { decoder?.key(code, down) }
+    fun press(code: Int) { key(code, true); key(code, false) }
+    fun paste(text: String) = scope.launch {
+        try {
+            val result = host.json("api/remote/text", JSONObject().put("lease", lease ?: throw IOException("请先连接当前桌面")).put("text", text)) as JSONObject
+            require(result.optString("threadId") == task) { "输入会话目标不一致" }
+            mutable.update { it.copy(error = null, phase = "文字已填入电脑原始输入框") }
+        } catch (e: Exception) { mutable.update { it.copy(error = e.message) } }
+    }
+    suspend fun resolutions() = host.json("api/desktop/display") as JSONObject
+    suspend fun resolution(mode: JSONObject) = host.json("api/desktop/display", mode) as JSONObject
+    suspend fun confirmResolution(id: String) = host.json("api/desktop/display/confirm", JSONObject().put("id", id))
+    private suspend fun release(value: String?,seq:Long) { runCatching { withTimeout(5000){
+        val request=JSONObject().put("controllerId",controllerId).put("seq",seq)
+        value?.let {request.put("lease",it)}
+        host.json("api/remote/close",request)
+    } } }
+    fun close() {
+        ++generation; attempt?.cancel(); decoder?.close(); decoder = null
+        val value=lease;val seq=requestedSeq;lease=null;requestedSeq=0
+        if(seq>0)scope.launch(NonCancellable+Dispatchers.IO) {release(value,seq)}
+    }
+}
+
+/** Streaming binary RFB implementation; no screenshot HTTP loop, no old client dependency. */
+internal class RfbDecoder(private val host: HostGateway, private val lease: String, private val password: String,
+    private val quality: Int, private val notifyFrame: (RfbDecoder) -> Unit) : AutoCloseable {
+    private val incoming = ArrayBlockingQueue<ByteArray>(32)
+    private val ended = AtomicBoolean(false)
+    private var socket: WebSocket? = null
+    @Volatile private var error: String? = null
+    @Volatile var bitmap: Bitmap? = null; private set
+    var width = 0; private set
+    var height = 0; private set
+    var frames = 0L; private set
+    private var pixels = IntArray(0)
+    private var bpp = 2
+    private val inflater = Inflater()
+    private var interval = if (quality == 3) 125L else if (quality == 1) 33L else 66L
+    private val inflaterClosed = AtomicBoolean(false)
+    private var slowSamples = 0
+    private var fastSamples = 0
+    private val input = DataInputStream(BufferedInputStream(object : InputStream() {
+        private var buffer = ByteArray(0); private var position = 0
+        override fun read(): Int { val one = ByteArray(1); return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 255 }
+        override fun read(target: ByteArray, offset: Int, length: Int): Int {
+            if (length == 0) return 0
+            while (position == buffer.size) {
+                if (ended.get()) throw EOFException(error ?: "远程连接已关闭")
+                buffer = incoming.poll(35, TimeUnit.SECONDS) ?: throw IOException("桌面连接超时")
+                position = 0
+            }
+            val n = minOf(length, buffer.size - position); buffer.copyInto(target, offset, position, position + n); position += n; return n
+        }
+    }, 65536))
+    fun run() {
+        val url = host.endpoint.replaceFirst("https:", "wss:").replaceFirst("http:", "ws:") + "api/remote/socket?lease=${q(lease)}"
+        socket = host.client.newWebSocket(Request.Builder().url(url).header("Cookie", host.cookie()).header("Origin", host.endpoint.trimEnd('/')).build(), object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                if (bytes.size > 8 * 1024 * 1024 || !incoming.offer(bytes.toByteArray())) { error = "桌面数据积压超过限制"; close() }
+            }
+            override fun onMessage(webSocket: WebSocket, text: String) { error = "桌面协议返回了非二进制数据"; close() }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { error = if (response?.code == 401) "配对身份已过期" else "桌面网络连接中断"; ended.set(true); incoming.offer(ByteArray(0)) }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { ended.set(true); incoming.offer(ByteArray(0)) }
+        })
+        try {
+            handshake()
+            request(false)
+            while (!ended.get()) when (input.readUnsignedByte()) {
+                0 -> update()
+                2 -> Unit // Bell.
+                3 -> { input.skipBytes(3); val length = input.readInt(); require(length in 0..1048576); input.readFully(ByteArray(length)) }
+                else -> throw IOException("不支持的远程桌面消息")
+            }
+            throw IOException(error ?: "桌面连接中断")
+        } finally { close() }
+    }
+    private fun send(write: DataOutputStream.() -> Unit) {
+        if (ended.get()) return
+        val bytes = ByteArrayOutputStream(); DataOutputStream(bytes).use { write.invoke(it) }
+        val current = socket ?: throw IOException("桌面连接尚未就绪")
+        if (current.queueSize() > 1024 * 1024 || !current.send(bytes.toByteArray().toByteString())) { error = "输入传输积压，请重新连接"; close() }
+    }
+    private fun handshake() {
+        val version = ByteArray(12); input.readFully(version)
+        require(String(version).startsWith("RFB 003.")) { "工作机桌面协议不支持" }
+        send { writeBytes("RFB 003.008\n") }
+        val count = input.readUnsignedByte(); require(count in 1..32) { "工作机拒绝了桌面连接" }
+        val methods = ByteArray(count); input.readFully(methods)
+        require(methods.contains(2)) { "工作机没有密码认证" }
+        send { writeByte(2) }
+        val challenge = ByteArray(16); input.readFully(challenge)
+        val key = ByteArray(8); password.toByteArray(Charsets.ISO_8859_1).take(8).forEachIndexed { index, byte ->
+            key[index] = (Integer.reverse(byte.toInt() and 255) ushr 24).toByte()
+        }
+        val cipher = Cipher.getInstance("DES/ECB/NoPadding").apply { init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "DES")) }
+        send { write(cipher.doFinal(challenge)) }
+        require(input.readInt() == 0) { "远程桌面密码认证失败" }
+        send { writeByte(1) }
+        resize(input.readUnsignedShort(), input.readUnsignedShort())
+        input.readFully(ByteArray(16))
+        val nameLength = input.readInt(); require(nameLength in 0..65536); input.readFully(ByteArray(nameLength))
+        bpp = if (quality == 1) 4 else 2
+        send {
+            writeByte(0); write(ByteArray(3)); writeByte(bpp * 8); writeByte(if (bpp == 4) 24 else 16); writeByte(0); writeByte(1)
+            writeShort(if (bpp == 4) 255 else 31); writeShort(if (bpp == 4) 255 else 63); writeShort(if (bpp == 4) 255 else 31)
+            writeByte(if (bpp == 4) 16 else 11); writeByte(if (bpp == 4) 8 else 5); writeByte(0); write(ByteArray(3))
+        }
+        val encodings = intArrayOf(6, 5, 1, 0, -223, -256 + if (quality == 3) 9 else 3)
+        send { writeByte(2); writeByte(0); writeShort(encodings.size); encodings.forEach { writeInt(it) } }
+    }
+    private fun resize(w: Int, h: Int) {
+        require(w in 1..8192 && h in 1..8192 && w.toLong() * h <= 16 * 1024 * 1024) { "远程分辨率超过手机安全上限" }
+        width = w; height = h; pixels = IntArray(w * h)
+        synchronized(this) { bitmap?.recycle(); bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }
+    }
+    private fun request(incremental: Boolean) = send { writeByte(3); writeByte(if (incremental) 1 else 0); writeShort(0); writeShort(0); writeShort(width); writeShort(height) }
+    private fun pixel(stream: DataInputStream): Int {
+        var value = stream.readUnsignedByte() or (stream.readUnsignedByte() shl 8)
+        if (bpp == 4) value = value or (stream.readUnsignedByte() shl 16) or (stream.readUnsignedByte() shl 24)
+        return if (bpp == 4) (value and 0xffffff) or (0xff shl 24)
+        else (0xff shl 24) or (((value ushr 11) and 31) * 255 / 31 shl 16) or (((value ushr 5) and 63) * 255 / 63 shl 8) or ((value and 31) * 255 / 31)
+    }
+    private fun raw(x: Int, y: Int, w: Int, h: Int, stream: DataInputStream = input) {
+        for (row in y until y + h) for (column in x until x + w) pixels[row * width + column] = pixel(stream)
+    }
+    private fun fill(x: Int, y: Int, w: Int, h: Int, color: Int) { for (row in y until y + h) java.util.Arrays.fill(pixels, row * width + x, row * width + x + w, color) }
+    private fun hextile(x: Int, y: Int, w: Int, h: Int) {
+        var background = 0; var foreground = 0
+        for (ty in y until y + h step 16) for (tx in x until x + w step 16) {
+            val tw = minOf(16, x + w - tx); val th = minOf(16, y + h - ty); val flags = input.readUnsignedByte()
+            require(flags and 0xe0 == 0)
+            if (flags and 1 != 0) { raw(tx, ty, tw, th); continue }
+            if (flags and 2 != 0) background = pixel(input)
+            if (flags and 4 != 0) foreground = pixel(input)
+            fill(tx, ty, tw, th, background)
+            if (flags and 8 != 0) repeat(input.readUnsignedByte()) {
+                val color = if (flags and 16 != 0) pixel(input) else foreground
+                val xy = input.readUnsignedByte(); val wh = input.readUnsignedByte()
+                val sx = xy ushr 4; val sy = xy and 15; val sw = (wh ushr 4) + 1; val sh = (wh and 15) + 1
+                require(sx + sw <= tw && sy + sh <= th); fill(tx + sx, ty + sy, sw, sh, color)
+            }
+        }
+    }
+    private fun update() {
+        input.readUnsignedByte(); val rectangles = input.readUnsignedShort(); require(rectangles <= 4096)
+        val began = System.nanoTime(); var changed = false
+        repeat(rectangles) {
+            val x = input.readUnsignedShort(); val y = input.readUnsignedShort(); val w = input.readUnsignedShort(); val h = input.readUnsignedShort(); val encoding = input.readInt()
+            if (encoding == -223) { resize(w, h); changed = true; return@repeat }
+            require(w > 0 && h > 0 && x + w <= width && y + h <= height) { "远程图块坐标无效" }
+            when (encoding) {
+                0 -> raw(x, y, w, h)
+                1 -> {
+                    val sx = input.readUnsignedShort(); val sy = input.readUnsignedShort(); require(sx + w <= width && sy + h <= height)
+                    val rows = if (y > sy) (h - 1 downTo 0) else (0 until h)
+                    for (row in rows) System.arraycopy(pixels, (sy + row) * width + sx, pixels, (y + row) * width + x, w)
+                }
+                5 -> hextile(x, y, w, h)
+                6 -> {
+                    val length = input.readInt(); require(length in 1..8 * 1024 * 1024); val packed = ByteArray(length); input.readFully(packed)
+                    val decoded = ByteArray(w * h * bpp); inflater.setInput(packed); var position = 0
+                    while (position < decoded.size) { val n = inflater.inflate(decoded, position, decoded.size - position); if (n == 0) throw IOException("桌面压缩图块不完整"); position += n }
+                    raw(x, y, w, h, DataInputStream(ByteArrayInputStream(decoded)))
+                }
+                else -> throw IOException("工作机使用了未支持的桌面编码：$encoding")
+            }
+            changed = true
+        }
+        if (changed) {
+            synchronized(this) { bitmap!!.setPixels(pixels, 0, width, 0, 0, width, height) }
+            frames++; notifyFrame(this)
+            if (quality == 0) {
+                val elapsed = (System.nanoTime() - began) / 1000000
+                if (elapsed > 150) { slowSamples++; fastSamples = 0 } else if (elapsed < 45) { fastSamples++; slowSamples = 0 }
+                if (slowSamples >= 3) { interval = minOf(125, interval + 33); slowSamples = 0 }
+                if (fastSamples >= 12) { interval = maxOf(33, interval - 16); fastSamples = 0 }
+            }
+        }
+        Thread.sleep(interval); request(true)
+    }
+    fun pointer(x: Int, y: Int, mask: Int) { if (width > 0) send { writeByte(5); writeByte(mask); writeShort(x.coerceIn(0, width - 1)); writeShort(y.coerceIn(0, height - 1)) } }
+    fun key(code: Int, down: Boolean) = send { writeByte(4); writeByte(if (down) 1 else 0); writeShort(0); writeInt(code) }
+    override fun close() { if (ended.compareAndSet(false, true)) { socket?.cancel(); incoming.offer(ByteArray(0)) }; if(inflaterClosed.compareAndSet(false,true)) inflater.end() }
+}

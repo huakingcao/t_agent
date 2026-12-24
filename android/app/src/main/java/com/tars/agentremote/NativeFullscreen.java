@@ -17,6 +17,27 @@ final class NativeFullscreen implements AutoCloseable {
   private final int previousFlags;
   private int visibleBars, previousBehavior;
   private boolean closed;
+  private ScrollView toolbarScroll, editorScroll;
+  private ImageButton handle;
+  private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+  private final Runnable hideControls = () -> controls(false);
+
+  private void controls(boolean visible) {
+    if (closed || toolbarScroll == null) return;
+    handler.removeCallbacks(hideControls);
+    toolbarScroll.setVisibility(visible ? View.VISIBLE : View.GONE);
+    handle.setVisibility(editorScroll != null && editorScroll.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+    handle.setTooltipText(visible ? "收起操作菜单" : "打开操作菜单");
+    if (visible) handler.postDelayed(hideControls, 4500);
+  }
+
+  boolean back() {
+    if (editorScroll.getVisibility() == View.VISIBLE) {
+      hideKeyboard();editorScroll.setVisibility(View.GONE);overlay.requestFocus();controls(false);return true;
+    }
+    if (toolbarScroll.getVisibility() == View.VISIBLE) { controls(false);return true; }
+    return false;
+  }
 
   private static final class Borrowed {
     final View view;
@@ -72,7 +93,7 @@ final class NativeFullscreen implements AutoCloseable {
     LinearLayout editor = owner.ui.column();
     editor.setTag("fullscreen-editor");
     editor.setBackground(owner.ui.surface(AwrPalette.BACKGROUND, 16));
-    ScrollView editorScroll = owner.ui.scroll(editor);
+    editorScroll = owner.ui.scroll(editor);
     editorScroll.setVisibility(View.GONE);
     Runnable returnToDesktop =
         () -> {
@@ -80,7 +101,7 @@ final class NativeFullscreen implements AutoCloseable {
           text.clearFocus();
           overlay.requestFocus();
           editorScroll.setVisibility(View.GONE);
-          toolbar.setVisibility(View.VISIBLE);
+          controls(false);
         };
     LinearLayout editorActions = owner.ui.actions();
     owner.ui.action(editorActions, owner.ui.button("返回画面", returnToDesktop));
@@ -94,7 +115,8 @@ final class NativeFullscreen implements AutoCloseable {
         owner.ui.button(
             "输入",
             () -> {
-              toolbar.setVisibility(View.GONE);
+              controls(false);
+              handle.setVisibility(View.GONE);
               editorScroll.setVisibility(View.VISIBLE);
               text.requestFocus();
               text.post(
@@ -105,9 +127,53 @@ final class NativeFullscreen implements AutoCloseable {
                         .showSoftInput(text, InputMethodManager.SHOW_IMPLICIT);
                   });
             }));
+    owner.ui.action(actions, owner.ui.button("右键", () -> viewport.wheel(4)));
+    owner.ui.action(actions, owner.ui.button("向上滚动", () -> viewport.wheel(8)));
+    owner.ui.action(actions, owner.ui.button("向下滚动", () -> viewport.wheel(16)));
+    owner.ui.action(actions, owner.ui.button("Tab", () -> viewport.press(0xff09)));
+    owner.ui.action(actions, owner.ui.button("Enter", () -> viewport.press(0xff0d)));
+    owner.ui.action(actions, owner.ui.button("Esc", () -> viewport.press(0xff1b)));
+    owner.ui.action(actions, owner.ui.button("画质", () -> {controls(false);owner.fullscreenQuality();}));
+    owner.ui.action(actions, owner.ui.button("分辨率", () -> {controls(false);owner.fullscreenDisplay();}));
     owner.ui.add(toolbar, actions);
     owner.ui.add(toolbar, status);
-    overlay.addView(toolbar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+    toolbarScroll = owner.ui.scroll(toolbar);
+    toolbarScroll.setTag("fullscreen-controls");
+    FrameLayout.LayoutParams controlsLayout = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+    overlay.addView(toolbarScroll, controlsLayout);
+    // One small, reachable handle replaces the persistent multi-row toolbar.
+    handle = new ImageButton(owner);
+    handle.setImageResource(R.drawable.ic_desktop_controls);
+    handle.setPadding(owner.ui.dp(16),owner.ui.dp(12),owner.ui.dp(16),owner.ui.dp(12));
+    handle.setBackground(new SoftSurface(owner.getResources().getDisplayMetrics().density,false));
+    handle.setOnClickListener(v -> controls(toolbarScroll.getVisibility() != View.VISIBLE));
+    handle.setContentDescription("全屏操作菜单");
+    FrameLayout.LayoutParams handleLayout = new FrameLayout.LayoutParams(owner.ui.dp(64), owner.ui.dp(52), Gravity.TOP | Gravity.END);
+    handleLayout.setMargins(owner.ui.dp(8), owner.ui.dp(8), owner.ui.dp(8), owner.ui.dp(8));
+    overlay.addView(handle, handleLayout);
+    final float[] drag = new float[4];
+    final boolean[] moved = {false};
+    handle.setOnTouchListener((view,event) -> {
+      if(event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+        drag[0]=event.getRawX();drag[1]=event.getRawY();drag[2]=view.getX();drag[3]=view.getY();moved[0]=false;return true;
+      }
+      if(event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+        float dx=event.getRawX()-drag[0],dy=event.getRawY()-drag[1];
+        if(Math.abs(dx)+Math.abs(dy)>owner.ui.dp(8))moved[0]=true;
+        if(moved[0]) {view.setX(Math.max(0,Math.min(overlay.getWidth()-view.getWidth(),drag[2]+dx)));view.setY(Math.max(0,Math.min(overlay.getHeight()-view.getHeight(),drag[3]+dy)));}
+        return true;
+      }
+      if(event.getActionMasked() == MotionEvent.ACTION_UP) {if(!moved[0])view.performClick();return true;}
+      return event.getActionMasked() == MotionEvent.ACTION_CANCEL;
+    });
+    viewport.setOnTouchListener((v,event) -> { if(event.getActionMasked() == MotionEvent.ACTION_DOWN) controls(false); return false; });
+    toolbarScroll.setOnTouchListener((v,event) -> { if(event.getActionMasked() == MotionEvent.ACTION_DOWN) {handler.removeCallbacks(hideControls);handler.postDelayed(hideControls,4500);} return false; });
+    overlay.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+      int maximum = Math.max(owner.ui.dp(80), (b-t)/3);
+      ViewGroup.LayoutParams lp = toolbarScroll.getLayoutParams();
+      int wanted = Math.min(maximum, toolbar.getMeasuredHeight());
+      if(wanted > 0 && lp.height != wanted) {lp.height = wanted;toolbarScroll.setLayoutParams(lp);}
+    });
     overlay.addView(editorScroll, new FrameLayout.LayoutParams(-1, -1));
     overlay.setOnApplyWindowInsetsListener(
         (v, insets) -> {
@@ -155,6 +221,7 @@ final class NativeFullscreen implements AutoCloseable {
                   | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                   | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                   | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    controls(false);
     overlay.requestApplyInsets();
   }
 
@@ -171,6 +238,8 @@ final class NativeFullscreen implements AutoCloseable {
   public void close() {
     if (closed) return;
     closed = true;
+    handler.removeCallbacks(hideControls);
+    borrowed.get(0).view.setOnTouchListener(null);
     hideKeyboard();
     host.removeView(overlay);
     borrowed.sort(Comparator.comparingInt(entry -> entry.index));

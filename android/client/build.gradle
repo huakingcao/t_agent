@@ -1,0 +1,28 @@
+plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.plugin.compose' }
+android {
+ namespace 'com.tars.agent.mobile'
+ compileSdk { version = release(37) { minorApiLevel = 0 } }
+ buildToolsVersion '36.1.0'
+ defaultConfig { applicationId 'com.tars.agentremote'; minSdk 26; targetSdk 36; versionCode 13; versionName '0.4.0'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+ buildFeatures { compose true; buildConfig true }
+ sourceSets.main.assets.srcDirs=['../app/src/main/assets/fonts']
+ androidResources { noCompress += ['ttc'] }
+}
+dependencies {
+ implementation project(':phone-agent')
+ implementation project(':network-core')
+ implementation platform('androidx.compose:compose-bom:2025.04.01')
+ implementation 'androidx.activity:activity-compose:1.10.1'
+ implementation 'androidx.compose.material3:material3'
+ implementation 'androidx.compose.material:material-icons-extended'
+ implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0'
+ implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.0'
+ implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+ implementation 'io.github.webrtc-sdk:android:150.7871.10'
+ androidTestImplementation 'androidx.test:runner:1.6.2'
+ androidTestImplementation 'junit:junit:4.13.2'
+ androidTestImplementation platform('androidx.compose:compose-bom:2025.04.01')
+ androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
+ debugImplementation 'androidx.compose.ui:ui-test-manifest'
+}

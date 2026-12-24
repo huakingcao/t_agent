@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = 'TarsAgentRemote'
-include ':app'
+include ':app', ':client', ':phone-agent', ':network-core'

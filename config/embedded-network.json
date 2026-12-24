@@ -1,0 +1,35 @@
+{
+  "status": "architecture-prototype-not-deliverable",
+  "androidSource": {
+    "repository": "https://github.com/tailscale/tailscale-android.git",
+    "commit": "e2465cc6d288e5c556feb44a556804799be7849e",
+    "goVersion": "go1.27.5",
+    "coreModule": "tailscale.com",
+    "coreVersion": "v1.107.0-pre.0.20261215030804-584785ac18d2",
+    "license": "BSD-3-Clause",
+    "api": "libtailscale + VpnService"
+  },
+  "desktopSource": {
+    "repository": "https://github.com/tailscale/tailscale.git",
+    "observedHead": "71dd0c84df5ff1b85cbe07bf5bdcef1a51b48238",
+    "releasePin": null,
+    "license": "BSD-3-Clause"
+  },
+  "architectures": [
+    "arm64-v8a",
+    "x86_64"
+  ],
+  "requiresSeparateTailscaleApp": false,
+  "requiresFirstAccountLogin": true,
+  "requiresSystemVpnOrServiceConsent": true,
+  "routesWholeInternetByDefault": false,
+  "mediaCompatibilityGate": "WebRTC through embedded VPN, direct and DERP; no existing external daemon allowed",
+  "prototypeBuild": {
+    "abis": [
+      "arm64-v8a",
+      "x86_64"
+    ],
+    "sha256": "b471b067b7955d00b5e6058791ebbc03087c81e5022d4dea0e87342eaea39599",
+    "coreStartupTest": "x86_64 only; no joined network"
+  }
+}

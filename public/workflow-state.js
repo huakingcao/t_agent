@@ -7,6 +7,7 @@ export function workflowStore(storage) {
     read,
     draft(value){const state=read();state.draft=value;return write(state);},
     pending(value){const state=read();state.pending=value;return write(state);},
+    release(id){const state=read();if(state.pending?.requestId!==id)return;delete state.pending;write(state);},
     complete(id){const state=read();if(state.pending?.requestId!==id)return;const submitted=state.pending;delete state.pending;if(state.draft?.prompt===submitted.prompt&&state.draft?.directory===submitted.directory&&state.draft?.model===submitted.model&&state.draft?.effort===submitted.effort)delete state.draft;write(state);},
     remote(id,text){const state=read();state.remote={...state.remote,[id]:text};if(!text)delete state.remote[id];return write(state);},
     clear(){try{storage.removeItem(key);}catch{}}

@@ -1,0 +1,111 @@
+package com.tars.agent.mobile
+
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Own loopback protocol fixture: controlled late responses and real HTTP calls. */
+class RemoteStateIsolationTest {
+    private class Fixture(val response: (String) -> String) : AutoCloseable {
+        val socket=ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"))
+        val workers=Executors.newFixedThreadPool(4)
+        val accepting=Thread {
+            try {while(!socket.isClosed){val client=socket.accept();workers.submit {serve(client)}}}
+            catch(_:java.net.SocketException){}
+        }.apply {start()}
+        val endpoint="http://127.0.0.1:${socket.localPort}/"
+        private fun serve(client:Socket){client.use {
+            it.soTimeout=10000
+            val input=it.getInputStream().bufferedReader()
+            val path=input.readLine().split(' ')[1]
+            var line:String
+            var length=0
+            while(true){line=input.readLine() ?: return;if(line.isEmpty())break
+                if(line.startsWith("Content-Length:",true))length=line.substringAfter(':').trim().toInt()}
+            require(length in 0..100000)
+            var remaining=length
+            val buffer=CharArray(8192)
+            while(remaining>0){val count=input.read(buffer,0,minOf(buffer.size,remaining));require(count>0);remaining-=count}
+            val bytes=response(path).toByteArray(Charsets.UTF_8)
+            it.getOutputStream().apply {
+                write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray());write(bytes);flush()
+            }
+        }}
+        override fun close(){socket.close();workers.shutdownNow();accepting.join(1000);workers.awaitTermination(2,TimeUnit.SECONDS)}
+    }
+    @Test fun lateHistoryAndModelRepliesCannotOverwriteNewSelection()=runBlocking {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
+        val historyEntered=CountDownLatch(1);val releaseHistory=CountDownLatch(1)
+        val modelEntered=CountDownLatch(1);val releaseModel=CountDownLatch(1)
+        Fixture {path->when {
+            path.contains("thread/old")-> {historyEntered.countDown();check(releaseHistory.await(5,TimeUnit.SECONDS));"{\"thread\":{\"id\":\"old\"}}"}
+            path.contains("thread/new")->"{\"thread\":{\"id\":\"new\"}}"
+            path.contains("directory=old")-> {modelEntered.countDown();check(releaseModel.await(5,TimeUnit.SECONDS));"{\"models\":[{\"id\":\"old-model\"}]}"}
+            else->"{\"models\":[{\"id\":\"new-model\"}]}"
+        }}.use {fixture->
+            try {
+                val remote=RemoteTasks(HostGateway(context,fixture.endpoint),scope)
+                val old=remote.history("old");assertTrue(historyEntered.await(5,TimeUnit.SECONDS))
+                val newer=remote.history("new");newer.join()
+                assertEquals("new",remote.state.value.history!!.getJSONObject("thread").getString("id"))
+                assertTrue("Old request is still active",remote.state.value.busy)
+                releaseHistory.countDown();old.join()
+                assertEquals("new",remote.state.value.history!!.getJSONObject("thread").getString("id"))
+                val oldCatalog=remote.models("old");assertTrue(modelEntered.await(5,TimeUnit.SECONDS))
+                remote.models("new").join();releaseModel.countDown();oldCatalog.join()
+                assertEquals("new-model",remote.state.value.models.single().getString("id"))
+                remote.invalidateModels();assertTrue(remote.state.value.models.isEmpty())
+                assertFalse(remote.state.value.busy)
+            }finally{releaseHistory.countDown();releaseModel.countDown();scope.cancel()}
+        }
+    }
+    @Test fun rapidDuplicateCreateSubmitsOneRequest()=runBlocking {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
+        val submitted=CountDownLatch(1);val release=CountDownLatch(1);val count=AtomicInteger()
+        Fixture {path->when {
+            path=="/api/tasks"->{count.incrementAndGet();submitted.countDown();check(release.await(5,TimeUnit.SECONDS));"{\"threadId\":\"created\"}"}
+            path.startsWith("/api/models")->"{\"models\":[{\"id\":\"model\"}]}"
+            else->"{\"threads\":[],\"pinnedThreads\":[]}"
+        }}.use {fixture->
+            val host=HostGateway(context,fixture.endpoint)
+            try {
+                val remote=RemoteTasks(host,scope);remote.models("directory").join()
+                val first=remote.create("directory","work","model","")
+                val second=remote.create("directory","work","model","")
+                assertTrue(submitted.await(5,TimeUnit.SECONDS));second.join()
+                assertEquals(1,count.get());assertNotNull(host.pending())
+                release.countDown();first.join();assertNull(host.pending());assertEquals(1,count.get())
+                assertNull(remote.state.value.error)
+            }finally{release.countDown();host.pending(null);scope.cancel()}
+        }
+    }
+    @Test fun cancellingReadClosesTheActualHttpSocket()=runBlocking {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val server=ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))
+        val received=CountDownLatch(1);val disconnected=CountDownLatch(1)
+        val worker=Thread {
+            try{server.accept().use {client->
+                client.soTimeout=5000
+                val input=client.getInputStream().bufferedReader()
+                while(true){val line=input.readLine() ?: break;if(line.isEmpty())break}
+                received.countDown()
+                try {if(input.read()==-1)disconnected.countDown()}catch(_:java.net.SocketException){disconnected.countDown()}
+            }}catch(_:java.io.IOException){}
+        }.apply {start()}
+        try {
+            val host=HostGateway(context,"http://127.0.0.1:${server.localPort}/")
+            val reading=launch(Dispatchers.Default){host.json("api/status")}
+            assertTrue(received.await(5,TimeUnit.SECONDS));reading.cancelAndJoin()
+            assertTrue("Cancellation must close the connection without waiting 60 seconds",disconnected.await(2,TimeUnit.SECONDS))
+        }finally{server.close();worker.join(6000)}
+    }
+}

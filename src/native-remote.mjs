@@ -56,7 +56,22 @@ export class NativeRemote {
     if(typeof text!=='string'||!text.length||text.length>10000)throw new Error('输入文本无效');
     const operation=this.queue.then(async()=>{const target=this.check(lease);await this.desktop.call(process.platform==='win32'?'type':'paste',{text});return {threadId:target.id,ok:true};});this.queue=operation.catch(()=>{});return operation;
   }
-  cancel({controllerId,seq,lease}){if(this.controllers.get(controllerId)===seq){this.controllers.set(controllerId,seq+.5);if(this.lease?.controllerId===controllerId&&(!lease||this.lease.key===lease))this.invalidate();}return {ok:true};}
+  cancel({controllerId,seq,lease}){
+    // Compatibility with a lease-only close; never let an old key close a newer lease.
+    if(controllerId===undefined&&seq===undefined&&typeof lease==='string'){
+      if(this.lease?.key===lease)return this.cancel({controllerId:this.lease.controllerId,seq:this.lease.seq,lease});
+      return {ok:true};
+    }
+    if(typeof controllerId!=='string'||!/^[\w-]{16,80}$/.test(controllerId)||!Number.isSafeInteger(seq)||seq<1)throw new Error('远程关闭参数无效');
+    if(this.controllers.size>=1000&&!this.controllers.has(controllerId))throw new Error('远程控制器过多');
+    const current=this.controllers.get(controllerId)||0;
+    if(seq>=current){
+      // The HTTP close may arrive before the corresponding open. Keep its tombstone.
+      this.controllers.set(controllerId,seq+.5);
+      if(this.lease?.controllerId===controllerId&&this.lease.seq<=seq&&(!lease||this.lease.key===lease))this.invalidate();
+    }
+    return {ok:true};
+  }
   upgrade(req,socket,head,key,authorized){
     let lease;try{lease=this.check(key);if(!authorized())throw new Error('未认证');}catch{socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');socket.destroy();return;}
     this.wss.handleUpgrade(req,socket,head,ws=>{

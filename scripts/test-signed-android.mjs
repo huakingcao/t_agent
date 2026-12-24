@@ -34,12 +34,12 @@ try{
  run(['install',path.join(ROOT,'dist',`Tars-Agent-${APP_VERSION}.apk`)]);run(['shell','am','start','-n','com.tars.agentremote/.MainActivity']);
  const defaultEndpoint=(await fs.readFile(path.join(ROOT,'android/app/src/main/java/com/tars/agentremote/MainActivity.java'),'utf8')).match(/DEFAULT_ENDPOINT = "([^"\n]+)"/)?.[1];
  if(endpoint!==defaultEndpoint){
- const unpaired=await until(source=>nodes(source).some(n=>n['content-desc']==='工作台配对密钥'));
- click(nodes(unpaired).find(n=>n.text==='取消'));await wait(400);
+ await until(source=>nodes(source).some(n=>n.text==='手机本地 Agent · DeepSeek / GLM'));
  const start=xml();click(nodes(start).find(n=>n.text==='设置'));await wait(500);
  click(nodes(xml()).find(n=>n['content-desc']==='HTTPS 工作台地址'));run(['shell','input','keycombination','113','29']);run(['shell','input','text',endpoint]);run(['shell','input','keyevent','4']);await wait(400);click(nodes(xml()).find(n=>n.text==='保存工作机地址'));await wait(800);
  if(!nodes(xml()).some(n=>n['content-desc']==='工作台配对密钥'))click(nodes(xml()).find(n=>n.text==='工作台配对'));
  }
+ if(endpoint===defaultEndpoint){await until(source=>nodes(source).some(n=>n.text==='发起新任务'));click(nodes(xml()).find(n=>n.text==='发起新任务'));}
  const initial=await until(source=>nodes(source).some(n=>n['content-desc']==='工作台配对密钥'));
  click(nodes(initial).find(n=>n['content-desc']==='工作台配对密钥'));run(['shell','input','text',token]);await wait(400);
  let snapshot=xml();let submit=nodes(snapshot).find(n=>(n.text||'').includes('配对并进入'));
@@ -95,13 +95,16 @@ try{
  click(nodes(xml()).find(n=>n.text==='开发机实时桌面'));
  await until(source=>source.includes('实时连接 · desktop'));
  click(nodes(xml()).find(n=>n.text==='全屏'));
- await until(source=>source.includes('退出全屏'));
+ await until(source=>source.includes('全屏操作菜单'));
+ if(nodes(xml()).some(n=>n.text==='退出全屏'))throw new Error('Fullscreen toolbar must start collapsed');
  await wait(700);
  await screenshot('signed-fullscreen-before.png');
  // Direct interaction is the default; no mode switch is required.
  run(['shell','input','tap','600','600']);await wait(700);
  await screenshot('signed-fullscreen-after.png');
  execFileSync(process.env.TARS_TEST_PYTHON||'python3',['-c',"from PIL import Image; import sys; a=Image.open(sys.argv[1]).getpixel((500,700));b=Image.open(sys.argv[2]).getpixel((500,700));assert a!=b,(a,b);print('Signed TLS/RFB fullscreen pixels and pointer input verified')",path.join(results,'signed-fullscreen-before.png'),path.join(results,'signed-fullscreen-after.png')],{stdio:'inherit'});
+ click(nodes(xml()).find(n=>n['content-desc']==='全屏操作菜单'));
+ await until(source=>source.includes('退出全屏'));
  click(nodes(xml()).find(n=>n.text==='退出全屏'));
  await until(source=>source.includes('全屏')&&!source.includes('退出全屏'));
  run(['shell','input','keyevent','4']);await until(source=>!nodes(source).some(n=>n.text==='桌面原始输入框'));

@@ -16,6 +16,7 @@ import { HappyBridge } from './happy.mjs';
 import { CoreTools, mcpContent } from './tools.mjs';
 import {Models} from './models.mjs';
 import {CodexApp} from './codex-app.mjs';
+import {TaskRequests} from './task-requests.mjs';
 
 const PAIRING_SECONDS=30*24*3600;
 const same=(a,b)=>{if(typeof a!=='string'||typeof b!=='string')return false;const left=Buffer.from(a),right=Buffer.from(b);return left.length===right.length&&timingSafeEqual(left,right);};
@@ -30,6 +31,7 @@ export async function createApp(config) {
   const files=new Files(config),history=new History(config),browser=new BrowserTools(config),desktop=process.platform==='win32'?new WindowsDesktopTools(config):new DesktopTools(config),models=new Models(config),happy=new HappyBridge(config,files,models);
   const displaySettings=new DisplaySettings(desktop,{stateFile:path.join(config.state,'display-pending.json')});
   const codexApp=new CodexApp(config,models);
+  const taskRequests=new TaskRequests(config,files,codexApp,happy);
   const remote=new NativeRemote(config,codexApp,desktop);
   const sessionFile=path.join(config.state,'browser-sessions.json');
   const sessionHash=key=>createHash('sha256').update(key).digest('hex');
@@ -107,7 +109,7 @@ export async function createApp(config) {
         if(url.pathname==='/api/remote/text'&&req.method==='POST')return send(res,200,await remote.text(await body(req)));
         if(url.pathname==='/api/remote/close'&&req.method==='POST')return send(res,200,remote.cancel(await body(req)));
         if(url.pathname==='/api/status'&&req.method==='GET')return send(res,200,await capabilities());
-        if(url.pathname==='/api/tasks/receipt'&&req.method==='GET')return send(res,200,await codexApp.receipt(url.searchParams.get('requestId')));
+        if(url.pathname==='/api/tasks/receipt'&&req.method==='GET')return send(res,200,await taskRequests.receipt(url.searchParams.get('requestId')));
         if(url.pathname==='/api/models'&&req.method==='GET'){const directory=url.searchParams.get('directory')||config.roots[0];await files.resolve(directory,true);return send(res,200,await models.catalog(directory));}
         if(url.pathname==='/api/sessions'&&req.method==='GET')return send(res,200,await happy.catalog());
         if(url.pathname==='/api/codex/threads'&&req.method==='GET')return send(res,200,await codexApp.call('list_threads',{limit:50}));
@@ -135,7 +137,9 @@ export async function createApp(config) {
           return send(res,200,mcpContent(await tools.call(d.name,d.arguments,true)));
         }
         if(url.pathname==='/api/tasks'&&req.method==='GET')return send(res,200,await happy.sessions());
-        if(url.pathname==='/api/tasks'&&req.method==='POST'){const d=await body(req);const {path:directory}=await files.resolve(d.directory,true);return send(res,200,d.backend==='happy'?await happy.create(directory,d.prompt,d.requestId,{model:d.model,effort:d.effort}):await codexApp.create(directory,d.prompt,d.requestId,{model:d.model,effort:d.effort}));}
+        if(url.pathname==='/api/tasks/release'&&req.method==='POST'){const d=await body(req);return send(res,200,await taskRequests.release(d.requestId));}
+        if(url.pathname==='/api/directories'&&req.method==='POST'){const d=await body(req);return send(res,200,await files.createDirectory(d.path));}
+        if(url.pathname==='/api/tasks'&&req.method==='POST'){return send(res,200,await taskRequests.create(await body(req)));}
         if(url.pathname==='/api/messages'&&req.method==='POST'){const d=await body(req);return send(res,200,await happy.send(d.id,d.text,d.requestId,d.model?{model:d.model,effort:d.effort}:undefined));}
         if(url.pathname==='/api/resume'&&req.method==='POST') {
           const d=await body(req);if(d.confirmStopped!==true)throw new Error('需确认该会话在原桌面已停止，避免两套后端同时执行');
@@ -149,7 +153,7 @@ export async function createApp(config) {
       const target=staticFiles[url.pathname];if(!target)return send(res,404,{error:'页面不存在'});
       const mime=target.endsWith('.css')?'text/css':target.endsWith('.js')?'text/javascript':target.endsWith('.svg')?'image/svg+xml':target.endsWith('.webmanifest')?'application/manifest+json':'text/html';
       res.setHeader('Content-Type',mime+'; charset=utf-8');res.end(await fs.readFile(path.join(ROOT,'public',target)));
-    } catch(e) { if(!res.headersSent)send(res,400,{error:e.message});else res.end(); }
+    } catch(e) { if(!res.headersSent)send(res,e.taskNotStarted?422:400,{error:e.message,taskNotStarted:e.taskNotStarted===true});else res.end(); }
   });
   server.on('upgrade',(req,socket,head)=>{try{const url=new URL(req.url,'http://'+req.headers.host);const origin=new URL(req.headers.origin);if(origin.host!==req.headers.host||!['https:','http:'].includes(origin.protocol)||url.pathname!=='/api/remote/socket')throw new Error('跨站连接');remote.upgrade(req,socket,head,url.searchParams.get('lease'),()=>authorized(req));}catch{socket.destroy();}});
   server.requestTimeout=340000;

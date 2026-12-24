@@ -1,4 +1,12 @@
 import fs from 'node:fs/promises';
+const productStage = JSON.parse(await fs.readFile(new URL('../config/embedded-network.json', import.meta.url), 'utf8'));
+if (productStage.status !== 'release-approved') {
+  throw new Error('New product is still an architecture prototype. Legacy release packaging is blocked; complete new client and desktop acceptance first.');
+}
+if ((await fs.readFile(new URL('../.state/delivery-hold', import.meta.url), 'utf8').catch(() => ''))) {
+  throw new Error('Delivery is on hold: new architecture and acceptance are unfinished. Use explicit module debug builds for technical experiments.');
+}
+
 import {stageAndroidAssets} from './stage-android-assets.mjs';
 import {stageNativeFonts} from './stage-native-fonts.mjs';
 await stageAndroidAssets();
