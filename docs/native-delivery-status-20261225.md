@@ -120,3 +120,7 @@ Linux 当前更新器使用精确 `07cf41d` CI 归档进行实际更新，通过
 `c7258f5` CI `51659919081` 的 Linux 通过，Windows 在 Linux 日志格式单测失败：校验误用宿主 Windows path 规则。改为明确 POSIX 路径解析；没有跳过该跨平台格式校验或降低条件，修复后的 CI 仍需确认。
 
 两个后续 Android 性能实验均已撤回：按 UI traversal 之后提交视频（`f6f1b267-ceb9-448e-a68c-98f0a02006da`）P95 18.783278 ms，126188 ms 实际呈现 28.9489 fps；Android 34 Surface alpha 调暗（`3f99bd2f-f26b-4ace-8d23-eee05144e5b0`）P95 24.732282 ms，126126 ms 实际呈现 29.0820 fps。两轮均无五秒级冻结、无原生模式丢失，但均未达到严格交互门禁。证据分别为私有 `.state/ui-phase-product-native-*`、`.state/surface-scrim-product-native-*`，不能作为发布通过记录。
+
+另补独立登录顺序验收：自有 Ubuntu VM 关闭测试用户 linger，在 `new-moved` 检查点强制重启；只通过临时 root SSH 检查，确认没有 `/run/user/1000/bus`、没有 X98、user@1000 未启动，网络服务已就绪且工作服务保持待登录注册。之后真实普通用户 PAM 登录，工作服务自动启动并认证，配置/配对哈希不变。临时 root authorized_keys 及 linger 已恢复；证据 `.state/linux-vm/before-login-recovery-acceptance.log` 和 `before-login-recovery-report.json`。这证明该自有 Linux fixture 的登录顺序，不表示 Windows 登录前交互桌面或所有显示管理器支持。
+
+VP8 优先的解码对照实验也失败且撤回：运行 `a713c175-83a0-433a-b0f8-4e3405984f4b`，P95 22.931727 ms、P99 33.407609 ms、长帧 1.27551%；126261 ms 实际呈现 29.0034 fps，无五秒级冻结/模式丢失。证据 `.state/vp8-first-product-native-*`。Android 源码恢复原始实现，再构建并计划轻量图形跟踪；没有放松门禁。
