@@ -95,7 +95,7 @@ internal fun readableError(message:String):String = when {
     val shade=motion.animateFloat(transitionSpec={tween(180)},label="sheet-scrim"){if(it)0.32f else 0f}
     var sheetHeight by remember{mutableIntStateOf(0)}
     BoxWithConstraints(Modifier.fillMaxSize().then(if(!visible)Modifier.clearAndSetSemantics{} else Modifier)){
-        if(motion.currentState||motion.targetState)Box(Modifier.fillMaxSize().graphicsLayer{alpha=shade.value}.background(Color.Black)
+        if(motion.currentState||motion.targetState)Box(Modifier.fillMaxSize().drawBehind{drawRect(Color.Black.copy(alpha=shade.value))}
             .semantics{contentDescription="关闭操作面板"}.clickable(enabled=visible,onClick=onDismiss))
         Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max=maxHeight*0.9f).imePadding()
             .onSizeChanged{sheetHeight=it.height}.graphicsLayer{
