@@ -17,5 +17,10 @@ export async function installedRuntime(directory,{platform=process.platform,arch
  await resolve('media');await resolve('configuration');
  if(platform==='win32')await resolve('networkBridge');
   if(platform==='win32')await resolve('windowsDesktop');
- return {root:path.dirname(path.dirname(server)),network,python,browser,mediaDirectory:path.join(directory,'adapter/media')};
+ let windowsCaptureDirectory;
+ if(platform==='win32'){
+  windowsCaptureDirectory=path.dirname(await resolve('windowsCapture'));
+  await resolve('windowsCapturePassword');await resolve('windowsCaptureManifest');
+ }
+ return {root:path.dirname(path.dirname(server)),network,python,browser,mediaDirectory:path.join(directory,'adapter/media'),windowsCaptureDirectory};
 }

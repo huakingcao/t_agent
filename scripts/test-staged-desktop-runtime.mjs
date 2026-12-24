@@ -21,7 +21,7 @@ const {BrowserTools}=await import(pathToFileURL(path.join(runtime.root,'src/brow
 const {DesktopTools}=await import(pathToFileURL(path.join(runtime.root,'src/desktop.mjs')));
 const state=await fs.mkdtemp(path.join(root,'.state/installed-runtime-test-')),run=promisify(execFile);
 const listener=net.createServer();await new Promise(resolve=>listener.listen(0,'127.0.0.1',resolve));const port=listener.address().port;await new Promise(resolve=>listener.close(resolve));
-const host=new WorkstationHost({root:runtime.root,stateDirectory:state,port,runtimeDefaults:{mediaPython:runtime.python,mediaDirectory:runtime.mediaDirectory,browserExecutable:runtime.browser}});
+const host=new WorkstationHost({root:runtime.root,stateDirectory:state,port,runtimeDefaults:{mediaPython:runtime.python,mediaDirectory:runtime.mediaDirectory,browserExecutable:runtime.browser,windowsCaptureDirectory:runtime.windowsCaptureDirectory}});
 const fixture=http.createServer((req,res)=>{res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Owned packaged browser</title><h1>PACKAGED_BROWSER_RUNTIME_OK</h1>')});
 let media,browser;
 try{

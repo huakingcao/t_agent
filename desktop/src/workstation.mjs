@@ -42,6 +42,7 @@ export class WorkstationHost {
    await fs.access(this.runtimeDefaults.mediaPython);await fs.access(path.join(this.runtimeDefaults.mediaDirectory,'host.py'));
    this.config={...this.config,mediaPython:this.runtimeDefaults.mediaPython,pythonExecutable:this.runtimeDefaults.mediaPython,mediaDirectory:this.runtimeDefaults.mediaDirectory};
    if(this.runtimeDefaults.browserExecutable){await fs.access(this.runtimeDefaults.browserExecutable);this.config.browserExecutable=this.runtimeDefaults.browserExecutable;}
+   if(this.runtimeDefaults.windowsCaptureDirectory){await fs.access(path.join(this.runtimeDefaults.windowsCaptureDirectory,'winvnc.exe'));await fs.access(path.join(this.runtimeDefaults.windowsCaptureDirectory,'setpasswd.exe'));this.config.windowsCaptureDirectory=this.runtimeDefaults.windowsCaptureDirectory;}
    await fs.writeFile(file+'.tmp',JSON.stringify(this.config),{mode:0o600});await fs.rename(file+'.tmp',file);
   }
   const identity=path.join(this.stateDirectory,'access-token');

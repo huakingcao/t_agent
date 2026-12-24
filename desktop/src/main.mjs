@@ -18,7 +18,7 @@ function handle(channel,callback){ipcMain.handle(channel,async(event,...args)=>{
 });}
 handle('product:status',async()=>({stage:'architecture-prototype',network:core?.supervisor?.phase||'not-prepared',platform:process.platform,requiresSeparateTailscale:false}));
 const workstation=()=>host ||= new WorkstationHost({root:runtime?.root||path.resolve(directory,'../..'),stateDirectory:path.join(app.getPath('userData'),'workstation'),
- ...(runtime?{runtimeDefaults:{mediaPython:runtime.python,mediaDirectory:runtime.mediaDirectory,browserExecutable:runtime.browser}}:{}),
+ ...(runtime?{runtimeDefaults:{mediaPython:runtime.python,mediaDirectory:runtime.mediaDirectory,browserExecutable:runtime.browser,windowsCaptureDirectory:runtime.windowsCaptureDirectory}}:{}),
  ...(process.env.TARS_DESKTOP_TEST_PORT?{port:Number(process.env.TARS_DESKTOP_TEST_PORT)}:{})});
 handle('host:start',()=>workstation().start());
 handle('host:stop',()=>workstation().stop());

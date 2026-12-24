@@ -31,6 +31,20 @@ for(const entry of build.results.filter(value=>value.platform===(process.platfor
 }
 const names={server:'adapter/src/server.mjs',configuration:'adapter/src/config.mjs',media:'adapter/media/host.py',python:process.platform==='win32'?'python/python.exe':'python/bin/python3',network:'network/tars-agent-network'+(process.platform==='win32'?'.exe':'')};
 if(process.platform==='win32')names.networkBridge='network/tars-agent-core-bridge.exe';
+if(process.platform==='win32'){
+ const capture=path.join(root,'.state/windows-capture-runtime');
+ const captureBuild=JSON.parse(await fs.readFile(path.join(capture,'build.json'),'utf8'));
+ const pin=JSON.parse(await fs.readFile(path.join(root,'config/windows-capture.json'),'utf8'));
+ if(captureBuild.commit!==pin.commit||captureBuild.source!==pin.repository)throw new Error('Windows capture source pin mismatch');
+ for(const entry of captureBuild.files){
+  if(typeof entry.name!=='string'||entry.name.includes('\\')||entry.name.includes(':')||entry.name.split('/').some(part=>!part||part==='.'||part==='..'))throw new Error('Invalid capture manifest path');
+  const bytes=await fs.readFile(path.join(capture,entry.name));
+  if(bytes.length!==entry.bytes||createHash('sha256').update(bytes).digest('hex')!==entry.sha256)throw new Error('Capture runtime checksum mismatch');
+ }
+ await fs.cp(capture,path.join(stage,'capture'),{recursive:true});
+ names.windowsCapture='capture/winvnc.exe';names.windowsCapturePassword='capture/setpasswd.exe';
+ names.windowsCaptureManifest='capture/build.json';
+}
 names.windowsDesktop='adapter/scripts/windows-desktop.ps1';
 names.browser='browser/'+browserBuild.executable;
 const components={};for(const [name,file] of Object.entries(names)){components[name]={path:file,sha256:createHash('sha256').update(await fs.readFile(path.join(stage,file))).digest('hex')}}

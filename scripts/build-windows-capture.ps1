@@ -18,6 +18,16 @@ New-Item $build -ItemType Directory -Force | Out-Null
 $archive=Join-Path $build 'source.tar';Checked 'git' @('-C',$upstream,'archive','--format=tar','--output',$archive,$pin.commit)
 if(Test-Path $source){Remove-Item $source -Recurse -Force};New-Item $source -ItemType Directory | Out-Null
 Checked 'tar' @('-xf',$archive,'-C',$source)
+# winvnc's resource script embeds the pinned noVNC git submodule even with HTTP disabled.
+Checked 'git' @('-C',$upstream,'submodule','update','--init','--','3rdparty/noVNC')
+$webSource=Join-Path $upstream '3rdparty/noVNC'
+$webPin=((& git -C $upstream ls-tree HEAD '3rdparty/noVNC') -split '\s+')[2]
+if((& git -C $webSource rev-parse HEAD).Trim() -ne $webPin){throw 'Capture web resource source pin mismatch'}
+$webArchive=Join-Path $build 'novnc-source.tar'
+Checked 'git' @('-C',$webSource,'archive','--format=tar','--output',$webArchive,$webPin)
+New-Item (Join-Path $source '3rdparty/noVNC') -ItemType Directory -Force | Out-Null
+Checked 'tar' @('-xf',$webArchive,'-C',(Join-Path $source '3rdparty/noVNC'))
+
 # Limit the upstream password helper to this product's private INI and stdin.
 # Authentication algorithms remain the pinned upstream implementation.
 $iniPath=Join-Path $source 'setpasswd/setpasswd/inifile.cpp'
@@ -25,7 +35,7 @@ $ini=[IO.File]::ReadAllText($iniPath)
 $anchor="IniFile::IniFile()`r`n{"
 if(-not $ini.Contains($anchor)){$anchor="IniFile::IniFile()`n{"}
 if(-not $ini.Contains($anchor)){throw 'Pinned INI constructor changed'}
-$ini=$ini.Replace($anchor,$anchor+"`r`n    DWORD privateLength = GetEnvironmentVariableA(`"TARS_CAPTURE_INI`", myInifile, MAX_PATH);`r`n    if (privateLength > 0 && privateLength < MAX_PATH) return;")
+$ini=$ini.Replace($anchor,$anchor+"`r`n    DWORD privateLength = GetEnvironmentVariableA(`"TARS_CAPTURE_INI`", myInifile, MAX_PATH);`r`n    if (privateLength >= MAX_PATH) ExitProcess(2);`r`n    if (privateLength > 0) return;")
 [IO.File]::WriteAllText($iniPath,$ini)
 $passwordPath=Join-Path $source 'setpasswd/setpasswd/setpasswd.cpp'
 $passwordSource=[IO.File]::ReadAllText($passwordPath)
@@ -76,12 +86,13 @@ foreach($name in @('winvnc.exe','setpasswd.exe')){
 }
 Copy-Item (Join-Path $source 'LICENSE') (Join-Path $output 'COPYING')
 Copy-Item $archive (Join-Path $output 'corresponding-source.tar')
-Set-Content (Join-Path $output 'MODIFICATIONS.txt') 'Build: maintained native MSBuild projects use installed toolset and pinned static vcpkg dependencies; upstream machine-specific pre/post build events removed. Password helper accepts TARS_CAPTURE_INI and --stdin to avoid shared UltraVNC configuration and command-line secrets. Existing upstream authentication algorithms unchanged. Apply included source-overrides onto corresponding-source.tar; reproduce with the public build-windows-capture.ps1 script.'
+Copy-Item $webArchive (Join-Path $output 'corresponding-source-novnc.tar')
+Set-Content (Join-Path $output 'MODIFICATIONS.txt') 'Build: maintained native MSBuild projects use installed toolset and pinned static vcpkg dependencies; upstream machine-specific pre/post build events removed. Password helper accepts TARS_CAPTURE_INI and --stdin to avoid shared UltraVNC configuration and command-line secrets. Existing upstream authentication algorithms unchanged. Extract corresponding-source-novnc.tar into 3rdparty/noVNC, then apply included source-overrides onto corresponding-source.tar; reproduce with the public build-windows-capture.ps1 script.'
 foreach($relative in @('setpasswd/setpasswd/inifile.cpp','setpasswd/setpasswd/setpasswd.cpp')+$projects){
  $destination=Join-Path $output ('source-overrides/'+$relative)
  New-Item (Split-Path $destination -Parent) -ItemType Directory -Force | Out-Null
  Copy-Item (Join-Path $source $relative) $destination
 }
 $files=@(Get-ChildItem $output -File -Recurse | ForEach-Object {@{name=$_.FullName.Substring($output.Length+1).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}})
-@{source=$pin.repository;commit=$pin.commit;license=$pin.license;files=$files;interactiveAcceptance=$false} | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $output 'build.json') -Encoding utf8
+@{source=$pin.repository;commit=$pin.commit;license=$pin.license;webResourcesCommit=$webPin;files=$files;interactiveAcceptance=$false} | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $output 'build.json') -Encoding utf8
 Write-Output 'Built source-pinned Windows capture components with corresponding GPL source. Interactive desktop and application integration acceptance pending.'

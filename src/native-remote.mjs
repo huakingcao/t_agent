@@ -1,4 +1,5 @@
 import {FramebufferPacer} from './rfb-pacing.mjs';
+import {WindowsCapture} from './windows-capture.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
@@ -17,6 +18,10 @@ export class NativeRemote {
     this.port=this.config.vncPort??5903;
     if(!Number.isInteger(this.port)||this.port<1||this.port>65535)throw new Error('VNC 端口无效');
     if(process.platform==='win32'){
+      if(this.config.windowsCaptureDirectory){
+        this.windowsCapture=new WindowsCapture({directory:this.config.windowsCaptureDirectory,state:this.config.state,port:this.port,onExit:()=>{this.ready=null;this.invalidate()}});
+        this.password=await this.windowsCapture.start();return;
+      }
       if(!this.config.vncPassword&&!process.env.TARS_VNC_PASSWORD)throw new Error('Windows 需要配置仅监听本机的 VNC 服务及 vncPassword');
       this.password=this.config.vncPassword||process.env.TARS_VNC_PASSWORD;return;
     }
@@ -83,5 +88,5 @@ export class NativeRemote {
       tcp.on('error',()=>ws.close(1011,'桌面不可用'));tcp.on('close',()=>ws.close());ws.on('error',()=>tcp.destroy());ws.on('close',()=>{clearInterval(timer);clearInterval(updates);tcp.destroy();lease.sockets.delete(ws);});
     });
   }
-  close(){this.invalidate();this.child?.kill();this.wss.close();}
+  close(){this.invalidate();this.child?.kill();this.windowsCapture?.stop().catch(()=>{});this.wss.close();}
 }
