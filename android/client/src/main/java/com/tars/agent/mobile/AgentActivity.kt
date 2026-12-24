@@ -87,6 +87,17 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     val registryError by vm.registry.error.collectAsStateWithLifecycle()
     val phone by vm.phone.state.collectAsStateWithLifecycle()
     val remote by vm.remote.state.collectAsStateWithLifecycle()
+    val workstationIdentity=selectedHost?.record?.id ?: "default:${vm.host.endpoint}"
+    var previousWorkstation by rememberSaveable {mutableStateOf(workstationIdentity)}
+    LaunchedEffect(workstationIdentity){
+        if(previousWorkstation!=workstationIdentity){
+            previousWorkstation=workstationIdentity
+            // A history route belongs to its original computer. Switching an
+            // address or removing a device must never reuse that thread ID.
+            if(screen=="history"){chat="";screen="remote"}
+            if(sheet in listOf("pair","new-task","workstation-files","workstation-tools"))sheet=null
+        }
+    }
     BackHandler(sheet != null || screen != "home") { if(sheet != null)sheet=null else screen="home" }
     Box(Modifier.fillMaxSize()) {
     Scaffold(modifier=if(sheet!=null)Modifier.clearAndSetSemantics{} else Modifier,containerColor=Awr.background, topBar={
@@ -253,7 +264,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 "pair" -> { var token by remember { mutableStateOf("") };Text("开发机配对");OutlinedTextField(token,{token=it},Modifier.fillMaxWidth(),label={Text("工作台配对密钥")},visualTransformation=PasswordVisualTransformation());Action("配对",Modifier.fillMaxWidth(),!remote.busy){vm.remote.pair(token)};Notice(remote.error,remote.result) }
                 "settings" -> {var endpoint by remember {mutableStateOf(vm.host.endpoint)};Text("工作机与组网");Text("通过私有网络连接工作电脑。手机本地任务无需配对电脑。");OutlinedTextField(endpoint,{endpoint=it},Modifier.fillMaxWidth(),label={Text("开发机HTTPS地址")});var error by remember{mutableStateOf<String?>(null)};Action("保存工作机地址",Modifier.fillMaxWidth()){runCatching{vm.connectAddress(endpoint)}.onSuccess{error=null;sheet=null}.onFailure{error=it.message}};Notice(error);NetworkPanel();WorkstationRecoveryPanel(vm.host)}
-                "new-task" -> NewTaskPanel(vm.remote)
+                "new-task" -> key(vm.host.endpoint){NewTaskPanel(vm.remote)}
             }
             Action("关闭",Modifier.fillMaxWidth()){sheet=null}
         }
