@@ -90,13 +90,15 @@ class NativeVideoPerformanceTest {
             withTimeout(45000){while(!stream.state.value.nativeVideo||stream.state.value.frames<60)delay(50)}
             gone("收起桌面工具");cycle()
             val viewport=Rect()
+            var desktopViewport:DesktopViewport?=null
             scenario.onActivity{activity->
                 fun view(node:android.view.View):DesktopViewport? {
                     if(node is DesktopViewport)return node
                     if(node is android.view.ViewGroup)for(i in 0 until node.childCount)view(node.getChildAt(i))?.let{return it}
                     return null
                 }
-                assertTrue(view(activity.window.decorView)!!.getGlobalVisibleRect(viewport))
+                desktopViewport=view(activity.window.decorView)
+                assertTrue(desktopViewport!!.getGlobalVisibleRect(viewport))
             }
             val source=stream.state.value
             val mediaStats=host.json("api/remote/media/stats?lease=${java.net.URLEncoder.encode(source.lease,"UTF-8")}") as JSONObject
@@ -146,33 +148,44 @@ class NativeVideoPerformanceTest {
             assertTrue("P99 must be <=34ms: $p99",p99!!<=34);assertTrue("Jank must be <=15%: $jank",jank!!<=15)
             assertTrue("Video must continue at >=8 decoded fps during physical sheet interaction: $fps",fps>=8)
             assertTrue("Actual source compositor pixels must change during interaction: $changing",changing>30)
-            assertTrue("Exact interaction P95 must be <=16.7ms: $exactP95",exactP95<=16.7)
-            assertEquals("FrameMetrics callbacks must not silently drop interaction evidence",0,droppedMetrics.get())
-            assertTrue("Exact interaction P99 must be <=33.3ms: $exactP99",exactP99<=33.3)
-            assertTrue("Frames >33.3ms must be <=1%: $longFramePercent",longFramePercent<=1.0)
-
             val sustained=InstrumentationRegistry.getArguments().getString("sustainedDurationMs")?.toLongOrNull() ?: 0L
             require(sustained==0L||sustained in 120000L..600000L)
             if(sustained>0){
                 val info=android.os.Debug.MemoryInfo();android.os.Debug.getMemoryInfo(info);val initialPss=info.totalPss
                 val start=android.os.SystemClock.elapsedRealtime();val startFrames=stream.state.value.frames
+                val startPresented=desktopViewport!!.renderedVideoFrames
                 var maximumPss=initialPss;var samples=0;var previousFrames=startFrames;var stalls=0
+                var previousPresented=startPresented;var presentationStalls=0;var nativeLost=0
                 while(android.os.SystemClock.elapsedRealtime()-start<sustained){
                     delay(5000);samples++
                     val current=stream.state.value.frames;if(current<=previousFrames)stalls++;previousFrames=current
+                    val presented=desktopViewport!!.renderedVideoFrames;if(presented<=previousPresented)presentationStalls++;previousPresented=presented
+                    if(!stream.state.value.nativeVideo)nativeLost++
                     android.os.Debug.getMemoryInfo(info);maximumPss=maxOf(maximumPss,info.totalPss)
                     if(samples%6==0)cycle()
                 }
                 val elapsed=android.os.SystemClock.elapsedRealtime()-start
                 val sustainedFps=(stream.state.value.frames-startFrames)*1000.0/elapsed
+                val presentedFps=(desktopViewport!!.renderedVideoFrames-startPresented)*1000.0/elapsed
                 android.os.Debug.getMemoryInfo(info)
-                File(context.filesDir,"product-native-sustained.json").writeText(JSONObject().put("durationMs",elapsed).put("decodedFps",sustainedFps)
+                File(context.filesDir,"product-native-sustained.json").writeText(JSONObject().put("runId",acceptanceRunId).put("durationMs",elapsed).put("decodedFps",sustainedFps)
+                    .put("renderedFps",presentedFps).put("presentationStalls",presentationStalls).put("nativeLostSamples",nativeLost)
                     .put("samples",samples).put("stalledSamples",stalls).put("initialPssKb",initialPss).put("finalPssKb",info.totalPss).put("maximumPssKb",maximumPss).toString())
                 assertEquals("Continuous source must not stall for a full 5-second sample",0,stalls)
+                assertEquals("Actual native presentation must not stall for a full 5-second sample",0,presentationStalls)
+                assertEquals("Native endurance cannot silently become compatibility-mode endurance",0,nativeLost)
                 assertTrue("Sustained source decoding must remain >=8fps",sustainedFps>=8)
+                assertTrue("Sustained actual native presentation must remain >=8fps",presentedFps>=8)
                 assertTrue("Sustained memory growth must be <=64MiB",info.totalPss-initialPss<=65536)
                 assertTrue("Native process peak memory must remain <=512MiB",maximumPss<=524288)
             }
+
+            // Preserve every strict interaction threshold. Collect independent
+            // endurance evidence first when requested, even if interaction timing fails.
+            assertTrue("Exact interaction P95 must be <=16.7ms: $exactP95",exactP95<=16.7)
+            assertEquals("FrameMetrics callbacks must not silently drop interaction evidence",0,droppedMetrics.get())
+            assertTrue("Exact interaction P99 must be <=33.3ms: $exactP99",exactP99<=33.3)
+            assertTrue("Frames >33.3ms must be <=1%: $longFramePercent",longFramePercent<=1.0)
 
         }catch(error:Throwable){
             val failure=instrumentation.uiAutomation.takeScreenshot()

@@ -4,6 +4,7 @@ import android.graphics.Point
 import android.graphics.Rect
 import android.view.MotionEvent
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -17,6 +18,75 @@ import java.io.File
 /** Exercises the real product gateway, receiver, compositor and remote input on the owned :98. */
 class NativeVideoInteractionTest {
     @get:Rule val compose=createAndroidComposeRule<AgentActivity>()
+    private enum class RendererFault{CREATION,STALLED,TERMINATED}
+    @Test fun failedRendererFallsBackWithPixelsAndInput()=rendererFailureRecovers(RendererFault.CREATION)
+    @Test fun stalledRendererFallsBackWithPixelsAndInput()=rendererFailureRecovers(RendererFault.STALLED)
+    @Test fun terminatedRendererFallsBackWithPixelsAndInput()=rendererFailureRecovers(RendererFault.TERMINATED)
+    private fun rendererFailureRecovers(fault:RendererFault)=runBlocking{
+        require(InstrumentationRegistry.getArguments().getString("ownedDesktopFixture")==":98")
+        val instrumentation=InstrumentationRegistry.getInstrumentation();val context=instrumentation.targetContext
+        val credentials=File(context.getExternalFilesDir(null),"product-media-credentials.json")
+        val config=JSONObject(credentials.readText());credentials.delete()
+        require(config.getString("endpoint")=="http://127.0.0.1:3106/")
+        val host=HostGateway(context,config.getString("endpoint"));host.pair(config.getString("token"))
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main);val stream=DesktopStream(host,scope,context)
+        val failures=java.util.concurrent.atomic.AtomicInteger();var viewport:DesktopViewport?=null
+        var surface:NativeVideoSurface?=null
+        try{
+            compose.activityRule.scenario.onActivity{activity->
+                activity.setContent{AgentTheme{androidx.compose.ui.viewinterop.AndroidView(
+                    factory={DesktopViewport(it){app,egl,failure->
+                        failures.incrementAndGet()
+                        when(fault){
+                            RendererFault.CREATION->throw IllegalStateException("OWNED_RENDERER_FAILURE")
+                            RendererFault.STALLED->object:NativeVideoSurface(app,egl,failure){override fun onFrame(frame:org.webrtc.VideoFrame){/* Intentionally stalled test renderer. */}}
+                            RendererFault.TERMINATED->NativeVideoSurface(app,egl,failure).also{surface=it}
+                        }
+                    }.also{view->viewport=view;view.bind(stream)}},
+                    modifier=androidx.compose.ui.Modifier.fillMaxSize(),onRelease={it.dispose()})}}
+                stream.startIfIdle()
+            }
+            var nativeLease:String?=null
+            if(fault!=RendererFault.CREATION){
+                compose.waitUntil(15000){stream.state.value.nativeVideo&&stream.state.value.frames>=3}
+                nativeLease=stream.state.value.lease
+                if(fault==RendererFault.TERMINATED){
+                    compose.waitUntil(10000){viewport!!.renderedVideoFrames>=10}
+                    // Release a real running EGL renderer and its rendering thread,
+                    // while leaving the peer/decoder alive for watchdog recovery.
+                    compose.runOnUiThread{surface!!.release()}
+                }
+                val decoded=stream.state.value.frames
+                val presented=viewport!!.renderedVideoFrames
+                if(fault==RendererFault.STALLED)assertEquals("Injected stalled Surface must never present a frame",0L,presented)
+                delay(1200)
+                assertTrue("Decoder must continue while the injected Surface presents no frames",stream.state.value.frames>decoded)
+                assertEquals("Stopped Surface must not present further native frames",presented,viewport!!.renderedVideoFrames)
+            }
+            compose.waitUntil(45000){stream.state.value.mediaFallback&&stream.state.value.frames>=2&&stream.inputReady}
+            assertEquals("原生视频显示不可用",stream.state.value.mediaError)
+            assertEquals(1,failures.get());assertFalse(stream.state.value.nativeVideo)
+            val lease=stream.state.value.lease;assertNotNull(lease)
+            if(fault!=RendererFault.CREATION)assertEquals("Stopped rendering must recover on the existing desktop",nativeLease,lease)
+            val bounds=Rect();compose.activityRule.scenario.onActivity{assertTrue(viewport!!.getGlobalVisibleRect(bounds))}
+            val source=stream.state.value;val fit=minOf(bounds.width().toFloat()/source.width,bounds.height().toFloat()/source.height)
+            fun point(x:Int,y:Int)=Point((bounds.left+(bounds.width()-source.width*fit)/2+x*fit).toInt(),(bounds.top+(bounds.height()-source.height*fit)/2+y*fit).toInt())
+            val tap=point(500,400);val probe=point(450,380)
+            delay(500)
+            val before=instrumentation.uiAutomation.takeScreenshot();val color=before.getPixel(probe.x,probe.y);before.recycle()
+            val now=android.os.SystemClock.uptimeMillis()
+            for(action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)){
+                if(action==MotionEvent.ACTION_UP)delay(50)
+                val event=MotionEvent.obtain(now,android.os.SystemClock.uptimeMillis(),action,tap.x.toFloat(),tap.y.toFloat(),0)
+                event.source=android.view.InputDevice.SOURCE_TOUCHSCREEN
+                try{assertTrue(instrumentation.uiAutomation.injectInputEvent(event,true))}finally{event.recycle()}
+            }
+            withTimeout(10000){
+                while(true){delay(100);val shot=instrumentation.uiAutomation.takeScreenshot();val changed=shot.getPixel(probe.x,probe.y)!=color;shot.recycle();if(changed)break}
+            }
+            assertEquals(lease,stream.state.value.lease);assertEquals("Failed display creation must not loop",1,failures.get())
+        }finally{compose.activityRule.scenario.onActivity{stream.close()};scope.cancel()}
+    }
     @Test fun wrongFingerprintFallsBackWithoutNativePixels()=runBlocking {
         require(InstrumentationRegistry.getArguments().getString("ownedDesktopFixture")==":98")
         val context=InstrumentationRegistry.getInstrumentation().targetContext
@@ -123,10 +193,13 @@ class NativeVideoInteractionTest {
                 compose.activityRule.scenario.onActivity{stream.quality(quality)}
                 compose.waitUntil(45000){stream.state.value.nativeVideo&&stream.state.value.videoWidth==width&&stream.state.value.frames>=12}
                 assertEquals("Manual quality must preserve the selected lease",lease,stream.state.value.lease)
-                val count=stream.state.value.frames;val began=android.os.SystemClock.elapsedRealtime();delay(5000)
+                val count=stream.state.value.frames;val rendered=viewport!!.renderedVideoFrames;val began=android.os.SystemClock.elapsedRealtime();delay(5000)
                 val rate=(stream.state.value.frames-count)*1000.0/(android.os.SystemClock.elapsedRealtime()-began)
+                val renderRate=(viewport!!.renderedVideoFrames-rendered)*1000.0/(android.os.SystemClock.elapsedRealtime()-began)
                 assertTrue("Manual quality must remain usable, quality=$quality fps=$rate",rate>=8)
-                presets.put(JSONObject().put("quality",quality).put("width",width).put("decodedFps",rate))
+                assertTrue("Video must actually render, quality=$quality fps=$renderRate",renderRate>=8)
+                if(quality==1&&!privateNetwork)assertTrue("Healthy 1080p-class video must render >=28fps: $renderRate",renderRate>=28)
+                presets.put(JSONObject().put("quality",quality).put("width",width).put("decodedFps",rate).put("renderedFps",renderRate))
             }
             File(context.filesDir,"product-native-video-result.json").writeText(JSONObject().put("presets",presets).put("decodedFps",fps).put("changingCompositorPixels",changing)
                 .put("touch",true).put("sameLeaseSwitch",true).put("sourceWidth",3440).put("sourceHeight",1440).toString())

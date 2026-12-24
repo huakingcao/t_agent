@@ -37,6 +37,7 @@ class NativeVideo(private val context:Context,private val host:HostGateway,priva
     private val candidates=CopyOnWriteArrayList<IceCandidate>()
     private val gathered=CompletableDeferred<Unit>()
     private val terminal=Channel<String>(Channel.CONFLATED)
+    fun renderingFailed(){if(!closed.get())terminal.trySend("原生视频显示不可用")}
     private fun requireCurrent(){if(closed.get()||!current())throw CancellationException("桌面已切换")}
     suspend fun run(){
         try {

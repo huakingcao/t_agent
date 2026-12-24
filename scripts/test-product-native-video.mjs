@@ -8,6 +8,9 @@ if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Owned displa
 const config=await loadConfig(),adb=path.join(process.env.ANDROID_HOME||'/home/tars/Android/Sdk','platform-tools/adb');
 const run=promisify(execFile),device='emulator-5556';
 const optimized=process.env.TARS_TEST_OPTIMIZED_NATIVE==='true';
+const fault=process.env.TARS_TEST_MEDIA_FAULT;
+const faultMethods={fingerprint:'wrongFingerprintFallsBackWithoutNativePixels',renderer:'failedRendererFallsBackWithPixelsAndInput','stalled-renderer':'stalledRendererFallsBackWithPixelsAndInput','terminated-renderer':'terminatedRendererFallsBackWithPixelsAndInput'};
+if(fault!==undefined&&!Object.hasOwn(faultMethods,fault))throw new Error('Unknown isolated media fault case');
 const runId=randomUUID();
 const buildIdentity={};
 for(const [packageId,file] of [
@@ -72,7 +75,7 @@ try {
  await fs.unlink(credentials);
  const graphics=(await run(adb,['-s',device,'shell','dumpsys','SurfaceFlinger'])).stdout.split('\n').find(line=>line.startsWith('GLES:'));
  if(process.env.TARS_TEST_MEDIA_FAULT!=='fingerprint'&&(!graphics||/llvmpipe|swiftshader/i.test(graphics)))throw new Error('Native animation gate requires a real hardware GLES renderer');
- const result=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98',...privateNetwork?['-e','authorizedTemporaryNode','tars-agent-acceptance-android']:[],'-e','class',qualityOnly?'com.tars.agent.mobile.NativeVideoQualityTest':'com.tars.agent.mobile.NativeVideoInteractionTest#'+(process.env.TARS_TEST_MEDIA_FAULT==='fingerprint'?'wrongFingerprintFallsBackWithoutNativePixels':'nativeVideoAndSameLeaseCompatibility'),
+ const result=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98',...privateNetwork?['-e','authorizedTemporaryNode','tars-agent-acceptance-android']:[],'-e','class',qualityOnly?'com.tars.agent.mobile.NativeVideoQualityTest':'com.tars.agent.mobile.NativeVideoInteractionTest#'+(faultMethods[fault]||'nativeVideoAndSameLeaseCompatibility'),
  'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:qualityOnly?260000:180000,maxBuffer:4*1024*1024});
  if(qualityOnly){
   await fs.writeFile(path.join(config.state,'product-native-quality.log'),result.stdout+result.stderr);
@@ -81,9 +84,9 @@ try {
   console.log('Focused actual UDP loss and native receive-dimension recovery passed.');
  }
  if(!qualityOnly){
- await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private.log':process.env.TARS_TEST_MEDIA_FAULT==='fingerprint'?'product-native-video-fingerprint.log':'product-native-video.log'),result.stdout+result.stderr);
+ await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private.log':fault?'product-native-video-'+fault+'.log':'product-native-video.log'),result.stdout+result.stderr);
  if(!result.stdout.includes('OK (1 test)'))throw new Error('Native video interaction failed; inspect private acceptance log');
- if(process.env.TARS_TEST_MEDIA_FAULT!=='fingerprint'){
+ if(!fault){
   const receipt=await readArtifact('product-native-video-result.json');
   await fs.writeFile(credentials,JSON.stringify({endpoint:privateNetwork?'https://tars-system-product-name.tail83106a.ts.net:8443/':'http://127.0.0.1:3106/',token:config.token}),{mode:0o600});
   await run(adb,['-s',device,'push',credentials,external]);await fs.unlink(credentials);
@@ -106,7 +109,7 @@ try {
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-gfx.txt':'product-native-video-gfx.txt'),timing.stdout);
   const frameStats=await readArtifact('product-native-video-framestats.txt');
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-framestats.txt':'product-native-video-framestats.txt'),frameStats.stdout);
-  if(sustained){const endurance=await readArtifact('product-native-sustained.json');await fs.writeFile(path.join(config.state,'product-native-sustained.json'),endurance.stdout);}
+  if(sustained){const endurance=await readArtifact('product-native-sustained.json');if(JSON.parse(endurance.stdout).runId!==runId)throw new Error('Stale endurance evidence rejected');await fs.writeFile(path.join(config.state,'product-native-sustained.json'),endurance.stdout);}
   if(!performance.stdout.includes('OK (1 test)'))throw new Error('Production frame clock video/animation gate failed; inspect private acceptance log');
   if(qualityGate){
    await fs.writeFile(credentials,JSON.stringify({endpoint:'http://127.0.0.1:3106/',token:config.token}),{mode:0o600});await run(adb,['-s',device,'push',credentials,external]);await fs.unlink(credentials);
@@ -116,7 +119,7 @@ try {
    if(!quality.stdout.includes('OK (1 test)'))throw new Error('Actual packet loss/quality recovery failed; inspect native quality log');
   }
  }
- console.log(process.env.TARS_TEST_MEDIA_FAULT==='fingerprint'?'Untrusted product video rejected; trusted compatibility remained usable.':'Real product native video, compositor touch and same-lease compatibility switching passed on isolated :98.');
+ console.log(['renderer','stalled-renderer','terminated-renderer'].includes(fault)?'Failed, stalled or terminated native renderer recovered with actual compatibility pixels and remote touch on the same lease.':fault==='fingerprint'?'Untrusted product video rejected; trusted compatibility remained usable.':'Real product native video, compositor touch and same-lease compatibility switching passed on isolated :98.');
  }
 }finally{
  let cleanupError;

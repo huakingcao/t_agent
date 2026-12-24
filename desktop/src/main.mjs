@@ -51,7 +51,7 @@ handle('network:prepare',async()=>{
       ...(installedService?.socketPath?{socketPath:installedService.socketPath}:{})});
   }
   await core.prepare({userspace:!core.systemService});core.supervisor.start();
-  if(core.systemService)await core.request('PATCH','prefs',{WantRunning:true,WantRunningSet:true});
+  if(core.systemService)await core.activate();
   const deadline=Date.now()+15000;
   while(Date.now()<deadline&&!['stopped','failed'].includes(core.supervisor.phase)){
     try{const status=await core.status();if(status.BackendState)return {phase:core.supervisor.phase,backend:status.BackendState}}catch{}
@@ -60,14 +60,13 @@ handle('network:prepare',async()=>{
   throw new Error('内嵌网络尚未就绪，请查看服务状态后重试');
 });
 handle('network:status',async()=>{if(!core)throw new Error('先启动内嵌核心');return core.status();});
-handle('network:login',async()=>{if(!core)throw new Error('先启动内嵌核心');await core.login();const status=await core.status();return {loginUrl:status.AuthURL||null};});
+handle('network:login',async()=>{if(!core)throw new Error('先启动内嵌核心');return core.login();});
 handle('network:stop',async()=>{
- if(core?.systemService)await core.request('PATCH','prefs',{WantRunning:false,WantRunningSet:true});
- else await core?.stop();
+ await core?.suspend();
  return {phase:'stopped',managedExternally:!!core?.systemService};
 });
 handle('network:serve',async()=>{if(!core)throw new Error('先启动内嵌核心');return enablePrivateServe(core);});
-handle('network:open-auth',async(value)=>{const url=new URL(value);if(url.protocol!=='https:'||!(url.hostname==='login.tailscale.com'||url.hostname.endsWith('.tailscale.com')))throw new Error('Invalid authentication URL');await shell.openExternal(url.href);});
+handle('network:open-auth',async(value)=>{if(!core)throw new Error('先启动内嵌核心');return core.openAuthentication(value,url=>shell.openExternal(url));});
 app.whenReady().then(()=>{
   window=new BrowserWindow({width:1180,height:820,show:false,webPreferences:{preload:path.join(directory,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));

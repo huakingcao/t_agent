@@ -9,10 +9,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /** Independent Canvas producer. UI input and rendering share the same source transform. */
-class DesktopViewport(context: Context) : android.widget.FrameLayout(context), SurfaceHolder.Callback {
+class DesktopViewport(context: Context,
+    private val rendererFactory:(Context,org.webrtc.EglBase.Context,()->Unit)->NativeVideoSurface={app,egl,failure->NativeVideoSurface(app,egl,failure)}
+) : android.widget.FrameLayout(context), SurfaceHolder.Callback {
     private val surface=SurfaceView(context)
     private val holder get()=surface.holder
-    private var renderer:org.webrtc.SurfaceViewRenderer?=null
+    @Volatile private var renderer:NativeVideoSurface?=null
+    val renderedVideoFrames get()=renderer?.renderedFrames ?: 0L
     private var native:NativeVideo?=null
     private var videoBounds:DesktopBounds?=null
     private val ui=Handler(android.os.Looper.getMainLooper())
@@ -41,6 +44,30 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
     private var wheel = 0f
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var watchedRenderer:NativeVideoSurface?=null
+    private var lastPresentedFrame=0L
+    private var lastPresentationAt=0L
+    private var presentationFailed=false
+    // Decoding can continue after a Surface stops presenting. Observe actual
+    // swaps independently so a dead renderer cannot leave a permanently frozen desktop.
+    private val presentationWatchdog=object:Runnable {
+        override fun run(){
+            if(disposed.get())return
+            val current=renderer
+            if(current==null||!isShown||stream?.state?.value?.nativeVideo!=true){
+                watchedRenderer=null;lastPresentationAt=0L;presentationFailed=false
+            }else{
+                val now=android.os.SystemClock.elapsedRealtime()
+                val frames=current.renderedFrames
+                if(current!==watchedRenderer||frames!=lastPresentedFrame){
+                    watchedRenderer=current;lastPresentedFrame=frames;lastPresentationAt=now;presentationFailed=false
+                }else if(!presentationFailed&&now-lastPresentationAt>=5000){
+                    presentationFailed=true;native?.renderingFailed()
+                }
+            }
+            ui.postDelayed(this,1000)
+        }
+    }
     private val gestures = GestureDetector(context,object:GestureDetector.SimpleOnGestureListener(){
         override fun onDown(e:MotionEvent)=true
         override fun onSingleTapUp(e:MotionEvent):Boolean {if(!moved&&!multiTouch&&!scrollMode)click(e.x,e.y,1);return true}
@@ -53,7 +80,7 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
             requestFrame();return true
         }
     })
-    init {setBackgroundColor(Color.rgb(20,27,38));addView(surface,LayoutParams(-1,-1));holder.addCallback(this);isFocusable=true;isFocusableInTouchMode=true;contentDescription="远程桌面画面，单击、双击、拖动；长按右键，双指缩放和平移"}
+    init {setBackgroundColor(Color.rgb(20,27,38));addView(surface,LayoutParams(-1,-1));holder.addCallback(this);isFocusable=true;isFocusableInTouchMode=true;contentDescription="远程桌面画面，单击、双击、拖动；长按右键，双指缩放和平移";ui.postDelayed(presentationWatchdog,1000)}
     fun bind(value:DesktopStream){
         if(stream===value)return
         stream?.onFrame=null;releasePointer();releaseKeys();stream=value
@@ -177,12 +204,18 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
         if(native!==next){
             renderer?.let {old->native?.removeSink(old);old.release();removeView(old)}
             renderer=null;native=next;videoBounds=null
-            if(next!=null){renderer=org.webrtc.SurfaceViewRenderer(context).also {view->
-                view.init(next.egl.eglBaseContext,null);view.setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+            if(next!=null){
+                var created:NativeVideoSurface?=null
+                renderer=try{rendererFactory(context,next.egl.eglBaseContext,next::renderingFailed).also {view->
+                created=view
                 // Render at the actual viewport size. A source-sized fixed surface needlessly
                 // shades offscreen pixels on phones; zoom still resizes this view with geometry.
-                view.setEnableHardwareScaler(false);addView(view,LayoutParams(-1,-1));next.addSink(view)
-            }}
+                addView(view,LayoutParams(-1,-1));next.addSink(view)
+                }}catch(_:RuntimeException){
+                    created?.let{view->next.removeSink(view);runCatching{view.release()};if(view.parent===this)removeView(view)}
+                    next.renderingFailed();null
+                }
+            }
         }
         val active=value.state.value.nativeVideo&&renderer!=null
         surface.visibility=if(active)View.INVISIBLE else View.VISIBLE
@@ -228,5 +261,5 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
     override fun surfaceCreated(holder:SurfaceHolder){ready=true;requestFrame()}
     override fun surfaceChanged(holder:SurfaceHolder,format:Int,width:Int,height:Int){releasePointer();requestFrame()}
     override fun surfaceDestroyed(holder:SurfaceHolder){ready=false;releasePointer()}
-    fun dispose(){if(!disposed.compareAndSet(false,true))return;releasePointer();releaseKeys();stream?.onFrame=null;stream=null;ready=false;handler.removeCallbacksAndMessages(null);producer.quitSafely();ui.removeCallbacks(videoUpdate);renderer?.let{native?.removeSink(it);it.release()};renderer=null;native=null}
+    fun dispose(){if(!disposed.compareAndSet(false,true))return;releasePointer();releaseKeys();stream?.onFrame=null;stream=null;ready=false;handler.removeCallbacksAndMessages(null);producer.quitSafely();ui.removeCallbacks(videoUpdate);ui.removeCallbacks(presentationWatchdog);renderer?.let{native?.removeSink(it);it.release()};renderer=null;native=null}
 }

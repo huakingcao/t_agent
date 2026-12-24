@@ -39,3 +39,88 @@ test('Linux installed UI attaches only to the product system socket and never ow
  assert.equal(core.supervisor.phase,'running');
  assert.throws(()=>new NetworkCore({binary:process.execPath,stateDirectory:'/unused',platform:'linux',systemService:true,socketPath:'/run/tailscale/tailscaled.sock'}),/Product system/);
 });
+
+function loginCore(handler){
+ const core=new NetworkCore({binary:process.execPath,stateDirectory:path.join(os.tmpdir(),'tars-login-test')});
+ core.request=handler;return core;
+}
+const authURL='https://login.tailscale.com/a/owned-test';
+test('delayed interactive authorization is awaited and concurrent clicks share one login',async()=>{
+ let reads=0,starts=0,interactive=0;
+ const core=loginCore(async(method,endpoint)=>{
+  if(endpoint==='status')return {BackendState:'NeedsLogin',...++reads>=4?{AuthURL:authURL}:{}};
+  if(endpoint==='start')starts++;
+  if(endpoint==='login-interactive')interactive++;
+  return {};
+ });
+ const first=core.login({timeoutMs:1000,pollMs:1});
+ assert.equal(core.login(),first);
+ assert.deepEqual(await first,{loginUrl:authURL,alreadyConnected:false});
+ assert.equal(starts,1);assert.equal(interactive,1);assert.equal(reads,4);
+ let opened=0;await core.openAuthentication(authURL,async url=>{assert.equal(url,authURL);opened++});
+ await assert.rejects(core.openAuthentication(authURL,async()=>opened++),/已失效/);
+ assert.equal(opened,1);
+});
+test('already connected network does not trigger another authorization',async()=>{
+ const core=loginCore(async(method,endpoint)=>{assert.equal(endpoint,'status');return {BackendState:'Running'}});
+ assert.deepEqual(await core.login(),{loginUrl:null,alreadyConnected:true});
+});
+test('authorization timeout also bounds a hung bridge and permits a retry',async()=>{
+ const core=loginCore(()=>new Promise(()=>{}));
+ await assert.rejects(core.login({timeoutMs:20,pollMs:1}),/登录超时/);
+ assert.equal(core.loginPromise,null);
+ core.request=async()=>({BackendState:'Running'});
+ assert.equal((await core.login()).alreadyConnected,true);
+});
+test('stopping cancels an in-flight login and rejects its delayed authorization',async()=>{
+ let finishStatus;
+ const core=loginCore(()=>new Promise(resolve=>{finishStatus=resolve}));
+ const pending=core.login();
+ const rejected=assert.rejects(pending,/已取消/);
+ await core.stop();await rejected;
+ finishStatus({BackendState:'NeedsLogin',AuthURL:authURL});
+ await new Promise(resolve=>setImmediate(resolve));
+ await assert.rejects(core.openAuthentication(authURL,async()=>assert.fail('stopped login opened browser')),/已失效/);
+ assert.equal(core.loginPromise,null);
+});
+test('managed network suspension cancels a ready authorization before changing preferences',async()=>{
+ const calls=[];
+ const core=loginCore(async(method,endpoint,body)=>{calls.push({method,endpoint,body});return {BackendState:'NeedsLogin',AuthURL:authURL}});
+ core.systemService=true;
+ await core.login();await core.suspend();
+ assert.deepEqual(calls.at(-1),{method:'PATCH',endpoint:'prefs',body:{WantRunning:false,WantRunningSet:true}});
+ await assert.rejects(core.openAuthentication(authURL,async()=>assert.fail('stale login opened browser')),/已失效/);
+});
+test('untrusted authorization URLs are rejected before opening a browser',async()=>{
+ for(const url of ['http://login.tailscale.com/a/test','https://login.tailscale.com.evil.example/a','https://user:pass@login.tailscale.com/a','https://login.tailscale.com:444/a']){
+  const core=loginCore(async()=>({BackendState:'NeedsLogin',AuthURL:url}));
+  await assert.rejects(core.login(),/无效的授权地址/);
+  assert.equal(core.authenticationUrl,null);
+ }
+});
+test('failure clears shared login state and never reports authentication success',async()=>{
+ const core=loginCore(async()=>{throw new Error('transport failed')});
+ await assert.rejects(core.login(),/transport failed/);
+ assert.equal(core.loginPromise,null);assert.equal(core.authenticationUrl,null);
+});
+test('Windows service login enables unattended mode before any one-shot status bridge closes',async()=>{
+ const calls=[];
+ const core=loginCore(async(method,endpoint,body)=>{calls.push({method,endpoint,body});return {BackendState:'NeedsLogin',AuthURL:authURL}});
+ core.platform='win32';core.systemService=true;
+ assert.equal((await core.login()).loginUrl,authURL);
+ assert.deepEqual(calls[0],{method:'PATCH',endpoint:'prefs',body:{WantRunning:true,WantRunningSet:true,ForceDaemon:true,ForceDaemonSet:true}});
+ assert.equal(calls[1].endpoint,'status');
+});
+test('canceling a login propagates to its real pending local API socket',{skip:process.platform==='win32'},async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'tars-login-cancel-'));
+ const core=new NetworkCore({binary:process.execPath,stateDirectory:root});
+ let received,closed;
+ const gotRequest=new Promise(resolve=>received=resolve),gotClose=new Promise(resolve=>closed=resolve);
+ const server=http.createServer((request,response)=>{request.on('close',closed);received();});
+ try{
+  await new Promise(resolve=>server.listen(core.socket,resolve));
+  const login=core.login();const rejected=assert.rejects(login,/已取消/);
+  await gotRequest;await core.stop();await rejected;
+  let timer;try{await Promise.race([gotClose,new Promise((_,reject)=>timer=setTimeout(()=>reject(new Error('Canceled login retained its socket')),1000))]);}finally{clearTimeout(timer)}
+ }finally{await new Promise(resolve=>server.close(resolve));await fs.rm(root,{recursive:true,force:true});}
+});
