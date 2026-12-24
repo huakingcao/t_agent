@@ -8,6 +8,7 @@ test('private bundled core owns a distinct socket and state, not system daemon',
 });
 test('bounded local API uses only known product endpoints',async()=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'tars-network-api-'));const core=new NetworkCore({binary:process.execPath,stateDirectory:root});
+ if(process.platform==='win32')core.bridgeRequest=async request=>{assert.equal(request.endpoint,'status');return {BackendState:'NeedsLogin'}};
  const server=http.createServer((request,response)=>{assert.equal(request.url,'/localapi/v0/status');response.setHeader('Content-Type','application/json');response.end('{"BackendState":"NeedsLogin"}');});
  try{await new Promise(resolve=>server.listen(core.socket,resolve));assert.equal((await core.status()).BackendState,'NeedsLogin');assert.throws(()=>core.request('GET','arbitrary-command'));}finally{await new Promise(resolve=>server.close(resolve));await fs.rm(root,{recursive:true,force:true});}
 });

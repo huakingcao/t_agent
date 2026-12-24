@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {createHash} from 'node:crypto';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {promisify} from 'node:util';
 import {Supervisor} from './supervisor.mjs';
 const run=promisify(execFile);
@@ -16,8 +16,9 @@ export async function privateWindowsDirectory(directory){
 
 /** App-bundled daemon and LocalAPI; no dependency on a separately installed Tailscale app. */
 export class NetworkCore {
-  constructor({binary,stateDirectory,platform=process.platform,supervisorFactory=options=>new Supervisor(options)}){
+  constructor({binary,stateDirectory,platform=process.platform,supervisorFactory=options=>new Supervisor(options),bridgeRequest=null}){
     Object.assign(this,{binary,stateDirectory,platform,supervisorFactory});
+    this.bridgeRequest=bridgeRequest;
     const ordinary=path.join(stateDirectory,'tailscaled.sock');
     this.socketDirectory=platform!=='win32'&&Buffer.byteLength(ordinary)>90?
       path.join(os.tmpdir(),'tars-net-'+createHash('sha256').update(stateDirectory).digest('hex').slice(0,20)):null;
@@ -49,6 +50,7 @@ export class NetworkCore {
   }
   request(method,endpoint,body){
     if(!['GET','POST','PATCH'].includes(method)||!['status','start','login-interactive','prefs','logout'].includes(endpoint))throw new Error('Unsupported network request');
+    if(this.platform==='win32')return this.windowsRequest(method,endpoint,body);
     const content=body==null?null:Buffer.from(JSON.stringify(body));
     return new Promise((resolve,reject)=>{
       const request=http.request({socketPath:this.socket,path:'/localapi/v0/'+endpoint,method,headers:{Host:'local-tailscaled.sock',...content?{'Content-Type':'application/json','Content-Length':content.length}:{}}},response=>{
@@ -56,6 +58,21 @@ export class NetworkCore {
         response.on('end',()=>{if(response.statusCode<200||response.statusCode>=300)return reject(new Error('内嵌网络请求失败（'+response.statusCode+'）'));try{const text=Buffer.concat(chunks).toString();resolve(text?JSON.parse(text):{});}catch{reject(new Error('内嵌网络响应格式错误'));}});
       });
       request.setTimeout(15000,()=>request.destroy(new Error('内嵌网络请求超时')));request.on('error',()=>reject(new Error('内嵌网络核心尚未就绪')));request.end(content);
+    });
+  }
+  async windowsRequest(method,endpoint,body){
+    if(this.bridgeRequest)return this.bridgeRequest({socket:this.socket,method,endpoint,body});
+    const helper=path.join(path.dirname(this.binary),'tars-agent-core-bridge.exe');
+    const request=JSON.stringify({Socket:this.socket,Method:method,Endpoint:endpoint,...body!=null?{Body:body}:{}});
+    if(Buffer.byteLength(request)>65536)throw new Error('Private core request exceeded bounds');
+    return new Promise((resolve,reject)=>{
+      const child=spawn(helper,[],{windowsHide:true,stdio:['pipe','pipe','ignore']});let output='',finished=false;
+      const finish=(error,value)=>{if(finished)return;finished=true;clearTimeout(timer);child.kill();error?reject(error):resolve(value)};
+      const timer=setTimeout(()=>finish(new Error('内嵌网络请求超时')),17000);
+      child.once('error',()=>finish(new Error('安全网络管道组件不可用')));child.stdin.on('error',()=>{});
+      child.stdout.on('data',data=>{output+=data;if(output.length>3*1024*1024)finish(new Error('Network response exceeded limit'))});
+      child.once('close',()=>{try{const result=JSON.parse(output);if(result.error)throw new Error(result.error);if(result.status<200||result.status>=300)throw new Error('内嵌网络请求失败（'+result.status+'）');finish(null,result.body)}catch(error){finish(error)}});
+      child.stdin.end(request);
     });
   }
   async status(){return this.request('GET','status');}
