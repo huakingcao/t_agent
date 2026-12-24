@@ -51,6 +51,10 @@ $env:VCPKG_DISABLE_METRICS='1'
 $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
 $msbuild=(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/MSBuild.exe' | Select-Object -First 1)
 if(-not $msbuild){throw 'Visual Studio MSBuild is required'}
+$installation=(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -property installationPath)
+$toolset=Get-ChildItem (Join-Path $installation 'MSBuild/Microsoft/VC/*/Platforms/x64/PlatformToolsets/v14*') -Directory | Sort-Object Name -Descending | Select-Object -First 1
+if(-not $toolset){throw 'Installed MSVC platform toolset not found'}
+
 $projects=@('winvnc/winvnc/winvnc.vcxproj','omnithread/omnithread.vcxproj','rdr/rdr.vcxproj','setpasswd/setpasswd/setpasswd.vcxproj')
 foreach($relative in $projects){
  $project=Join-Path $source $relative
@@ -61,7 +65,7 @@ foreach($relative in $projects){
 }
 Checked (Join-Path $vcpkg 'vcpkg.exe') @('integrate','install')
 foreach($relative in @($projects[0],$projects[3])){
- Checked $msbuild @((Join-Path $source $relative),'/m:2','/p:Configuration=Release','/p:Platform=x64','/p:VcpkgEnableManifest=true',('/p:VcpkgManifestRoot='+$source+'/'),'/p:VcpkgTriplet=x64-windows-static','/p:VcpkgUseStatic=true','/verbosity:minimal')
+ Checked $msbuild @((Join-Path $source $relative),'/m:2','/p:Configuration=Release','/p:Platform=x64',('/p:PlatformToolset='+$toolset.Name),'/p:VcpkgEnableManifest=true',('/p:VcpkgManifestRoot='+$source+'/'),'/p:VcpkgTriplet=x64-windows-static','/p:VcpkgUseStatic=true','/verbosity:minimal')
 }
 if(Test-Path $output){Remove-Item $output -Recurse -Force};New-Item $output -ItemType Directory | Out-Null
 foreach($name in @('winvnc.exe','setpasswd.exe')){
