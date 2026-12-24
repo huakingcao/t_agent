@@ -60,6 +60,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     var screen by rememberSaveable { mutableStateOf("home") }
     var chat by rememberSaveable { mutableStateOf("") }
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
+    var desktopFullscreen by rememberSaveable {mutableStateOf(false)}
     val selectedHost by vm.selected.collectAsStateWithLifecycle()
     val devices by vm.registry.devices.collectAsStateWithLifecycle()
     val phone by vm.phone.state.collectAsStateWithLifecycle()
@@ -67,16 +68,20 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     BackHandler(sheet != null || screen != "home") { if(sheet != null)sheet=null else screen="home" }
     Box(Modifier.fillMaxSize()) {
     Scaffold(modifier=if(sheet!=null)Modifier.clearAndSetSemantics{} else Modifier,containerColor=Awr.background, topBar={
+        if(screen!="desktop"||!desktopFullscreen){
         TopAppBar(title={ Text(when(screen){"phone"->"手机 Agent";"phone-chat"->"手机本地任务";"remote"->"开发机 Agent";"history"->"开发机历史";"desktop"->"远程桌面";else->"Tars Agent"}) },
             actions={ IconButton(onClick={sheet="devices"}) { Icon(Icons.Outlined.Computer,"选择工作电脑") };IconButton(onClick={sheet="settings"}) { Icon(Icons.Outlined.Settings,"连接与设置") } },
             colors=TopAppBarDefaults.topAppBarColors(containerColor=Awr.background))
+        }
     },bottomBar={
+        if(screen!="desktop"||!desktopFullscreen){
         NavigationBar(containerColor=Awr.background) {
             listOf(Triple("home","工作台",Icons.Outlined.Home),Triple("remote","开发机",Icons.Outlined.Computer),
                 Triple("desktop","桌面",Icons.Outlined.DesktopWindows),Triple("phone","手机",Icons.Outlined.Smartphone)).forEach { (route,label,icon)->
                 NavigationBarItem(selected=screen.startsWith(route),onClick={screen=route;if(route=="phone")vm.phone.list();if(route=="remote")vm.remote.connect()},
                     icon={Icon(icon,label)},label={Text(label)})
             }
+        }
         }
     }) { padding ->
         when(screen) {
@@ -87,7 +92,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 item { Panel(Modifier.fillMaxWidth()) { Text("手机本地 Agent",style=MaterialTheme.typography.titleLarge);Text("手机独立DeepSeek / GLM Key。会话与工具在手机执行，不依赖开发机。");Action("进入手机 Agent",Modifier.fillMaxWidth()){screen="phone";vm.phone.list()} } }
             }
             "phone" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                item { Notice(phone.error,phone.result);Action("手机模型与 Key",Modifier.fillMaxWidth()){sheet="providers"} }
+                item { Notice(phone.error,phone.result);Action("手机模型与 Key",Modifier.fillMaxWidth()){sheet="providers"};Action("手机工作文件与附件",Modifier.fillMaxWidth()){sheet="phone-files"} }
                 items(phone.profiles,key={it.optString("id")}) { profile -> Action("新建 · ${profile.optString("kind")} / ${profile.optString("model")}",Modifier.fillMaxWidth(),!phone.busy) {vm.phone.create(profile.optString("id")){id->chat=id;screen="phone-chat";vm.phone.select(id)}} }
                 if(phone.sessions.isEmpty())item {Text("还没有本地任务。配置手机模型后即可开始。",modifier=Modifier.padding(12.dp))}
                 items(phone.sessions,key={it.optString("id")}) { session -> Panel(Modifier.fillMaxWidth()) {Text(session.optString("title"));Text(session.optString("phase"),color=Awr.muted);Action("打开本地会话",Modifier.fillMaxWidth()){chat=session.optString("id");screen="phone-chat";vm.phone.select(chat)}} }
@@ -97,6 +102,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 Column(Modifier.fillMaxSize().padding(padding).imePadding().padding(horizontal=16.dp)) {
                     Notice(phone.error,phone.selected?.optString("error"))
                     Text("手机本地 · ${phone.selected?.optString("phase") ?: "读取中"}",color=Awr.muted)
+                    Action("手机模型、权限与文件",Modifier.fillMaxWidth()){sheet="phone-session"}
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(vertical=12.dp)) {
                         items(phone.selected?.optJSONArray("messages").objects()) { message -> Panel(Modifier.fillMaxWidth()) {Text(message.optString("role"),fontWeight=FontWeight.SemiBold);if(message.optString("reasoning_content").isNotEmpty())Text(message.optString("reasoning_content"),color=Awr.muted);Text(message.optString("content"))} }
                     }
@@ -115,11 +121,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             "history" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp)) {
                 item { Notice(remote.error);Action("电脑原始输入框",Modifier.fillMaxWidth()){vm.desktop.open(chat);screen="desktop"};Text(remote.history?.toString(2) ?: "读取原始任务…") }
             }
-            "desktop" -> Column(Modifier.fillMaxSize().padding(padding).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                Text("媒体与内嵌组网正在进行技术验证。当前工程不可交付。",color=Awr.muted)
-                Action("验证隔离桌面连接",Modifier.fillMaxWidth()){vm.desktop.open("desktop")}
-                val desktop by vm.desktop.state.collectAsStateWithLifecycle();Notice(desktop.error,desktop.phase)
-            }
+            "desktop" -> Box(Modifier.fillMaxSize().padding(padding)){DesktopScreen(vm.desktop,desktopFullscreen,{desktopFullscreen=it})}
         }
     }
     var retainedSheet by remember {mutableStateOf<String?>(null)}
@@ -129,6 +131,19 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
             when(active) {
                 "providers" -> ProviderPanel(vm.phone)
+                "phone-files" -> PhoneFilesPanel(vm.phone)
+                "phone-session" -> {
+                    Text("手机会话设置",style=MaterialTheme.typography.titleLarge)
+                    Text("当前模型：${phone.selected?.optString("profileId") ?: "读取中"} · 权限：${phone.selected?.optString("permission") ?: "读取中"}")
+                    val running=phone.selected?.optString("phase") in listOf("queued","running","approval")
+                    Text("修改模型与权限前需先停止当前任务。")
+                    phone.profiles.forEach{profile->Action("使用 ${profile.optString("kind")} / ${profile.optString("model")}",Modifier.fillMaxWidth(),!running&&!phone.busy){
+                        vm.phone.configure(chat,profile.getString("id"),phone.selected?.optString("permission") ?: "ask")}}
+                    listOf("read" to "只读","ask" to "逐次审批","full" to "完全访问手机工作目录").forEach{(permission,label)->Action(label,Modifier.fillMaxWidth(),!running&&!phone.busy){
+                        phone.selected?.optString("profileId")?.let{vm.phone.configure(chat,it,permission)}}}
+                    Action("手机工作文件与附件",Modifier.fillMaxWidth()){sheet="phone-files"}
+                    Notice(phone.error,phone.result)
+                }
                 "devices" -> {
                     var name by remember{mutableStateOf("")};var address by remember{mutableStateOf("")};var error by remember{mutableStateOf<String?>(null)}
                     Text("我的工作电脑",style=MaterialTheme.typography.titleLarge)
@@ -165,6 +180,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     OutlinedTextField(key,{key=it},Modifier.fillMaxWidth(),label={Text("手机 API Key")},visualTransformation=PasswordVisualTransformation())
     Action("保存手机 Key",Modifier.fillMaxWidth(),!state.busy){phone.save(kind,model,key)}
     Action("验证手机直连",Modifier.fillMaxWidth(),!state.busy){phone.verify(kind,model,key)}
+    if(state.profiles.any{it.optString("id")==kind})Action("移除当前手机模型 Key",Modifier.fillMaxWidth(),!state.busy){phone.remove(kind)}
     Notice(state.error,state.result)
 }
 @Composable private fun NewTaskPanel(remote: RemoteTasks) {

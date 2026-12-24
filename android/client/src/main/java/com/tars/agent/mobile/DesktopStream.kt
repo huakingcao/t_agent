@@ -34,6 +34,9 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
     private var decoder: RfbDecoder? = null
     var onFrame: (() -> Unit)? = null
     val bitmap: Bitmap? get() = decoder?.bitmap
+    fun paint(draw: (Bitmap) -> Unit) {val current=decoder ?: return;synchronized(current){current.bitmap?.takeUnless{it.isRecycled}?.let(draw)}}
+    fun startIfIdle(){if(requestedSeq==0L)open("desktop")}
+    fun retry(){open(task)}
     fun open(id: String) {
         close()
         task = id
@@ -87,12 +90,17 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
     fun pointer(x: Int, y: Int, mask: Int) { decoder?.pointer(x, y, mask) }
     fun key(code: Int, down: Boolean) { decoder?.key(code, down) }
     fun press(code: Int) { key(code, true); key(code, false) }
-    fun paste(text: String) = scope.launch {
+    fun chord(modifier:Int,code:Int){key(modifier,true);try{press(code)}finally{key(modifier,false)}}
+    fun paste(text: String):Job {
+        val current=generation;val target=task;val capturedLease=lease
+        return scope.launch {
         try {
-            val result = host.json("api/remote/text", JSONObject().put("lease", lease ?: throw IOException("请先连接当前桌面")).put("text", text)) as JSONObject
-            require(result.optString("threadId") == task) { "输入会话目标不一致" }
-            mutable.update { it.copy(error = null, phase = "文字已填入电脑原始输入框") }
-        } catch (e: Exception) { mutable.update { it.copy(error = e.message) } }
+            val result = host.json("api/remote/text", JSONObject().put("lease", capturedLease ?: throw IOException("请先连接当前桌面")).put("text", text)) as JSONObject
+            require(result.optString("threadId") == target) { "输入会话目标不一致" }
+            if(current==generation)mutable.update { it.copy(error = null, phase = "文字已填入电脑原始输入框") }
+        } catch(e:CancellationException){throw e}
+        catch (e: Exception) { if(current==generation)mutable.update { it.copy(error = e.message) } }
+        }
     }
     suspend fun resolutions() = host.json("api/desktop/display") as JSONObject
     suspend fun resolution(mode: JSONObject) = host.json("api/desktop/display", mode) as JSONObject
@@ -106,6 +114,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
         ++generation; attempt?.cancel(); decoder?.close(); decoder = null
         val value=lease;val seq=requestedSeq;lease=null;requestedSeq=0
         if(seq>0)scope.launch(NonCancellable+Dispatchers.IO) {release(value,seq)}
+        mutable.update {it.copy(phase="尚未连接",lease=null,width=0,height=0,frames=0,error=null)}
     }
 }
 
@@ -160,7 +169,7 @@ internal class RfbDecoder(private val host: HostGateway, private val lease: Stri
                 else -> throw IOException("不支持的远程桌面消息")
             }
             throw IOException(error ?: "桌面连接中断")
-        } finally { close() }
+        } finally { close();synchronized(this){bitmap?.recycle();bitmap=null} }
     }
     private fun send(write: DataOutputStream.() -> Unit) {
         if (ended.get()) return

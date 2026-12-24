@@ -59,7 +59,10 @@ class PhoneTasks(context: Context, private val scope: CoroutineScope) {
             while (isActive && selectedId == id) {
                 try {
                     val snapshot = withContext(Dispatchers.IO) { agent.session(id) to agent.approval(id) }
-                    if (selectedId == id) mutable.update { it.copy(selected = snapshot.first, approval = snapshot.second, error = null) }
+                    if (selectedId == id) mutable.update {
+                        if(it.selected?.optLong("version")==snapshot.first.optLong("version")&&it.approval?.toString()==snapshot.second?.toString()&&it.error==null)it
+                        else it.copy(selected = snapshot.first, approval = snapshot.second, error = null)
+                    }
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { if(selectedId==id)mutable.update { it.copy(error = e.message) } }
                 delay(300)
