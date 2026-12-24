@@ -40,7 +40,8 @@ export class WorkstationHost {
   if(this.runtimeDefaults.mediaPython){
    if(!path.isAbsolute(this.runtimeDefaults.mediaPython)||!path.isAbsolute(this.runtimeDefaults.mediaDirectory))throw new Error('Invalid bundled media runtime paths');
    await fs.access(this.runtimeDefaults.mediaPython);await fs.access(path.join(this.runtimeDefaults.mediaDirectory,'host.py'));
-   this.config={...this.config,mediaPython:this.runtimeDefaults.mediaPython,mediaDirectory:this.runtimeDefaults.mediaDirectory};
+   this.config={...this.config,mediaPython:this.runtimeDefaults.mediaPython,pythonExecutable:this.runtimeDefaults.mediaPython,mediaDirectory:this.runtimeDefaults.mediaDirectory};
+   if(this.runtimeDefaults.browserExecutable){await fs.access(this.runtimeDefaults.browserExecutable);this.config.browserExecutable=this.runtimeDefaults.browserExecutable;}
    await fs.writeFile(file+'.tmp',JSON.stringify(this.config),{mode:0o600});await fs.rename(file+'.tmp',file);
   }
   const identity=path.join(this.stateDirectory,'access-token');

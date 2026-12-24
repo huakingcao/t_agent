@@ -15,6 +15,7 @@ import aiortc.codecs.h264
 import mss
 from dtls_compat import install
 from quality import QualityPolicy
+from frame_source import LatestFrameSource
 
 install()
 aiortc.codecs.h264.PACKET_MAX = 1100
@@ -47,7 +48,8 @@ def capture(max_width, max_height):
             raise ValueError("Display exceeds media capture limit")
         shot = screen.grab(monitor)
     frame = VideoFrame(shot.width, shot.height, "bgra")
-    frame.planes[0].update(shot.bgra)
+    # MSS exposes the owned BGRA bytearray directly; .bgra copies the full desktop again.
+    frame.planes[0].update(shot.raw)
     # Each manual preset bounds dimensions and cadence; hardware encoding remains a separate gate.
     scale = min(1, max_width / shot.width, max_height / shot.height)
     width, height = max(2, int(shot.width * scale) // 2 * 2), max(2, int(shot.height * scale) // 2 * 2)
@@ -60,14 +62,15 @@ class DesktopVideo(VideoStreamTrack):
         self.sender = None
         self.feedback_at = 0
         self.start = None
-        self.next_at = 0
+        async def next_capture(width, height):
+            return await asyncio.to_thread(capture, width, height)
+        self.source = LatestFrameSource(next_capture, lambda: self.policy.preset)
         self.feedback = None
         self.feedback_count = 0
         self.frames = 0
 
     async def recv(self):
         loop = asyncio.get_running_loop()
-        await asyncio.sleep(max(0, self.next_at-loop.time()))
         stamp = loop.time()
         if self.start is None:
             self.start = stamp
@@ -79,15 +82,19 @@ class DesktopVideo(VideoStreamTrack):
                     self.feedback_count += 1
                     self.feedback = {"fractionLost": report.fractionLost / 256, "rtt": report.roundTripTime}
                     self.policy.sample(report.timestamp, report.fractionLost / 256, report.roundTripTime, stamp)
-        width, height, fps = self.policy.preset
-        self.next_at = stamp + 1/fps
-        frame = await asyncio.to_thread(capture, width, height)
+        frame, stamp = await self.source.get()
         frame.pts, frame.time_base = int((stamp-self.start)*90000), Fraction(1,90000)
         self.frames += 1
         return frame
 
+    def stop(self):
+        self.source.close()
+        super().stop()
+
 async def close_peer(peer_id):
-    tracks.pop(peer_id, None)
+    track = tracks.pop(peer_id, None)
+    if track:
+        track.stop()
     peer = peers.pop(peer_id, None)
     timer = tasks.pop(peer_id, None)
     if timer and timer is not asyncio.current_task():
@@ -164,7 +171,8 @@ async def health(request):
     return web.json_response({"ok": True, "peers": len(peers), "codec": "H264", "streams": [
         {"peerId": key, "preset": track.policy.preset, "level": track.policy.level,
          "quality": track.policy.quality, "feedbackCount": track.feedback_count,
-         "feedback": track.feedback, "frames": track.frames}
+         "feedback": track.feedback, "frames": track.frames,
+         "captureFrames": track.source.captured, "replacedFrames": track.source.replaced}
         for key, track in tracks.items()]})
 
 async def shutdown(app):

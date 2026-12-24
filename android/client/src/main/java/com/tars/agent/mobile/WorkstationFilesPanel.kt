@@ -21,6 +21,9 @@ import java.io.File
 
 /** Read and export only explicitly selected workstation files, without navigating its desktop. */
 @Composable fun WorkstationFilesPanel(host:HostGateway,initialDirectory:String=""){
+ key(host){WorkstationFilesContent(host,initialDirectory)}
+}
+@Composable private fun WorkstationFilesContent(host:HostGateway,initialDirectory:String){
  val context=LocalContext.current;val scope=rememberCoroutineScope()
  var directory by rememberSaveable(host.endpoint){mutableStateOf(initialDirectory)}
  var records by remember{mutableStateOf(emptyList<JSONObject>())};var page by remember{mutableIntStateOf(0)}
@@ -31,7 +34,7 @@ import java.io.File
  var exporting by remember{mutableStateOf<ByteArray?>(null)}
  fun work(action:suspend ()->Unit){if(busy)return;busy=true;scope.launch{try{action();error=null}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message}finally{busy=false}}}
  fun clearPreview(){selected=null;bytes=null;image=null;text=null;pdfPages=0;pdfPage=0}
- suspend fun load(){records=(host.json("api/files"+(if(directory.isNotBlank())"?path=${q(directory)}" else "")) as JSONArray).objects();page=0}
+ suspend fun load(){records=emptyList();page=0;records=(host.json("api/files"+(if(directory.isNotBlank())"?path=${q(directory)}" else "")) as JSONArray).objects()}
  suspend fun pdf(data:ByteArray,index:Int){
   val rendered=withContext(Dispatchers.IO){
    val temp=File.createTempFile("remote-preview-",".pdf",context.cacheDir)

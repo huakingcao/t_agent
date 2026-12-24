@@ -39,6 +39,9 @@ import org.json.JSONObject
 
 /** Desktop UI owns only visibility and gestures. Connection stays bound to its workstation lease. */
 @Composable fun DesktopScreen(stream:DesktopStream,fullscreen:Boolean,onFullscreen:(Boolean)->Unit){
+    key(stream){DesktopScreenContent(stream,fullscreen,onFullscreen)}
+}
+@Composable private fun DesktopScreenContent(stream:DesktopStream,fullscreen:Boolean,onFullscreen:(Boolean)->Unit){
     // Frame counters belong to the media producer; controls only need first-frame readiness.
     val presentation=remember(stream){stream.state.map{it.copy(frames=if(it.frames>0)1 else 0)}.distinctUntilChanged()}
     val state by presentation.collectAsStateWithLifecycle(initialValue=stream.state.value)
@@ -60,7 +63,7 @@ import org.json.JSONObject
     var handleShift by remember{mutableStateOf(androidx.compose.ui.geometry.Offset.Zero)}
     fun work(action:suspend ()->Unit){if(busy)return;busy=true;scope.launch{try{action();error=null}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message}finally{busy=false}}}
     LaunchedEffect(stream){stream.startIfIdle()}
-    // AndroidView owns the Surface lifetime; changing computers rebinds that same View.
+    // A new computer owns new controls, pending display transaction and Surface lifetime.
     val lifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(stream,lifecycle){
         val observer=androidx.lifecycle.LifecycleEventObserver{_,event->when(event){

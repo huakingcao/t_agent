@@ -10,6 +10,9 @@ import org.json.*
 
 /** Workstation browser reading and explicit pending approvals use the selected host only. */
 @Composable fun WorkstationToolsPanel(host:HostGateway){
+ key(host){WorkstationToolsContent(host)}
+}
+@Composable private fun WorkstationToolsContent(host:HostGateway){
  val scope=rememberCoroutineScope();var busy by remember{mutableStateOf(false)}
  var tabs by remember{mutableStateOf(emptyList<JSONObject>())};var approvals by remember{mutableStateOf(emptyList<JSONObject>())}
  var content by remember{mutableStateOf<String?>(null)};var error by remember{mutableStateOf<String?>(null)};var result by remember{mutableStateOf<String?>(null)}

@@ -1,0 +1,17 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),run=promisify(execFile),target=process.platform+'-'+process.arch;
+if(!['linux-x64','win32-x64'].includes(target))throw new Error('Unsupported browser runtime platform');
+const directory=path.join(root,'.state/desktop-browser',target),env={...process.env,PLAYWRIGHT_BROWSERS_PATH:directory};
+await fs.mkdir(directory,{recursive:true});
+await run(process.execPath,[path.join(root,'node_modules/playwright/cli.js'),'install','chromium','--no-shell'],{env,timeout:300000,maxBuffer:4*1024*1024});
+const result=await run(process.execPath,['--input-type=module','-e','import {chromium} from "playwright"; console.log(chromium.executablePath())'],{cwd:root,env,timeout:15000});
+const executable=result.stdout.trim(),relative=path.relative(directory,executable);
+if(relative.startsWith('..')||path.isAbsolute(relative))throw new Error('Bundled browser escaped owned directory');
+const version=JSON.parse(await fs.readFile(path.join(root,'node_modules/playwright/package.json'))).version;
+await fs.writeFile(path.join(directory,'build.json'),JSON.stringify({target,playwright:version,executable:relative.split(path.sep).join('/'),sha256:createHash('sha256').update(await fs.readFile(executable)).digest('hex')},null,2));
+console.log('Built pinned Playwright Chromium runtime:',target,'; existing user browser profile not included.');

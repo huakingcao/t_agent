@@ -72,6 +72,8 @@ try {
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-result.json':'product-native-video-result.json'),JSON.stringify(verified,null,2)+'\n');
   const timing=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-video-gfx.txt']);
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-gfx.txt':'product-native-video-gfx.txt'),timing.stdout);
+  const frameStats=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-video-framestats.txt']);
+  await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-framestats.txt':'product-native-video-framestats.txt'),frameStats.stdout);
   if(sustained){const endurance=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-sustained.json']);await fs.writeFile(path.join(config.state,'product-native-sustained.json'),endurance.stdout);}
   if(!performance.stdout.includes('OK (1 test)'))throw new Error('Production frame clock video/animation gate failed; inspect private acceptance log');
   if(qualityGate){

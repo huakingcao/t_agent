@@ -72,8 +72,8 @@ export class DesktopTools {
     const options=this.options();
     if(action==='paste'){if(typeof args.text!=='string'||args.text.length>10000)throw new Error('输入文本无效');return this.pasteUnicode(args.text,options);}
     if(action==='screenshot') {
-      const code="from PIL import ImageGrab;import io,sys,os;i=ImageGrab.grab(xdisplay=os.environ['DISPLAY']);b=io.BytesIO();i.save(b,format='PNG');sys.stdout.buffer.write(b.getvalue())";
-      const {stdout}=await run('python3',['-c',code],options);return {image:stdout,mime:'image/png'};
+      const code="import sys,os\ntry:\n import mss,mss.tools\nexcept ImportError:\n from PIL import ImageGrab\n import io\n image=ImageGrab.grab(xdisplay=os.environ['DISPLAY']); output=io.BytesIO(); image.save(output,format='PNG'); sys.stdout.buffer.write(output.getvalue())\nelse:\n with mss.mss() as screen:\n  shot=screen.grab(screen.monitors[0]); sys.stdout.buffer.write(mss.tools.to_png(shot.rgb,shot.size))";
+      const {stdout}=await run(this.config.pythonExecutable||'python3',['-c',code],options);return {image:stdout,mime:'image/png'};
     }
     const binary=this.config.xdotool || 'xdotool';
     let command;

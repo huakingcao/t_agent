@@ -23,7 +23,7 @@ if(mode==='network'){
  if(!operatorReady){await host.stop();throw new Error('System network operator could not be configured')}
 }else{
  if(process.getuid()===0||!path.isAbsolute(state||'')||!/^:\d+$/.test(process.env.DISPLAY||''))throw new Error('Workstation capture must run in an unprivileged graphical session');
- host=new WorkstationHost({root:runtime.root,stateDirectory:state,runtimeDefaults:{mediaPython:runtime.python,mediaDirectory:runtime.mediaDirectory}});await host.start();
+ host=new WorkstationHost({root:runtime.root,stateDirectory:state,runtimeDefaults:{mediaPython:runtime.python,mediaDirectory:runtime.mediaDirectory,browserExecutable:runtime.browser}});await host.start();
 }
 // Supervisors intentionally unref restart timers; a managed service must stay alive during recovery.
 const keepAlive=setInterval(()=>{

@@ -10,13 +10,18 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import java.io.File
 
 class WorkstationFilesTest {
  @get:Rule val compose=createAndroidComposeRule<AgentActivity>()
- @Test fun independentWorkstationFilePreviewAndErrors(){
+ @Test fun independentWorkstationFilePreviewAndErrors()=runBlocking{
   require(InstrumentationRegistry.getArguments().getString("ownedFilesFixture")=="true")
   val host=HostGateway(compose.activity,"http://127.0.0.1:3133/")
-  compose.activityRule.scenario.onActivity{it.setContent{AgentTheme{Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())){WorkstationFilesPanel(host,"/owned")}}}}
+  val real=InstrumentationRegistry.getArguments().getString("ownedProductionFiles")=="true"
+  val directory=if(real){val file=File(compose.activity.getExternalFilesDir(null),"owned-real-files.json");val data=JSONObject(file.readText());file.delete();host.pair(data.getString("token"));data.getString("directory")}else "/owned"
+  compose.activityRule.scenario.onActivity{it.setContent{AgentTheme{Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())){WorkstationFilesPanel(host,directory)}}}}
   compose.waitUntil(5000){compose.onAllNodesWithText("sample.txt").fetchSemanticsNodes().size==1}
   compose.onNodeWithText("sample.txt").performScrollTo().performClick()
   compose.waitUntil(5000){compose.onAllNodesWithText("WORKSTATION_FILE_ONLY").fetchSemanticsNodes().size==1}
@@ -67,6 +72,19 @@ class WorkstationFilesTest {
   compose.waitUntil(5000){compose.onAllNodesWithText("inside.txt").fetchSemanticsNodes().size==1}
   compose.onNodeWithText("inside.txt").performScrollTo().performClick()
   compose.waitUntil(5000){compose.onAllNodesWithText("WORKSTATION_FILE_ONLY").fetchSemanticsNodes().size==1}
+  if(real){
+   compose.onNodeWithText("工作机绝对目录").performTextReplacement(directory+"/missing")
+   compose.onNodeWithText("读取工作机目录").performScrollTo().performClick()
+   compose.waitUntil(5000){compose.onAllNodesWithText("工作目录不存在，请选择已有目录或创建目录后重试").fetchSemanticsNodes().size==1}
+   compose.onNodeWithText("inside.txt").assertDoesNotExist()
+   compose.onNodeWithText("保存所选文件到手机").assertDoesNotExist()
+   compose.onNodeWithText("工作机绝对目录").performTextReplacement(directory)
+   compose.onNodeWithText("读取工作机目录").performScrollTo().performClick()
+   compose.waitUntil(5000){compose.onAllNodesWithText("large.txt").fetchSemanticsNodes().size==1}
+   compose.onNodeWithText("large.txt").performScrollTo().performClick()
+   compose.waitUntil(5000){compose.onAllNodesWithText("文本预览限制为 1 MB").fetchSemanticsNodes().size==1}
+   compose.onNodeWithText("保存所选文件到手机").assertDoesNotExist()
+  }
   assertEquals(1,android.view.inspector.WindowInspector.getGlobalWindowViews().size)
  }
 }

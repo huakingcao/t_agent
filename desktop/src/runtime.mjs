@@ -13,8 +13,9 @@ export async function installedRuntime(directory,{platform=process.platform,arch
   if(createHash('sha256').update(await fs.readFile(file)).digest('hex')!==entry.sha256)throw new Error('Installed runtime checksum mismatch: '+name);
   return file;
  };
- const server=await resolve('server'),network=await resolve('network'),python=await resolve('python');
+ const server=await resolve('server'),network=await resolve('network'),python=await resolve('python'),browser=await resolve('browser');
  await resolve('media');await resolve('configuration');
  if(platform==='win32')await resolve('networkBridge');
- return {root:path.dirname(path.dirname(server)),network,python,mediaDirectory:path.join(directory,'adapter/media')};
+  if(platform==='win32')await resolve('windowsDesktop');
+ return {root:path.dirname(path.dirname(server)),network,python,browser,mediaDirectory:path.join(directory,'adapter/media')};
 }

@@ -15,8 +15,13 @@ await fs.rm(stage,{recursive:true,force:true});await fs.mkdir(path.join(stage,'a
 // Explicit allowlist: never copy checkout runtime state, user config, chats or secrets.
 for(const directory of ['src','public','media'])await fs.cp(path.join(root,directory),path.join(stage,'adapter',directory),{recursive:true,filter:file=>!file.endsWith('.pyc')&&!file.split(path.sep).includes('__pycache__')});
 for(const file of ['package.json','package-lock.json'])await fs.copyFile(path.join(root,file),path.join(stage,'adapter',file));
+await fs.mkdir(path.join(stage,'adapter/scripts'),{recursive:true});
+await fs.copyFile(path.join(root,'scripts/windows-desktop.ps1'),path.join(stage,'adapter/scripts/windows-desktop.ps1'));
 await run(process.platform==='win32'?'npm.cmd':'npm',['ci','--omit=dev','--ignore-scripts','--no-audit','--no-fund'],{cwd:path.join(stage,'adapter'),timeout:180000,maxBuffer:4*1024*1024,shell:process.platform==='win32'});
 const media=path.join(root,'.state/desktop-media',target,'runtime');await fs.cp(path.join(media,'python'),path.join(stage,'python'),{recursive:true,verbatimSymlinks:true});
+const browser=path.join(root,'.state/desktop-browser',target),browserBuild=JSON.parse(await fs.readFile(path.join(browser,'build.json')));
+if(browserBuild.target!==target||browserBuild.playwright!==JSON.parse(await fs.readFile(path.join(root,'node_modules/playwright/package.json'))).version)throw new Error('Browser runtime pin mismatch');
+await fs.cp(browser,path.join(stage,'browser'),{recursive:true,verbatimSymlinks:true,filter:file=>!file.split(path.sep).some(part=>['.links','__dirlock'].includes(part))});
 await fs.mkdir(path.join(stage,'network'),{recursive:true});
 await fs.copyFile(path.join(root,'.state/upstream/tailscale-core/LICENSE'),path.join(stage,'network/LICENSE'));
 await fs.writeFile(path.join(stage,'network/MODIFICATIONS.txt'),'Tars Agent namespaces the pinned upstream core to isolate its service, pipe and registry identity. See desktop/src/core-namespace.mjs and corePin in manifest.json.\n');
@@ -26,6 +31,8 @@ for(const entry of build.results.filter(value=>value.platform===(process.platfor
 }
 const names={server:'adapter/src/server.mjs',configuration:'adapter/src/config.mjs',media:'adapter/media/host.py',python:process.platform==='win32'?'python/python.exe':'python/bin/python3',network:'network/tars-agent-network'+(process.platform==='win32'?'.exe':'')};
 if(process.platform==='win32')names.networkBridge='network/tars-agent-core-bridge.exe';
+names.windowsDesktop='adapter/scripts/windows-desktop.ps1';
+names.browser='browser/'+browserBuild.executable;
 const components={};for(const [name,file] of Object.entries(names)){components[name]={path:file,sha256:createHash('sha256').update(await fs.readFile(path.join(stage,file))).digest('hex')}}
 await fs.writeFile(path.join(stage,'manifest.json'),JSON.stringify({schema:1,stage:'acceptance-pending',platform:process.platform,architecture:process.arch,corePin:desktopCorePin,components},null,2));
 await installedRuntime(stage);

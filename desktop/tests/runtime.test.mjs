@@ -7,7 +7,7 @@ import {createHash} from 'node:crypto';
 import {installedRuntime} from '../src/runtime.mjs';
 test('installed runtime verifies identity and critical components before execution; rejects corruption and escape',async()=>{
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'tars-runtime-test-'));
- const paths={server:'adapter/src/server.mjs',configuration:'adapter/src/config.mjs',media:'adapter/media/host.py',python:'python/bin/python3',network:'network/tars-agent-network'};
+ const paths={server:'adapter/src/server.mjs',configuration:'adapter/src/config.mjs',media:'adapter/media/host.py',python:'python/bin/python3',network:'network/tars-agent-network',browser:'browser/chrome'};
  const manifest={schema:1,stage:'acceptance-pending',platform:'linux',architecture:'x64',components:{}};
  try{
   for(const [name,file] of Object.entries(paths)){const target=path.join(directory,file);await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target,'owned '+name);manifest.components[name]={path:file,sha256:createHash('sha256').update('owned '+name).digest('hex')}}

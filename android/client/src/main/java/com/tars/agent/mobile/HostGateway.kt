@@ -110,7 +110,13 @@ class HostGateway(context: Context, private val fixedEndpoint: String? = null) {
     }
     suspend fun bytes(path: String, limit: Int = 24 * 1024 * 1024): ByteArray = withContext(Dispatchers.IO) {
         execute(Request.Builder().url(endpoint + path).header("Cookie", cookie()).build()) { response ->
-            if (!response.isSuccessful) throw IOException("文件下载失败（${response.code}）")
+            if (!response.isSuccessful) {
+                val message=try{
+                    val raw=response.body?.byteStream()?.readBounded(64*1024)?.toString(Charsets.UTF_8)
+                    raw?.let{JSONObject(it).optString("error").takeIf{value->value.isNotBlank()}?.take(1000)}
+                }catch(_:Exception){null}
+                throw HostFailure(response.code,false,message ?: "文件下载失败（${response.code}）")
+            }
             response.body!!.byteStream().readBounded(limit)
         }
     }
