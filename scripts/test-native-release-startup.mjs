@@ -10,11 +10,12 @@ const sdk=process.env.ANDROID_HOME||'/home/tars/Android/Sdk',adb=path.join(sdk,'
 const apk=path.resolve(process.env.TARS_TEST_NATIVE_RELEASE_APK||'.state/native-client-smoke-signed.apk');
 const resultDirectory=path.resolve('.state/native-release-startup');await fs.mkdir(resultDirectory,{recursive:true});
 async function command(args){return (await run(adb,['-s',device,...args],{timeout:45000,maxBuffer:8*1024*1024})).stdout;}
-const avdName=await command(['emu','avd','name']);if(avdName.split('\n')[0].trim()!=='TarsAgentReleaseSmoke')throw new Error('Fresh startup requires the dedicated TarsAgentReleaseSmoke AVD');
-const exists=await command(['shell','pm','list','packages','com.tars.agentremote']);if(exists.includes('package:com.tars.agentremote'))await command(['uninstall','com.tars.agentremote']);
+await fs.access(apk);
 const manifest=(await run(path.join(sdk,'build-tools/36.1.0/aapt2'),['dump','xmltree',apk,'--file','AndroidManifest.xml'])).stdout;
 if(!manifest.includes('com.tars.agent.mobile.AgentActivity')||/MainActivity|LegacyActivity|MediaSurfacePocActivity|E: profileable|android:debuggable[^\n]*=true/.test(manifest))throw new Error('A fully optimized native release artifact is required');
 await run('java',['-jar',path.join(sdk,'build-tools/36.1.0/lib/apksigner.jar'),'verify',apk]);
+const avdName=await command(['emu','avd','name']);if(avdName.split('\n')[0].trim()!=='TarsAgentReleaseSmoke')throw new Error('Fresh startup requires the dedicated TarsAgentReleaseSmoke AVD');
+const exists=await command(['shell','pm','list','packages','com.tars.agentremote']);if(exists.includes('package:com.tars.agentremote'))await command(['uninstall','com.tars.agentremote']);
 const installedWebView=await command(['shell','pm','list','packages','com.google.android.webview']);
 const wasDisabled=(await command(['shell','pm','list','packages','-d'])).includes('package:com.google.android.webview');
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));

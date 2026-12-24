@@ -1,9 +1,15 @@
 import {execFileSync} from 'node:child_process';import fs from 'node:fs/promises';import path from 'node:path';import {ROOT,loadConfig} from '../src/config.mjs';
 const config=await loadConfig(),adb=path.join(process.env.ANDROID_HOME||'/home/tars/Android/Sdk','platform-tools','adb'),device=process.env.TARS_TEST_ANDROID_DEVICE||'emulator-5556';
+if(process.env.TARS_TEST_LEGACY_NATIVE!=='true'||device!=='emulator-5558'||process.env.TARS_TEST_FRESH_NATIVE_EMULATOR!==device)throw new Error('Legacy client acceptance requires the explicitly disposable emulator-5558; use the new native client runners for current releases');
 const run=args=>execFileSync(adb,['-s',device,...args],{encoding:'utf8',timeout:300000});
 if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Native tests require owned isolated desktop');
+if(run(['emu','avd','name']).split('\n')[0].trim()!=='TarsAgentReleaseSmoke')throw new Error('Disposable legacy acceptance AVD required');
+const proxy=run(['shell','settings','get','global','http_proxy']).trim();
+if(!['null',':0',''].includes(proxy))throw new Error('Legacy direct fixture requires a disposable emulator without a configured proxy');
 for(const apk of ['android/app/build/outputs/apk/debug/app-debug.apk','android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'])run(['install','-r',path.join(ROOT,apk)]);
-run(['shell','settings','put','global','http_proxy',':0']);for(const port of [3101,3098])run(['reverse','tcp:'+port,'tcp:'+port]);run(['shell','setprop','debug.hwui.renderer','skiagl']);
+// Preserve the system graphics selection. A legacy test must never contaminate
+// subsequent native acceptance by forcing a different HWUI backend.
+for(const port of [3101,3098])run(['reverse','tcp:'+port,'tcp:'+port]);
 const response=await fetch('http://127.0.0.1:3097/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:config.token})});if(!response.ok)throw new Error('Pairing failed');const cookie=response.headers.get('set-cookie').split(';')[0];
 const invoke=selector=>run(['shell','am','instrument','-w','-e','class',selector,'-e','realHistoryThread',config.codexAppContextThreadId,'-e','nativeEndpoint','http://127.0.0.1:3101/','-e','pairCookie',cookie,'-e','workDirectory',ROOT,'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner']);
 const local=invoke('com.tars.agentremote.LocalAgentTest');await fs.writeFile('.state/candidate-results/local-agent.txt',local);console.log(local);if(!local.includes('OK (8 tests)'))throw new Error('Phone local agent failed');
