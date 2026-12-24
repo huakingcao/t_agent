@@ -23,6 +23,7 @@ $electron=Join-Path $installation 'tars-agent-desktop.exe'
 $entry=Join-Path $installation 'resources/tars-service/desktop-service.mjs'
 $taskName='TarsAgentWorkstation'
 $serviceName='TarsAgentNetwork'
+$registration=Join-Path $installation 'resources/tars-service/service-registration.json'
 function Checked([string]$program,[string[]]$arguments){& $program @arguments;if($LASTEXITCODE -ne 0){throw "$program failed ($LASTEXITCODE)"}}
 # An existing product name must belong to this exact protected installation.
 $service=Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
@@ -40,6 +41,7 @@ if($Action -eq 'Restart'){
 if($Action -eq 'Uninstall'){
  if($task){Stop-ScheduledTask $taskName;Unregister-ScheduledTask $taskName -Confirm:$false}
  if($service){Checked $network @('uninstall-system-daemon')}
+ if(Test-Path $registration){Remove-Item -LiteralPath $registration}
  # Preserve pairing, receipts, model credentials and Codex history. Never remove shared Wintun.
  return
 }
@@ -73,6 +75,13 @@ try{
  $settings=New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
  Register-ScheduledTask -TaskName $taskName -Action $actionObject -Trigger $trigger -Principal $identity -Settings $settings -Force|Out-Null
  $taskCreated=$true;Start-Service $serviceName;Start-ScheduledTask $taskName
+ $previousRunAsNode=$env:ELECTRON_RUN_AS_NODE
+ try{
+  $env:ELECTRON_RUN_AS_NODE='1'
+  Checked $electron @((Join-Path $installation 'resources/tars-service/installation-health.mjs'),$runtime,$UserStateDirectory)
+ }finally{$env:ELECTRON_RUN_AS_NODE=$previousRunAsNode}
+ $metadata=@{schema=1;platform='win32';owner=$ownerSid;workstationState=[IO.Path]::GetFullPath($UserStateDirectory)}|ConvertTo-Json -Compress
+ [IO.File]::WriteAllText($registration,$metadata,(New-Object Text.UTF8Encoding($false)))
 }catch{
  if($taskCreated -and -not $task){Unregister-ScheduledTask $taskName -Confirm:$false -ErrorAction SilentlyContinue}
  if($networkCreated){& $network uninstall-system-daemon|Out-Null}

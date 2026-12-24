@@ -30,3 +30,12 @@ test('Windows profiles have distinct private pipes',()=>{
  const b=new NetworkCore({binary:'C:\\core.exe',stateDirectory:'C:\\Users\\B\\Tars',platform:'win32'});
  assert.notEqual(a.socket,b.socket);assert.ok(a.socket.startsWith('\\\\.\\pipe\\TarsAgentNetwork-'));
 });
+test('Linux installed UI attaches only to the product system socket and never owns daemon lifetime',async()=>{
+ const core=new NetworkCore({binary:process.execPath,stateDirectory:'/must-not-create-private-state',platform:'linux',
+  socketPath:'/run/tars-agent-network/core.sock',systemService:true,supervisorFactory:()=>{throw new Error('UI must not spawn a duplicate network core')}});
+ core.status=async()=>({BackendState:'NeedsLogin'});
+ await core.prepare();core.supervisor.start();await core.stop();
+ assert.equal(core.socket,'/run/tars-agent-network/core.sock');
+ assert.equal(core.supervisor.phase,'running');
+ assert.throws(()=>new NetworkCore({binary:process.execPath,stateDirectory:'/unused',platform:'linux',systemService:true,socketPath:'/run/tailscale/tailscaled.sock'}),/Product system/);
+});

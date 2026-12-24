@@ -19,14 +19,14 @@ export class NetworkCore {
   constructor({binary,stateDirectory,platform=process.platform,supervisorFactory=options=>new Supervisor(options),bridgeRequest=null,socketPath=null,systemService=false}){
     Object.assign(this,{binary,stateDirectory,platform,supervisorFactory});
     this.bridgeRequest=bridgeRequest;
-    if(systemService&&platform!=='win32')throw new Error('Windows network service attachment required');
+    if(systemService&&platform!=='win32'&&(platform!=='linux'||socketPath!=='/run/tars-agent-network/core.sock'))throw new Error('Product system network service attachment required');
     this.systemService=systemService;
     const ordinary=path.join(stateDirectory,'tailscaled.sock');
     this.socketDirectory=platform!=='win32'&&Buffer.byteLength(ordinary)>90?
       path.join(os.tmpdir(),'tars-net-'+createHash('sha256').update(stateDirectory).digest('hex').slice(0,20)):null;
     this.socket=platform==='win32'?'\\\\.\\pipe\\TarsAgentNetwork-'+createHash('sha256').update(stateDirectory).digest('hex').slice(0,20):
       this.socketDirectory?path.join(this.socketDirectory,'core.sock'):ordinary;
-    if(systemService)this.socket='\\\\.\\pipe\\ProtectedPrefix\\Administrators\\TarsAgent\\network';
+    if(systemService&&platform==='win32')this.socket='\\\\.\\pipe\\ProtectedPrefix\\Administrators\\TarsAgent\\network';
     if(socketPath!==null){
       if(platform==='win32'||!path.isAbsolute(socketPath)||Buffer.byteLength(socketPath)>100)throw new Error('Invalid system network socket');
       // System service owns the public socket parent; state and logs stay root-private.
@@ -45,7 +45,7 @@ export class NetworkCore {
     if(this.systemService){
       if(userspace)throw new Error('Installed service uses the system tunnel');
       await fs.access(this.binary);await this.status();
-      // The SCM owns lifetime and recovery. Closing the UI must not stop the network.
+      // SCM/systemd owns lifetime and recovery. Closing the UI leaves the tunnel running.
       this.supervisor={phase:'running',start(){},stop:async()=>{}};return this.supervisor;
     }
     await fs.mkdir(this.stateDirectory,{recursive:true,mode:0o700});
