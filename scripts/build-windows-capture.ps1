@@ -18,24 +18,66 @@ New-Item $build -ItemType Directory -Force | Out-Null
 $archive=Join-Path $build 'source.tar';Checked 'git' @('-C',$upstream,'archive','--format=tar','--output',$archive,$pin.commit)
 if(Test-Path $source){Remove-Item $source -Recurse -Force};New-Item $source -ItemType Directory | Out-Null
 Checked 'tar' @('-xf',$archive,'-C',$source)
-# Upstream's CMake version probe expects its manifest next to CMakeLists.txt.
-Copy-Item (Join-Path $source 'vcpkg.json') (Join-Path $source 'cmake/vcpkg.json')
-Copy-Item (Join-Path $source 'vcpkg-configuration.json') (Join-Path $source 'cmake/vcpkg-configuration.json')
+# Limit the upstream password helper to this product's private INI and stdin.
+# Authentication algorithms remain the pinned upstream implementation.
+$iniPath=Join-Path $source 'setpasswd/setpasswd/inifile.cpp'
+$ini=[IO.File]::ReadAllText($iniPath)
+$anchor="IniFile::IniFile()`r`n{"
+if(-not $ini.Contains($anchor)){$anchor="IniFile::IniFile()`n{"}
+if(-not $ini.Contains($anchor)){throw 'Pinned INI constructor changed'}
+$ini=$ini.Replace($anchor,$anchor+"`r`n    DWORD privateLength = GetEnvironmentVariableA(`"TARS_CAPTURE_INI`", myInifile, MAX_PATH);`r`n    if (privateLength > 0 && privateLength < MAX_PATH) return;")
+[IO.File]::WriteAllText($iniPath,$ini)
+$passwordPath=Join-Path $source 'setpasswd/setpasswd/setpasswd.cpp'
+$passwordSource=[IO.File]::ReadAllText($passwordPath)
+$anchor='IniFile myIniFile;'
+if(-not $passwordSource.Contains($anchor)){throw 'Pinned password helper entry changed'}
+$stdin=@'
+
+    if (argc == 2 && strcmp(argv[1], "--stdin") == 0) {
+        if (!getenv("TARS_CAPTURE_INI") || !fgets(passwd, sizeof(passwd), stdin)) return 2;
+        passwd[strcspn(passwd, "\r\n")] = 0;
+        if (strlen(passwd) != 8) return 2;
+        vncEncryptPasswd(passwd, epasswd);
+        return myIniFile.WritePassword(epasswd) ? 0 : 3;
+    }
+'@
+$passwordSource=$passwordSource.Replace($anchor,$anchor+$stdin)
+[IO.File]::WriteAllText($passwordPath,$passwordSource)
 $vcpkg=if($env:VCPKG_INSTALLATION_ROOT){$env:VCPKG_INSTALLATION_ROOT}elseif($env:VCPKG_ROOT){$env:VCPKG_ROOT}else{throw 'Pinned vcpkg toolchain required'}
 $env:VCPKG_ROOT=$vcpkg
 $env:VCPKG_DISABLE_METRICS='1'
-Checked 'cmake' @('-S',(Join-Path $source 'cmake'),'-B',$build,'-A','x64',('-DCMAKE_TOOLCHAIN_FILE='+$vcpkg+'/scripts/buildsystems/vcpkg.cmake'),'-DVCPKG_TARGET_TRIPLET=x64-windows')
-Checked 'cmake' @('--build',$build,'--config','Release','--target','winvnc','setpasswd','--parallel','2')
+# The upstream CMake graph still references removed ZIP libraries and disables
+# winvnc. Build the maintained native projects instead, preserving source pins.
+$vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+$msbuild=(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild/**/Bin/MSBuild.exe' | Select-Object -First 1)
+if(-not $msbuild){throw 'Visual Studio MSBuild is required'}
+$projects=@('winvnc/winvnc/winvnc.vcxproj','omnithread/omnithread.vcxproj','rdr/rdr.vcxproj','setpasswd/setpasswd/setpasswd.vcxproj')
+foreach($relative in $projects){
+ $project=Join-Path $source $relative
+ $xml=[IO.File]::ReadAllText($project)
+ $xml=[regex]::Replace($xml,'<PlatformToolset>[^<]+</PlatformToolset>','')
+ $xml=[regex]::Replace($xml,'(?s)<PreBuildEvent>.*?</PreBuildEvent>|<PostBuildEvent>.*?</PostBuildEvent>','')
+ [IO.File]::WriteAllText($project,$xml)
+}
+Checked (Join-Path $vcpkg 'vcpkg.exe') @('integrate','install')
+foreach($relative in @($projects[0],$projects[3])){
+ Checked $msbuild @((Join-Path $source $relative),'/m:2','/p:Configuration=Release','/p:Platform=x64','/p:VcpkgEnableManifest=true',('/p:VcpkgManifestRoot='+$source+'/'),'/p:VcpkgTriplet=x64-windows-static','/p:VcpkgUseStatic=true','/verbosity:minimal')
+}
 if(Test-Path $output){Remove-Item $output -Recurse -Force};New-Item $output -ItemType Directory | Out-Null
 foreach($name in @('winvnc.exe','setpasswd.exe')){
- $binary=Get-ChildItem $build -Recurse -Filter $name | Where-Object {$_.FullName -match 'Release'} | Select-Object -First 1
+ $binary=Get-ChildItem $source -Recurse -Filter $name | Where-Object {$_.FullName -match 'Release'} | Select-Object -First 1
  if(-not $binary){throw "Missing capture component $name"}
  Copy-Item $binary.FullName $output
  Get-ChildItem $binary.Directory.FullName -Filter '*.dll' | ForEach-Object {Copy-Item $_.FullName $output -Force}
 }
 Copy-Item (Join-Path $source 'LICENSE') (Join-Path $output 'COPYING')
 Copy-Item $archive (Join-Path $output 'corresponding-source.tar')
-Set-Content (Join-Path $output 'MODIFICATIONS.txt') 'Build layout only: root vcpkg manifests copied into cmake for its version and dependency probe. No upstream capture, input or authentication implementation modified.'
-$files=@(Get-ChildItem $output -File | ForEach-Object {@{name=$_.Name;bytes=$_.Length;sha256=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}})
+Set-Content (Join-Path $output 'MODIFICATIONS.txt') 'Build: maintained native MSBuild projects use installed toolset and pinned static vcpkg dependencies; upstream machine-specific pre/post build events removed. Password helper accepts TARS_CAPTURE_INI and --stdin to avoid shared UltraVNC configuration and command-line secrets. Existing upstream authentication algorithms unchanged. Apply included source-overrides onto corresponding-source.tar; reproduce with the public build-windows-capture.ps1 script.'
+foreach($relative in @('setpasswd/setpasswd/inifile.cpp','setpasswd/setpasswd/setpasswd.cpp')+$projects){
+ $destination=Join-Path $output ('source-overrides/'+$relative)
+ New-Item (Split-Path $destination -Parent) -ItemType Directory -Force | Out-Null
+ Copy-Item (Join-Path $source $relative) $destination
+}
+$files=@(Get-ChildItem $output -File -Recurse | ForEach-Object {@{name=$_.FullName.Substring($output.Length+1).Replace('\','/');bytes=$_.Length;sha256=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}})
 @{source=$pin.repository;commit=$pin.commit;license=$pin.license;files=$files;interactiveAcceptance=$false} | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $output 'build.json') -Encoding utf8
 Write-Output 'Built source-pinned Windows capture components with corresponding GPL source. Interactive desktop and application integration acceptance pending.'
