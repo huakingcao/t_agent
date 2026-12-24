@@ -7,6 +7,7 @@ import android.net.VpnService
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import com.tars.agent.mobile.network.EmbeddedNetwork
 import com.tars.agent.mobile.network.EmbeddedVpnService
 import androidx.activity.ComponentActivity
@@ -23,6 +24,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -63,7 +65,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     val phone by vm.phone.state.collectAsStateWithLifecycle()
     val remote by vm.remote.state.collectAsStateWithLifecycle()
     BackHandler(sheet != null || screen != "home") { if(sheet != null)sheet=null else screen="home" }
-    Scaffold(containerColor=Awr.background, topBar={
+    Box(Modifier.fillMaxSize()) {
+    Scaffold(modifier=if(sheet!=null)Modifier.clearAndSetSemantics{} else Modifier,containerColor=Awr.background, topBar={
         TopAppBar(title={ Text(when(screen){"phone"->"手机 Agent";"phone-chat"->"手机本地任务";"remote"->"开发机 Agent";"history"->"开发机历史";"desktop"->"远程桌面";else->"Tars Agent"}) },
             actions={ IconButton(onClick={sheet="devices"}) { Icon(Icons.Outlined.Computer,"选择工作电脑") };IconButton(onClick={sheet="settings"}) { Icon(Icons.Outlined.Settings,"连接与设置") } },
             colors=TopAppBarDefaults.topAppBarColors(containerColor=Awr.background))
@@ -119,7 +122,10 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
-    sheet?.let { active -> ModalBottomSheet(onDismissRequest={sheet=null},containerColor=Awr.surface) {
+    var retainedSheet by remember {mutableStateOf<String?>(null)}
+    SideEffect {if(sheet!=null)retainedSheet=sheet}
+    AwrSheet(visible=sheet!=null,onDismiss={sheet=null}) {
+        val active=sheet ?: retainedSheet ?: return@AwrSheet
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
             when(active) {
                 "providers" -> ProviderPanel(vm.phone)
@@ -146,7 +152,15 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     var kind by remember { mutableStateOf("deepseek") };var model by remember { mutableStateOf("deepseek-flash") };var key by remember { mutableStateOf("") }
     Text("手机独立模型与 Key",style=MaterialTheme.typography.titleLarge)
     Text("密钥在手机独立加密保存，不发送到开发机。")
-    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){Action("DeepSeek",Modifier.weight(1f)){kind="deepseek";model="deepseek-flash"};Action("GLM",Modifier.weight(1f)){kind="glm";model="glm-5.4"}}
+    if(LocalDensity.current.fontScale>1.3f){
+        Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Action("DeepSeek",Modifier.fillMaxWidth()){kind="deepseek";model="deepseek-flash"}
+            Action("GLM",Modifier.fillMaxWidth()){kind="glm";model="glm-5.4"}
+        }
+    }else Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+        Action("DeepSeek",Modifier.weight(1f).fillMaxHeight()){kind="deepseek";model="deepseek-flash"}
+        Action("GLM",Modifier.weight(1f).fillMaxHeight()){kind="glm";model="glm-5.4"}
+    }
     OutlinedTextField(model,{model=it},Modifier.fillMaxWidth(),label={Text("手机模型名称")})
     OutlinedTextField(key,{key=it},Modifier.fillMaxWidth(),label={Text("手机 API Key")},visualTransformation=PasswordVisualTransformation())
     Action("保存手机 Key",Modifier.fillMaxWidth(),!state.busy){phone.save(kind,model,key)}
@@ -163,7 +177,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     OutlinedTextField(prompt,{prompt=it;remote.host.draft("new",it)},Modifier.fillMaxWidth(),label={Text("开发机任务内容")},maxLines=5)
     Action("创建开发机任务",Modifier.fillMaxWidth(),!state.busy && model.isNotEmpty()){remote.create(directory,prompt,model,"")}
     Action("创建工作目录",Modifier.fillMaxWidth(),!state.busy){remote.createDirectory(directory)}
-    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){Action("查询原回执",Modifier.weight(1f),!state.busy){remote.receipt(false)};Action("解除失败请求",Modifier.weight(1f),!state.busy){remote.receipt(true)}}
+    Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(12.dp)){Action("查询原回执",Modifier.weight(1f).fillMaxHeight(),!state.busy){remote.receipt(false)};Action("解除失败请求",Modifier.weight(1f).fillMaxHeight(),!state.busy){remote.receipt(true)}}
     Notice(state.error,state.result)
 }
 

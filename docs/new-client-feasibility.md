@@ -89,3 +89,7 @@ Android真实官方Go核心的服务注册、重复启动、手动停止、系�
 - 新增真实Android私网验收测试：校验实际VPN、MagicDNS、证书验证的HTTPS、历史/模型读取及停止重启；尚未执行。临时节点 `tars-agent-acceptance-android` 停在最终网络授权按钮，未加入，不能将其标为VPN或DERP通过。
 
 仍需完成：新Compose完整界面及布局/真实操作验收、原生视频到产品控制通道整合、持续联合负载、Android内嵌私网与DERP、电脑系统服务与Windows Wintun/服务名称隔离、签名全新安装和跨平台精确提交CI。不得发布本阶段APK，也不得以源代码checkpoint替代产品完成。
+
+新增UI局部验证：320dp视口、字体1/2倍的工作台→手机Agent→模型设置→关闭返回通过真实Compose操作。检查文字实际行边界、导航等宽/触摸高度、模型按钮等宽等高，并以故意裁切中文的控件作负向验证；私有截图逐张复核。产品sheet已改为同一Activity中的原生Compose覆盖层，实际WindowInspector确认只有1个窗口，具有弹入/弹出、遮罩与背景可访问性隔离。大字体模型按钮改为纵向，避免英文换行导致组内高度不同。证据：`single-window-sheet-poc.log`。这不包含所有界面、IME/旋转、持续媒体下动画与帧率，不能称完整像素验收。
+
+源码检查点 `ebd171c` 的Linux/Windows CI均通过（GitHub run 51514214070）；其中Windows旧桌面worker捕获与独立窗口Unicode输入测试运行通过。此前失败是fixture使用Windows短路径别名而结果返回真实路径，已统一fixture为realpath；没有放宽目录权限或输入校验。该CI不包含新电脑应用的系统服务/Wintun安装与完整媒体互通。
