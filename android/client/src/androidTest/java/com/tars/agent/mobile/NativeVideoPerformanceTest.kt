@@ -34,6 +34,21 @@ class NativeVideoPerformanceTest {
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
         val stream=DesktopStream(host,scope,context)
         val scenario=ActivityScenario.launch(AgentActivity::class.java)
+        val frameThread=android.os.HandlerThread("owned-frame-metrics").apply{start()}
+        val frameSamples=java.util.Collections.synchronizedList(mutableListOf<Long>())
+        val stages=java.util.Collections.synchronizedList(mutableListOf<List<Long>>())
+        val recording=java.util.concurrent.atomic.AtomicBoolean(false)
+        val frameListener=android.view.Window.OnFrameMetricsAvailableListener { _,metrics,_ ->
+            if(recording.get()&&frameSamples.size<10000){
+                frameSamples.add(metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION))
+                stages.add(listOf(android.view.FrameMetrics.UNKNOWN_DELAY_DURATION,android.view.FrameMetrics.INPUT_HANDLING_DURATION,
+                    android.view.FrameMetrics.ANIMATION_DURATION,android.view.FrameMetrics.LAYOUT_MEASURE_DURATION,
+                    android.view.FrameMetrics.DRAW_DURATION,android.view.FrameMetrics.SYNC_DURATION,
+                    android.view.FrameMetrics.COMMAND_ISSUE_DURATION,android.view.FrameMetrics.SWAP_BUFFERS_DURATION,
+                    android.view.FrameMetrics.GPU_DURATION).map{metrics.getMetric(it)})
+            }
+        }
+        scenario.onActivity{it.window.addOnFrameMetricsAvailableListener(frameListener,android.os.Handler(frameThread.looper))}
         fun find(node:AccessibilityNodeInfo?,name:String):Rect? {
             if(node==null)return null
             if(node.contentDescription?.toString()==name||node.text?.toString()==name){
@@ -79,8 +94,10 @@ class NativeVideoPerformanceTest {
                 (viewport.top+(viewport.height()-source.height*fit)/2+y*fit).toInt())
             val first=instrumentation.uiAutomation.takeScreenshot()
             shell("dumpsys gfxinfo com.tars.agentremote reset")
+            recording.set(true)
             val begin=android.os.SystemClock.elapsedRealtime();val frames=stream.state.value.frames
             repeat(8){cycle()}
+            recording.set(false)
             val duration=android.os.SystemClock.elapsedRealtime()-begin
             val fps=(stream.state.value.frames-frames)*1000.0/duration
             val second=instrumentation.uiAutomation.takeScreenshot()
@@ -91,6 +108,17 @@ class NativeVideoPerformanceTest {
             fun percentile(name:String)=Regex(name+" percentile: ([0-9.]+)ms").find(graphics)?.groupValues?.get(1)?.toDouble()
             val p50=percentile("50th");val p95=percentile("95th");val p99=percentile("99th")
             val jank=Regex("Janky frames: [0-9]+ \\(([0-9.]+)%\\)").find(graphics)?.groupValues?.get(1)?.toDouble()
+            val exact=synchronized(frameSamples){frameSamples.toList().sorted()}
+            assertTrue("Collect the complete interaction, not only the gfxinfo ring tail",exact.size>=100)
+            fun exactPercentile(p:Double)=exact[(kotlin.math.ceil(exact.size*p).toInt()-1).coerceIn(0,exact.lastIndex)]/1_000_000.0
+            val exactP95=exactPercentile(.95);val exactP99=exactPercentile(.99)
+            val longFramePercent=exact.count{it>33_300_000L}*100.0/exact.size
+            File(context.filesDir,"product-native-frame-metrics.json").writeText(JSONObject()
+                .put("scope","all eight physical sheet cycles; Window FrameMetrics TOTAL_DURATION")
+                .put("stageColumns",org.json.JSONArray(listOf("unknownDelay","input","animation","layout","draw","sync","commandIssue","swapBuffers","gpu")))
+                .put("stageDurationsNs",org.json.JSONArray(synchronized(stages){stages.toList()}))
+                .put("durationsNs",org.json.JSONArray(exact)).put("p95Ms",exactP95).put("p99Ms",exactP99)
+                .put("above33_3msPercent",longFramePercent).toString())
             File(context.filesDir,"product-native-video-gfx.txt").writeText(graphics)
             File(context.filesDir,"product-native-video-framestats.txt").writeText(shell("dumpsys gfxinfo com.tars.agentremote framestats"))
             File(context.filesDir,"product-native-video-performance.json").writeText(JSONObject().put("p50",p50).put("p95",p95)
@@ -101,6 +129,9 @@ class NativeVideoPerformanceTest {
             assertTrue("P99 must be <=34ms: $p99",p99!!<=34);assertTrue("Jank must be <=15%: $jank",jank!!<=15)
             assertTrue("Video must continue at >=8 decoded fps during physical sheet interaction: $fps",fps>=8)
             assertTrue("Actual source compositor pixels must change during interaction: $changing",changing>30)
+            assertTrue("Exact interaction P95 must be <=16.7ms: $exactP95",exactP95<=16.7)
+            assertTrue("Exact interaction P99 must be <=33.3ms: $exactP99",exactP99<=33.3)
+            assertTrue("Frames >33.3ms must be <=1%: $longFramePercent",longFramePercent<=1.0)
 
             val sustained=InstrumentationRegistry.getArguments().getString("sustainedDurationMs")?.toLongOrNull() ?: 0L
             require(sustained==0L||sustained in 120000L..600000L)
@@ -129,6 +160,6 @@ class NativeVideoPerformanceTest {
             val failure=instrumentation.uiAutomation.takeScreenshot()
             File(context.filesDir,"native-physical-failure.png").outputStream().use{failure.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};failure.recycle()
             throw error
-        }finally{scenario.onActivity{stream.close()};scenario.close();scope.cancel()}
+        }finally{recording.set(false);scenario.onActivity{it.window.removeOnFrameMetricsAvailableListener(frameListener);stream.close()};frameThread.quitSafely();scenario.close();scope.cancel()}
     }
 }

@@ -19,6 +19,7 @@ export function patchCoreSource(relative,source){
    ['return `\\\\.\\pipe\\tailscale-` + u.Uid','return `\\\\.\\pipe\\tarsagent-` + u.Uid'],
    ['return WindowsProtectedPipePrefix + `Tailscale\\tailscaled`','return WindowsProtectedPipePrefix + `TarsAgent\\network`'],
    ['return filepath.Join(os.Getenv("ProgramData"), "Tailscale", "server-state.conf")','return filepath.Join(os.Getenv("ProgramData"), "TarsAgent", "server-state.conf")'],
+   ['return filepath.Join(os.Getenv("LocalAppData"), "Tailscale", "server-state.conf")','return filepath.Join(os.Getenv("LocalAppData"), "TarsAgent", "server-state.conf")'],
   ],
   'paths/paths_windows.go':[
    ['strings.ToLower(filepath.Base(dirPath)) != "tailscale"','strings.ToLower(filepath.Base(dirPath)) != "tarsagent"'],

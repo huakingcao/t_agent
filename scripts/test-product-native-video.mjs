@@ -66,6 +66,8 @@ try {
    ...sustained?['-e','sustainedDurationMs',String(sustained)]:[],
    '-e','class','com.tars.agent.mobile.NativeVideoPerformanceTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:180000+sustained,maxBuffer:4*1024*1024});
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-performance.log':'product-native-video-performance.log'),performance.stdout+performance.stderr);
+  const exactFrames=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-frame-metrics.json']).catch(()=>null);
+  if(exactFrames)await fs.writeFile(path.join(config.state,privateNetwork?'product-native-frame-metrics-private.json':'product-native-frame-metrics.json'),exactFrames.stdout);
 
   const metrics=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-video-performance.json']).catch(()=>{throw new Error('Production interaction gate failed before metrics; inspect performance log')});
   const verified={performancePassed:performance.stdout.includes('OK (1 test)'),functional:JSON.parse(receipt.stdout),performance:JSON.parse(metrics.stdout),graphicsRenderer:graphics};
