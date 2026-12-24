@@ -45,7 +45,14 @@ function Test-TarsUpdateCheckpoint([string]$Name){
  if($env:TARS_TEST_OWNED_WINDOWS_VM -ne 'true' -or $env:COMPUTERNAME -ne 'TARS-ACCEPTANCE'){throw 'Update fault injection requires an explicitly owned acceptance VM'}
  if($env:TARS_TEST_UPDATE_CHECKPOINT -eq $Name){
   $path=Join-Path $PSScriptRoot 'tars-update-checkpoint.json'
-  [IO.File]::WriteAllText($path,(@{phase=$Name;process=$PID;transaction=$suffix}|ConvertTo-Json -Compress))
+  $temporary=$path+'.'+[Guid]::NewGuid().ToString('N')+'.tmp'
+  $checkpointFile=$null
+  try{
+   $bytes=(New-Object Text.UTF8Encoding($false)).GetBytes((@{phase=$Name;process=$PID;transaction=$suffix}|ConvertTo-Json -Compress))
+   $checkpointFile=[IO.File]::Open($temporary,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+   $checkpointFile.Write($bytes,0,$bytes.Length);$checkpointFile.Flush($true);$checkpointFile.Dispose();$checkpointFile=$null
+   if(-not [TarsAgent.UpdateJournal]::MoveFileEx($temporary,$path,9)){throw 'Cannot publish owned interruption checkpoint'}
+  }finally{if($checkpointFile){$checkpointFile.Dispose()};if(Test-Path -LiteralPath $temporary){Remove-Item -LiteralPath $temporary -Force}}
   # The external acceptance controller cuts guest power after observing this.
   Start-Sleep -Seconds 120
   throw 'Acceptance checkpoint was not interrupted by the external controller'
