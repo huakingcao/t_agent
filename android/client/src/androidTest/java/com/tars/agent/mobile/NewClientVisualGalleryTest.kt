@@ -29,6 +29,7 @@ class NewClientVisualGalleryTest {
    val layouts=mutableListOf<TextLayoutResult>()
    node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
    layouts.forEach{layout->
+    if(layout.layoutInput.text.text in listOf("工作台","开发机","桌面","手机"))assertEquals("Navigation label must stay on one line",1,layout.lineCount)
     assertFalse("Truncated text: ${layout.layoutInput.text}",layout.multiParagraph.didExceedMaxLines)
     repeat(layout.lineCount){line->
      assertFalse("Ellipsized text: ${layout.layoutInput.text}",layout.isLineEllipsized(line))

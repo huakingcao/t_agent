@@ -45,7 +45,8 @@ object Awr {
         bodyLarge=base.bodyLarge.copy(fontFamily=family),bodyMedium=base.bodyMedium.copy(fontFamily=family),bodySmall=base.bodySmall.copy(fontFamily=family),
         labelLarge=base.labelLarge.copy(fontFamily=family),labelMedium=base.labelMedium.copy(fontFamily=family),labelSmall=base.labelSmall.copy(fontFamily=family))}
     MaterialTheme(colorScheme = lightColorScheme(primary=Awr.accent, background=Awr.background,
-        surface=Awr.surface, onSurface=Awr.ink, onBackground=Awr.ink, secondary=Awr.muted),typography=typography,content=content)
+        surface=Awr.surface, onSurface=Awr.ink, onBackground=Awr.ink, secondary=Awr.muted,
+        secondaryContainer=Color(0xFFE1EBED),onSecondaryContainer=Awr.accent),typography=typography,content=content)
 }
 @Composable fun Action(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, click: () -> Unit) {
     FilledTonalButton(onClick=click, enabled=enabled, modifier=modifier.heightIn(min=52.dp),
@@ -58,8 +59,14 @@ object Awr {
     }
 }
 @Composable fun Notice(error: String?, result: String? = null) {
-    (error ?: result)?.let { Text(it, color=if(error!=null) MaterialTheme.colorScheme.error else Awr.muted,
+    (error?.let(::readableError) ?: result)?.let { Text(it, color=if(error!=null) MaterialTheme.colorScheme.error else Awr.muted,
         style=MaterialTheme.typography.bodyMedium,modifier=Modifier.padding(vertical=8.dp)) }
+}
+internal fun readableError(message:String):String = when {
+    message.contains("Tool response exceeds the size limit",true) -> "任务记录较大，暂时无法完整读取。可重试，或使用电脑原始输入框查看；原任务仍保留。"
+    message.contains("failed to connect",true)||message.contains("connection refused",true) -> "暂时连接不到工作机。请检查网络与电脑服务，然后重试。"
+    message.contains("timeout",true)||message.contains("timed out",true) -> "请求超时，请检查网络后重试；已提交的任务请先查询回执。"
+    else -> message
 }
 
 /** All product sheets stay in the Activity compositor; no platform Dialog window. */

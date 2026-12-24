@@ -19,5 +19,5 @@ try{
  const result=await run(adb,['-s','emulator-5556','shell','am','instrument','-w','-r','-e','ownedFilesFixture','true','-e','class','com.tars.agent.mobile.WorkstationFilesTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:90000,maxBuffer:4*1024*1024});
  await fs.writeFile('.state/native-workstation-files.log',result.stdout+result.stderr);
  if(!result.stdout.includes('OK (1 test)'))throw new Error('Workstation file preview gate failed; inspect owned log');
- console.log('Native workstation text/image/PDF preview, damaged file rejection and directory navigation passed.');
+ console.log('Native workstation text/image/PDF preview, actual Android document export and cancellation, damaged file rejection and directory navigation passed.');
 }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await run(adb,['-s','emulator-5556','reverse','--remove','tcp:3133']).catch(()=>{})}

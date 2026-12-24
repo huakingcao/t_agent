@@ -4,17 +4,21 @@ import fs from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {NetworkCore} from './network.mjs';
 import {WorkstationHost} from './workstation.mjs';
+import {installedRuntime} from './runtime.mjs';
 const directory=path.dirname(fileURLToPath(import.meta.url));let window,core,host;
 const prototype=process.argv.includes('--architecture-prototype');
 if(process.env.TARS_DESKTOP_TEST_STATE)app.setPath('userData',process.env.TARS_DESKTOP_TEST_STATE);
 if(!prototype)throw new Error('Desktop application is an unfinished architecture experiment. Explicit prototype mode required.');
 if(process.platform==='linux'&&!/^:(9[5-9])$/.test(process.env.DISPLAY||''))throw new Error('Prototype UI must use an isolated test display.');
+const runtimeDirectory=app.isPackaged?path.join(process.resourcesPath,'tars-runtime'):process.env.TARS_DESKTOP_TEST_RUNTIME;
+const runtime=runtimeDirectory?await installedRuntime(runtimeDirectory):null;
 function handle(channel,callback){ipcMain.handle(channel,async(event,...args)=>{
   if(!window||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame)throw new Error('Untrusted desktop IPC sender');
   return callback(...args);
 });}
 handle('product:status',async()=>({stage:'architecture-prototype',network:core?.supervisor?.phase||'not-prepared',platform:process.platform,requiresSeparateTailscale:false}));
-const workstation=()=>host ||= new WorkstationHost({root:path.resolve(directory,'../..'),stateDirectory:path.join(app.getPath('userData'),'workstation'),
+const workstation=()=>host ||= new WorkstationHost({root:runtime?.root||path.resolve(directory,'../..'),stateDirectory:path.join(app.getPath('userData'),'workstation'),
+ ...(runtime?{runtimeDefaults:{mediaPython:runtime.python,mediaDirectory:runtime.mediaDirectory}}:{}),
  ...(process.env.TARS_DESKTOP_TEST_PORT?{port:Number(process.env.TARS_DESKTOP_TEST_PORT)}:{})});
 handle('host:start',()=>workstation().start());
 handle('host:stop',()=>workstation().stop());
@@ -26,10 +30,16 @@ handle('host:request',async(value)=>workstation().request(value?.method,value?.r
 handle('host:create-task',value=>workstation().createTask(value));
 handle('host:task-receipt',value=>workstation().receiptTask(value===true));
 handle('network:prepare',async()=>{
-  const binary=process.env.TARS_NETWORK_CORE_BINARY;
+  const binary=runtime?.network||process.env.TARS_NETWORK_CORE_BINARY;
   if(!binary||!path.isAbsolute(binary))throw new Error('Bundled prototype core not built');
   core ||= new NetworkCore({binary,stateDirectory:path.join(app.getPath('userData'),'private-network-prototype')});
-  await core.prepare({userspace:true});core.supervisor.start();return {phase:core.supervisor.phase};
+  await core.prepare({userspace:true});core.supervisor.start();
+  const deadline=Date.now()+15000;
+  while(Date.now()<deadline&&!['stopped','failed'].includes(core.supervisor.phase)){
+    try{const status=await core.status();if(status.BackendState)return {phase:core.supervisor.phase,backend:status.BackendState}}catch{}
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  throw new Error('内嵌网络尚未就绪，请查看服务状态后重试');
 });
 handle('network:status',async()=>{if(!core)throw new Error('先启动内嵌核心');return core.status();});
 handle('network:login',async()=>{if(!core)throw new Error('先启动内嵌核心');await core.login();const status=await core.status();return {loginUrl:status.AuthURL||null};});

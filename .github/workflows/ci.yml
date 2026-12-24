@@ -36,6 +36,18 @@ jobs:
         env:
           TARS_TEST_ISOLATED_DESKTOP: 'true'
         run: node scripts/test-platform-core-poc.mjs
+      - name: Build standalone bundled media runtime
+        run: node scripts/build-desktop-media-runtime.mjs
+      - name: Stage isolated desktop runtime without user state
+        run: node scripts/stage-desktop-runtime.mjs
+      - name: Start staged adapter and actual standalone media worker
+        env:
+          TARS_TEST_ISOLATED_DESKTOP: 'true'
+          TARS_TEST_HEADLESS_RUNTIME: 'true'
+        run: node scripts/test-staged-desktop-runtime.mjs
+      - name: Verify Linux service unit grammar
+        if: runner.os == 'Linux'
+        run: node scripts/test-desktop-service-plan.mjs
       - name: Initialize a fresh portable checkout
         run: node scripts/setup.mjs
       - name: Parse PowerShell deployment scripts

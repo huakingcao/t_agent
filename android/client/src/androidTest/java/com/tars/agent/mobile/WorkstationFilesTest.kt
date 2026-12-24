@@ -29,6 +29,31 @@ class WorkstationFilesTest {
   automation.executeShellCommand("input keyevent KEYCODE_BACK").use{android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()}
   compose.waitUntil(5000){compose.onAllNodesWithText("已取消保存，工作机文件保留").fetchSemanticsNodes().size==1}
   compose.onNodeWithText("保存所选文件到手机").performScrollTo().assertIsEnabled()
+  // Save through the real system provider, then inspect the bytes it wrote.
+  val exportName="tars-owned-export-${System.currentTimeMillis()}.txt"
+  compose.onNodeWithText("保存所选文件到手机").performClick()
+  compose.waitUntil(5000){automation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true}
+  fun find(node:android.view.accessibility.AccessibilityNodeInfo?,predicate:(android.view.accessibility.AccessibilityNodeInfo)->Boolean):android.view.accessibility.AccessibilityNodeInfo?{
+   if(node==null)return null
+   if(predicate(node))return node
+   for(i in 0 until node.childCount){find(node.getChild(i),predicate)?.let{return it}}
+   return null
+  }
+  val filename=find(automation.rootInActiveWindow){it.className?.toString()=="android.widget.EditText"} ?: error("System filename control missing")
+  assertTrue(filename.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,android.os.Bundle().apply{putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,exportName)}))
+  val save=find(automation.rootInActiveWindow){it.isEnabled&&it.isClickable&&(it.viewIdResourceName=="android:id/button1"||it.text?.toString()?.lowercase() in listOf("save","保存"))} ?: error("System save control missing")
+  val bounds=android.graphics.Rect();save.getBoundsInScreen(bounds)
+  val time=android.os.SystemClock.uptimeMillis()
+  for(action in listOf(android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP)){
+   val event=android.view.MotionEvent.obtain(time,android.os.SystemClock.uptimeMillis(),action,bounds.exactCenterX(),bounds.exactCenterY(),0)
+   event.source=android.view.InputDevice.SOURCE_TOUCHSCREEN
+   assertTrue(automation.injectInputEvent(event,true));event.recycle()
+  }
+  compose.waitUntil(10000){compose.onAllNodesWithText("所选工作机文件已保存到手机").fetchSemanticsNodes().size==1}
+  val exported=automation.executeShellCommand("cat /sdcard/Download/$exportName").use{android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes().toString(Charsets.UTF_8)}
+  try{assertEquals("WORKSTATION_FILE_ONLY",exported)}finally{
+   automation.executeShellCommand("rm -f /sdcard/Download/$exportName").use{android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()}
+  }
   compose.onNodeWithText("sample.png").performScrollTo().performClick()
   compose.waitUntil(5000){compose.onAllNodesWithContentDescription("所选工作机文件预览").fetchSemanticsNodes().size==1}
   compose.onNodeWithContentDescription("所选工作机文件预览").performScrollTo().assertIsDisplayed()

@@ -16,7 +16,7 @@ export async function privateWindowsDirectory(directory){
 
 /** App-bundled daemon and LocalAPI; no dependency on a separately installed Tailscale app. */
 export class NetworkCore {
-  constructor({binary,stateDirectory,platform=process.platform,supervisorFactory=options=>new Supervisor(options),bridgeRequest=null}){
+  constructor({binary,stateDirectory,platform=process.platform,supervisorFactory=options=>new Supervisor(options),bridgeRequest=null,socketPath=null}){
     Object.assign(this,{binary,stateDirectory,platform,supervisorFactory});
     this.bridgeRequest=bridgeRequest;
     const ordinary=path.join(stateDirectory,'tailscaled.sock');
@@ -24,6 +24,11 @@ export class NetworkCore {
       path.join(os.tmpdir(),'tars-net-'+createHash('sha256').update(stateDirectory).digest('hex').slice(0,20)):null;
     this.socket=platform==='win32'?'\\\\.\\pipe\\TarsAgentNetwork-'+createHash('sha256').update(stateDirectory).digest('hex').slice(0,20):
       this.socketDirectory?path.join(this.socketDirectory,'core.sock'):ordinary;
+    if(socketPath!==null){
+      if(platform==='win32'||!path.isAbsolute(socketPath)||Buffer.byteLength(socketPath)>100)throw new Error('Invalid system network socket');
+      // System service owns the public socket parent; state and logs stay root-private.
+      this.socket=socketPath;this.socketDirectory=null;
+    }
     this.supervisor=null;
     this.preparing=null;this.preparedMode=null;
   }

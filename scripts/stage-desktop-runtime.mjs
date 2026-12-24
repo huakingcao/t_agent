@@ -1,0 +1,35 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {fileURLToPath} from 'node:url';
+import {desktopCorePin} from '../desktop/src/core-namespace.mjs';
+import {installedRuntime} from '../desktop/src/runtime.mjs';
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),run=promisify(execFile),target=process.platform+'-'+process.arch;
+if(!['linux-x64','win32-x64'].includes(target))throw new Error('Unsupported desktop bundle target');
+const output=path.join(root,'.state/desktop-bundle',target),stage=output+'.building';
+const core=path.join(root,'.state/desktop-core-build'),build=JSON.parse(await fs.readFile(path.join(core,'build.json')));
+if(build.upstream!==desktopCorePin)throw new Error('Bundled core pin mismatch');
+await fs.rm(stage,{recursive:true,force:true});await fs.mkdir(path.join(stage,'adapter'),{recursive:true});
+// Explicit allowlist: never copy checkout runtime state, user config, chats or secrets.
+for(const directory of ['src','public','media'])await fs.cp(path.join(root,directory),path.join(stage,'adapter',directory),{recursive:true,filter:file=>!file.endsWith('.pyc')&&!file.split(path.sep).includes('__pycache__')});
+for(const file of ['package.json','package-lock.json'])await fs.copyFile(path.join(root,file),path.join(stage,'adapter',file));
+await run(process.platform==='win32'?'npm.cmd':'npm',['ci','--omit=dev','--ignore-scripts','--no-audit','--no-fund'],{cwd:path.join(stage,'adapter'),timeout:180000,maxBuffer:4*1024*1024,shell:process.platform==='win32'});
+const media=path.join(root,'.state/desktop-media',target,'runtime');await fs.cp(path.join(media,'python'),path.join(stage,'python'),{recursive:true,verbatimSymlinks:true});
+await fs.mkdir(path.join(stage,'network'),{recursive:true});
+await fs.copyFile(path.join(root,'.state/upstream/tailscale-core/LICENSE'),path.join(stage,'network/LICENSE'));
+await fs.writeFile(path.join(stage,'network/MODIFICATIONS.txt'),'Tars Agent namespaces the pinned upstream core to isolate its service, pipe and registry identity. See desktop/src/core-namespace.mjs and corePin in manifest.json.\n');
+for(const entry of build.results.filter(value=>value.platform===(process.platform==='win32'?'windows':'linux'))){
+ const bytes=await fs.readFile(path.join(core,entry.file));if(createHash('sha256').update(bytes).digest('hex')!==entry.sha256)throw new Error('Built network checksum mismatch');
+ await fs.copyFile(path.join(core,entry.file),path.join(stage,'network',entry.file));
+}
+const names={server:'adapter/src/server.mjs',configuration:'adapter/src/config.mjs',media:'adapter/media/host.py',python:process.platform==='win32'?'python/python.exe':'python/bin/python3',network:'network/tars-agent-network'+(process.platform==='win32'?'.exe':'')};
+if(process.platform==='win32')names.networkBridge='network/tars-agent-core-bridge.exe';
+const components={};for(const [name,file] of Object.entries(names)){components[name]={path:file,sha256:createHash('sha256').update(await fs.readFile(path.join(stage,file))).digest('hex')}}
+await fs.writeFile(path.join(stage,'manifest.json'),JSON.stringify({schema:1,stage:'acceptance-pending',platform:process.platform,architecture:process.arch,corePin:desktopCorePin,components},null,2));
+await installedRuntime(stage);
+const previous=output+'.previous';await fs.rm(previous,{recursive:true,force:true});try{await fs.rename(output,previous)}catch(error){if(error.code!=='ENOENT')throw error}
+try{await fs.rename(stage,output)}catch(error){await fs.rename(previous,output).catch(()=>{});throw error}
+await fs.rm(previous,{recursive:true,force:true});
+console.log('Staged verified desktop adapter, Node dependencies, standalone media Python and namespaced network core:',target,'; not a release.');

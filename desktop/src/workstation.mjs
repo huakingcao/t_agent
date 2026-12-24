@@ -11,10 +11,10 @@ const writable=new Set(['api/tasks','api/tasks/release','api/directories','api/c
 
 /** Same original Codex adapter, separate app-owned daemon identity and bounded UI RPC. */
 export class WorkstationHost {
- constructor({root,stateDirectory,nodeExecutable=process.execPath,port=3188,platform=process.platform,supervisorFactory=options=>new Supervisor(options)}){
+ constructor({root,stateDirectory,nodeExecutable=process.execPath,port=3188,platform=process.platform,supervisorFactory=options=>new Supervisor(options),runtimeDefaults={}}){
   if(!path.isAbsolute(root)||!path.isAbsolute(stateDirectory))throw new Error('Absolute installation paths required');
   if(!Number.isInteger(port)||port<1024||port>65535)throw new Error('Invalid workstation port');
-  Object.assign(this,{root,stateDirectory,nodeExecutable,port,platform,supervisorFactory});
+  Object.assign(this,{root,stateDirectory,nodeExecutable,port,platform,supervisorFactory,runtimeDefaults});
   this.supervisor=null;this.preparing=null;this.config=null;this.token=null;this.stopping=false;
   this.pendingTask=null;this.creating=null;
  }
@@ -36,6 +36,13 @@ export class WorkstationHost {
    await fs.writeFile(file,JSON.stringify(this.config),{mode:0o600,flag:'wx'});
   }
   this.validateConfig(this.config);
+  // Installed runtime paths move on upgrade; execution identity, directories and receipts stay in userData.
+  if(this.runtimeDefaults.mediaPython){
+   if(!path.isAbsolute(this.runtimeDefaults.mediaPython)||!path.isAbsolute(this.runtimeDefaults.mediaDirectory))throw new Error('Invalid bundled media runtime paths');
+   await fs.access(this.runtimeDefaults.mediaPython);await fs.access(path.join(this.runtimeDefaults.mediaDirectory,'host.py'));
+   this.config={...this.config,mediaPython:this.runtimeDefaults.mediaPython,mediaDirectory:this.runtimeDefaults.mediaDirectory};
+   await fs.writeFile(file+'.tmp',JSON.stringify(this.config),{mode:0o600});await fs.rename(file+'.tmp',file);
+  }
   const identity=path.join(this.stateDirectory,'access-token');
   try{this.token=(await fs.readFile(identity,'utf8')).trim()}catch(error){if(error.code!=='ENOENT')throw error;this.token=randomBytes(32).toString('hex');await fs.writeFile(identity,this.token,{mode:0o600,flag:'wx'});}
   if(!/^[a-f0-9]{64}$/.test(this.token))throw new Error('电脑配对身份损坏；原文件保留');

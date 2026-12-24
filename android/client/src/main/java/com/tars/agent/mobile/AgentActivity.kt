@@ -12,6 +12,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import com.tars.agent.mobile.network.EmbeddedNetwork
 import com.tars.agent.mobile.network.EmbeddedVpnService
@@ -87,11 +91,16 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         }
     },bottomBar={
         if(screen!="desktop"||!desktopFullscreen){
-        NavigationBar(containerColor=Awr.background) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(IntrinsicSize.Min)) {
             listOf(Triple("home","工作台",Icons.Outlined.Home),Triple("remote","开发机",Icons.Outlined.Computer),
                 Triple("desktop","桌面",Icons.Outlined.DesktopWindows),Triple("phone","手机",Icons.Outlined.Smartphone)).forEach { (route,label,icon)->
-                NavigationBarItem(selected=screen.startsWith(route),onClick={screen=route;if(route=="phone")vm.phone.list();if(route=="remote")vm.remote.connect()},
-                    icon={Icon(icon,label)},label={Text(label)})
+                val selected=screen.startsWith(route)||(route=="remote"&&screen=="history")
+                Column(Modifier.weight(1f).fillMaxHeight().heightIn(min=72.dp).semantics(mergeDescendants=true){}
+                    .selectable(selected=selected,role=Role.Tab,onClick={screen=route;if(route=="phone")vm.phone.list();if(route=="remote")vm.remote.connect()})
+                    .padding(horizontal=4.dp,vertical=10.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
+                    Surface(color=if(selected)MaterialTheme.colorScheme.secondaryContainer else Awr.background,shape=Awr.shape){Icon(icon,null,Modifier.padding(horizontal=14.dp,vertical=4.dp),tint=if(selected)Awr.accent else Awr.muted)}
+                    Text(label,style=MaterialTheme.typography.labelSmall,maxLines=1,softWrap=false,color=if(selected)Awr.accent else Awr.muted)
+                }
             }
         }
         }
@@ -153,10 +162,10 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             "history" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(bottom=24.dp)) {
-                item { Notice(remote.error);Text(remote.history?.optJSONObject("thread")?.optString("title") ?: "开发机历史",style=MaterialTheme.typography.titleLarge)
+                item { Notice(remote.error);remote.history?.optJSONObject("thread")?.optString("title")?.takeIf{it.isNotBlank()}?.let{Text(it,style=MaterialTheme.typography.titleLarge)}
                     Action("电脑原始输入框",Modifier.fillMaxWidth()){vm.desktop.open(chat);screen="desktop"}
                     Action("重新读取此任务",Modifier.fillMaxWidth(),!remote.busy){vm.remote.history(chat)}
-                    if(remote.history==null)Text(if(remote.busy)"读取原始任务…" else "读取失败时可重试，原任务保留。") }
+                    if(remote.history==null&&remote.error==null)Text(if(remote.busy)"读取原始任务…" else "尚未读取任务，可点击重新读取。") }
                 remote.history?.optJSONArray("turns").objects().forEach{turn->
                     item{Text(turn.optString("status"),color=Awr.muted);Notice(turn.optJSONObject("error")?.optString("message"))}
                     items(turn.optJSONArray("items").objects()){message->Panel(Modifier.fillMaxWidth()){
