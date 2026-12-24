@@ -73,6 +73,8 @@ foreach($relative in $projects){
  $xml=[regex]::Replace($xml,'(?s)<PreBuildEvent>.*?</PreBuildEvent>|<PostBuildEvent>.*?</PostBuildEvent>','')
  [IO.File]::WriteAllText($project,$xml)
 }
+# The upstream buildtime pre-link step writes one directory above its project.
+New-Item (Join-Path $source 'winvnc/x64/Release') -ItemType Directory -Force | Out-Null
 Checked (Join-Path $vcpkg 'vcpkg.exe') @('integrate','install')
 foreach($relative in @($projects[0],$projects[3])){
  Checked $msbuild @((Join-Path $source $relative),'/m:2','/p:Configuration=Release','/p:Platform=x64',('/p:PlatformToolset='+$toolset.Name),'/p:VcpkgEnableManifest=true',('/p:VcpkgManifestRoot='+$source+'/'),'/p:VcpkgTriplet=x64-windows-static','/p:VcpkgUseStatic=true','/verbosity:minimal')

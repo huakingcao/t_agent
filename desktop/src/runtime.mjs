@@ -16,6 +16,7 @@ export async function installedRuntime(directory,{platform=process.platform,arch
  const server=await resolve('server'),network=await resolve('network'),python=await resolve('python'),browser=await resolve('browser');
  await resolve('media');await resolve('configuration');
  if(platform==='win32')await resolve('networkBridge');
+ if(platform==='win32')await resolve('networkDriver');
   if(platform==='win32')await resolve('windowsDesktop');
  let windowsCaptureDirectory;
  if(platform==='win32'){

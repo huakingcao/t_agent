@@ -31,6 +31,7 @@ for(const entry of build.results.filter(value=>value.platform===(process.platfor
 }
 const names={server:'adapter/src/server.mjs',configuration:'adapter/src/config.mjs',media:'adapter/media/host.py',python:process.platform==='win32'?'python/python.exe':'python/bin/python3',network:'network/tars-agent-network'+(process.platform==='win32'?'.exe':'')};
 if(process.platform==='win32')names.networkBridge='network/tars-agent-core-bridge.exe';
+if(process.platform==='win32')names.networkDriver='network/wintun.dll';
 if(process.platform==='win32'){
  const capture=path.join(root,'.state/windows-capture-runtime');
  const captureBuild=JSON.parse(await fs.readFile(path.join(capture,'build.json'),'utf8'));

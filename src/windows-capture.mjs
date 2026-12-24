@@ -1,8 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
-import {spawn} from 'node:child_process';
+import {spawn,execFile} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
+import {promisify} from 'node:util';
+const run=promisify(execFile);
 
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function listening(port){
@@ -24,6 +26,11 @@ export class WindowsCapture {
   if(await this.portListening(this.port))throw new Error('桌面采集端口已被其他程序占用，请修改端口后重试');
   this.stopping=false;
   const directory=path.join(this.state,'windows-capture');await fs.mkdir(directory,{recursive:true,mode:0o700});
+  if(process.platform==='win32'){
+   const owner=(await run('whoami.exe',['/user','/fo','csv','/nh'],{windowsHide:true,timeout:5000})).stdout.match(/S-1-5-[\d-]+/)?.[0];
+   if(!owner)throw new Error('无法确认桌面采集身份');
+   await run('icacls.exe',[directory,'/inheritance:r','/grant:r',`*${owner}:(OI)(CI)F`,'*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F'],{windowsHide:true,timeout:10000});
+  }
   const ini=path.join(directory,'private.ini'),password=randomBytes(6).toString('base64');
   // State inherits the workstation's private Windows ACL. All RFB traffic stays on loopback.
   await fs.writeFile(ini,'[admin]\r\nUseRegistry=0\r\nLoopbackOnly=1\r\nAllowLoopback=1\r\nHTTPConnect=0\r\nAuthRequired=1\r\nSocketConnect=1\r\nAutoPortSelect=0\r\nPortNumber='+this.port+'\r\nQuerySetting=2\r\nQueryTimeout=0\r\nDisableTrayIcon=1\r\nAllowProperties=0\r\nAllowEditClients=0\r\nAllowShutdown=0\r\n', {mode:0o600});

@@ -14,6 +14,11 @@ test('patch isolates Windows identity and rejects upstream drift',()=>{
  const windows='\t"golang.zx2c4.com/wintun"\nconst serviceName = "Tailscale"\nerr := wintun.Uninstall()';
  const safe=patchCoreSource('cmd/tailscaled/tailscaled_windows.go',windows);
  assert.ok(safe.includes('TarsAgentNetwork'));assert.ok(!safe.includes('wintun.Uninstall()'));
+ const registry='regBase       = `SOFTWARE\\Tailscale IPN`\nregPolicyBase = `SOFTWARE\\Policies\\Tailscale`';
+ const privateRegistry=patchCoreSource('util/winutil/winutil_windows.go',registry);
+ assert.ok(privateRegistry.includes('SOFTWARE\\TarsAgent'));assert.ok(!privateRegistry.includes('Tailscale'));
+ const acl=patchCoreSource('paths/paths_windows.go','strings.ToLower(filepath.Base(dirPath)) != "tailscale"');
+ assert.ok(acl.includes('"tarsagent"'));
 });
 test('Windows user pipe explicitly requests dev ACL mode; Linux system tunnel has product name',async()=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'tars-core-mode-'));

@@ -18,10 +18,18 @@ export function patchCoreSource(relative,source){
   'paths/paths.go':[
    ['return `\\\\.\\pipe\\tailscale-` + u.Uid','return `\\\\.\\pipe\\tarsagent-` + u.Uid'],
    ['return WindowsProtectedPipePrefix + `Tailscale\\tailscaled`','return WindowsProtectedPipePrefix + `TarsAgent\\network`'],
+   ['return filepath.Join(os.Getenv("ProgramData"), "Tailscale", "server-state.conf")','return filepath.Join(os.Getenv("ProgramData"), "TarsAgent", "server-state.conf")'],
+  ],
+  'paths/paths_windows.go':[
+   ['strings.ToLower(filepath.Base(dirPath)) != "tailscale"','strings.ToLower(filepath.Base(dirPath)) != "tarsagent"'],
+  ],
+  'util/winutil/winutil_windows.go':[
+   ['regBase       = `SOFTWARE\\Tailscale IPN`','regBase       = `SOFTWARE\\TarsAgent`'],
+   ['regPolicyBase = `SOFTWARE\\Policies\\Tailscale`','regPolicyBase = `SOFTWARE\\Policies\\TarsAgent`'],
   ],
  }[relative];
  if(!edits)throw new Error('Unsupported source patch target');
  for(const [before,after] of edits){if(source.split(before).length!==2)throw new Error(`Pinned-source patch mismatch: ${relative}`);source=source.replace(before,after)}
  return source;
 }
-export const corePatchFiles=['cmd/tailscaled/tailscaled_windows.go','cmd/tailscaled/tailscaled.go','net/tstun/tun_windows.go','tsconst/tsconst.go','paths/paths.go'];
+export const corePatchFiles=['cmd/tailscaled/tailscaled_windows.go','cmd/tailscaled/tailscaled.go','net/tstun/tun_windows.go','tsconst/tsconst.go','paths/paths.go','paths/paths_windows.go','util/winutil/winutil_windows.go'];

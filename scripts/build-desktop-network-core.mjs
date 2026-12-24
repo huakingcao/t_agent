@@ -25,6 +25,23 @@ const go=process.env.TARS_GO||path.join(root,'.state/toolchains/go/bin/go');
 const results=[];
 const platforms=process.env.TARS_CORE_BUILD_PLATFORM?[process.env.TARS_CORE_BUILD_PLATFORM]:['linux','windows'];
 if(platforms.some(value=>!['linux','windows'].includes(value)))throw new Error('Unsupported core build platform');
+if(platforms.includes('windows')){
+ const pin=JSON.parse(await fs.readFile(path.join(root,'config/windows-network-driver.json'),'utf8'));
+ const upstreamDriver=await fs.readFile(path.join(upstream,'tsconst/wintun/wintun.go'),'utf8');
+ if(!upstreamDriver.includes('Version = "'+pin.version+'"')||!upstreamDriver.includes('SHA256 = "'+pin.sha256+'"'))throw new Error('Windows driver upstream pin changed');
+ const archive=path.join(output,'wintun-'+pin.version+'.zip');let bytes;
+ try{bytes=await fs.readFile(archive)}catch(error){if(error.code!=='ENOENT')throw error}
+ if(!bytes||createHash('sha256').update(bytes).digest('hex')!==pin.sha256){
+  const response=await fetch(pin.url,{signal:AbortSignal.timeout(120000)});if(!response.ok)throw new Error('Official Windows network driver download failed');
+  bytes=Buffer.from(await response.arrayBuffer());
+  if(bytes.length>4*1024*1024||createHash('sha256').update(bytes).digest('hex')!==pin.sha256)throw new Error('Windows network driver archive checksum mismatch');
+  await fs.writeFile(archive,bytes);
+ }
+ run(process.platform==='win32'?'python':'python3',['-c','import sys,zipfile,pathlib; z=zipfile.ZipFile(sys.argv[1]); out=pathlib.Path(sys.argv[2]); (out/"wintun.dll").write_bytes(z.read(sys.argv[3])); (out/"WINTUN-LICENSE.txt").write_bytes(z.read(sys.argv[4]))',archive,output,pin.binary,pin.license]);
+ for(const file of ['wintun.dll','WINTUN-LICENSE.txt']){
+  const contents=await fs.readFile(path.join(output,file));results.push({platform:'windows',architecture:'amd64',file,bytes:contents.length,sha256:createHash('sha256').update(contents).digest('hex')});
+ }
+}
 for(const platform of platforms){
  const binary=path.join(output,platform==='windows'?'tars-agent-network.exe':'tars-agent-network');
  run(go,['build','-trimpath','-ldflags=-s -w','-o',binary,'./cmd/tailscaled'],{cwd:stage,env:{...process.env,GOOS:platform,GOARCH:'amd64',CGO_ENABLED:'0',GOMAXPROCS:'4',GOFLAGS:'-p=4'}});
