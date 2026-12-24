@@ -5,6 +5,9 @@ import {fileURLToPath} from 'node:url';
 import {NetworkCore} from './network.mjs';
 import {WorkstationHost} from './workstation.mjs';
 import {installedRuntime} from './runtime.mjs';
+import {enablePrivateServe} from './private-serve.mjs';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 const directory=path.dirname(fileURLToPath(import.meta.url));let window,core,host;
 const prototype=process.argv.includes('--architecture-prototype');
 if(process.env.TARS_DESKTOP_TEST_STATE)app.setPath('userData',process.env.TARS_DESKTOP_TEST_STATE);
@@ -32,8 +35,17 @@ handle('host:task-receipt',value=>workstation().receiptTask(value===true));
 handle('network:prepare',async()=>{
   const binary=runtime?.network||process.env.TARS_NETWORK_CORE_BINARY;
   if(!binary||!path.isAbsolute(binary))throw new Error('Bundled prototype core not built');
-  core ||= new NetworkCore({binary,stateDirectory:path.join(app.getPath('userData'),'private-network-prototype')});
-  await core.prepare({userspace:true});core.supervisor.start();
+  if(!core){
+    let systemService=false;
+    if(process.platform==='win32'&&runtime){
+      const result=await promisify(execFile)('powershell.exe',['-NoProfile','-NonInteractive','-Command',"$s=Get-CimInstance Win32_Service -Filter \"Name='TarsAgentNetwork'\";if($s){$s.PathName}"],{windowsHide:true,timeout:10000});
+      const installed=result.stdout.trim().replace(/^"|"$/g,'');
+      if(installed&&installed.toLowerCase()!==binary.toLowerCase())throw new Error('当前网络服务来自另一安装位置，请先完成升级或卸载');
+      systemService=!!installed;
+    }
+    core=new NetworkCore({binary,stateDirectory:path.join(app.getPath('userData'),'private-network-prototype'),systemService});
+  }
+  await core.prepare({userspace:!core.systemService});core.supervisor.start();
   const deadline=Date.now()+15000;
   while(Date.now()<deadline&&!['stopped','failed'].includes(core.supervisor.phase)){
     try{const status=await core.status();if(status.BackendState)return {phase:core.supervisor.phase,backend:status.BackendState}}catch{}
@@ -44,6 +56,7 @@ handle('network:prepare',async()=>{
 handle('network:status',async()=>{if(!core)throw new Error('先启动内嵌核心');return core.status();});
 handle('network:login',async()=>{if(!core)throw new Error('先启动内嵌核心');await core.login();const status=await core.status();return {loginUrl:status.AuthURL||null};});
 handle('network:stop',async()=>{await core?.stop();return {phase:'stopped'};});
+handle('network:serve',async()=>{if(!core)throw new Error('先启动内嵌核心');return enablePrivateServe(core);});
 handle('network:open-auth',async(value)=>{const url=new URL(value);if(url.protocol!=='https:'||!(url.hostname==='login.tailscale.com'||url.hostname.endsWith('.tailscale.com')))throw new Error('Invalid authentication URL');await shell.openExternal(url.href);});
 app.whenReady().then(()=>{
   window=new BrowserWindow({width:1180,height:820,show:false,webPreferences:{preload:path.join(directory,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});

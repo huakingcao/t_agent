@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('tars',Object.freeze({
  networkStatus:()=>ipcRenderer.invoke('network:status'),
  loginNetwork:()=>ipcRenderer.invoke('network:login'),
  stopNetwork:()=>ipcRenderer.invoke('network:stop'),
+ enablePrivateHttps:()=>ipcRenderer.invoke('network:serve'),
  openAuthentication:url=>ipcRenderer.invoke('network:open-auth',url),
  startWorkstation:()=>ipcRenderer.invoke('host:start'),
  stopWorkstation:()=>ipcRenderer.invoke('host:stop'),

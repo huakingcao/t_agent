@@ -1,12 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {installedRuntime} from './runtime.mjs';
 import {NetworkCore} from './network.mjs';
 import {WorkstationHost} from './workstation.mjs';
 const [mode,runtimeDirectory,state,socket,owner]=process.argv.slice(2);
 if(!['linux','win32'].includes(process.platform)||!['network','workstation'].includes(mode))throw new Error('Unsupported desktop service role');
 const runtime=await installedRuntime(runtimeDirectory);
-let host,stopping=false;const stop=async()=>{if(stopping)return;stopping=true;await host?.stop();process.exit(0)};
+let host,controller,watchdog,stopping=false;const stop=async()=>{if(stopping)return;stopping=true;clearInterval(watchdog);controller?.closeAllConnections();await new Promise(resolve=>controller?controller.close(resolve):resolve());await host?.stop();process.exit(0)};
 process.once('SIGTERM',stop);process.once('SIGINT',stop);
 if(mode==='network'){
  if(process.platform!=='linux')throw new Error('Windows network lifetime is owned by SCM');
@@ -24,9 +25,17 @@ if(mode==='network'){
  if(!operatorReady){await host.stop();throw new Error('System network operator could not be configured')}
 }else{
  if(!path.isAbsolute(state||'')||process.platform==='linux'&&(process.getuid()===0||!/^:\d+$/.test(process.env.DISPLAY||'')))throw new Error('Workstation capture must run in an unprivileged graphical session');
- host=new WorkstationHost({root:runtime.root,stateDirectory:state,runtimeDefaults:{mediaPython:runtime.python,mediaDirectory:runtime.mediaDirectory,browserExecutable:runtime.browser,windowsCaptureDirectory:runtime.windowsCaptureDirectory}});await host.start();
+ host=new WorkstationHost({root:runtime.root,stateDirectory:state,runtimeDefaults:{mediaPython:runtime.python,mediaDirectory:runtime.mediaDirectory,browserExecutable:runtime.browser,windowsCaptureDirectory:runtime.windowsCaptureDirectory}});
+ await host.prepare();
+ const {ServiceManager,createController}=await import(pathToFileURL(path.join(runtime.root,'src/service-control.mjs')));
+ const manager=new ServiceManager(state,{probe:async()=>{try{return await host.request('GET','api/health')}catch{return {ok:false}}},restart:()=>host.restart()});
+ await manager.init();controller=createController({token:host.pairingKey(),state,manager});
+ await new Promise((resolve,reject)=>{controller.once('error',reject);controller.listen(3190,'127.0.0.1',resolve)});
+ let checking=false;watchdog=setInterval(async()=>{if(checking||stopping)return;checking=true;try{await manager.tick()}finally{checking=false}},5000);watchdog.unref();
+ // Recovery is reachable even when the adapter fails its startup checks.
+ await host.start().catch(()=>{});
 }
 // Supervisors intentionally unref restart timers; a managed service must stay alive during recovery.
 const keepAlive=setInterval(()=>{
- if(host.supervisor?.phase==='failed'){clearInterval(keepAlive);host.stop().finally(()=>process.exit(1))}
+ if(mode==='network'&&host.supervisor?.phase==='failed'){clearInterval(keepAlive);host.stop().finally(()=>process.exit(1))}
 },1000);
