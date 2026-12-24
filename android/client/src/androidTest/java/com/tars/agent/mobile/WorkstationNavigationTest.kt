@@ -6,6 +6,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -13,7 +15,7 @@ import org.junit.Test
 class WorkstationNavigationTest {
  @get:Rule val compose=createAndroidComposeRule<AgentActivity>()
  private fun tap(label:String){compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performTouchInput{click()};compose.waitForIdle()}
- @Test fun addressSwitchAndRemovalDropForeignHistoryRoutes(){
+ @Test fun addressSwitchAndRemovalDropForeignHistoryRoutes()=runBlocking{
   require(InstrumentationRegistry.getArguments().getString("ownedNavigationFixture")=="true")
   val context=InstrumentationRegistry.getInstrumentation().targetContext
   val preferences=context.getSharedPreferences("workstations-v1",0)
@@ -33,6 +35,24 @@ class WorkstationNavigationTest {
    compose.waitUntil(5000){vm.remote.state.value.threads.any{it.optString("id")=="owned-navigation-A"}}
    tap("查看开发机任务")
    compose.waitUntil(5000){compose.onAllNodesWithText("OWNED_HISTORY_A").fetchSemanticsNodes().isNotEmpty()}
+   val firstHost=vm.host
+   firstHost.json("__test/version?value=1")
+   compose.waitUntil(8000){compose.onAllNodesWithText("OWNED_HISTORY_A_LIVE_1").fetchSemanticsNodes().isNotEmpty()}
+   tap("读取更早的记录")
+   compose.waitUntil(5000){compose.onAllNodesWithText("OWNED_HISTORY_A_OLDER").fetchSemanticsNodes().isNotEmpty()}
+   val reads=(firstHost.json("__test/stats") as org.json.JSONObject).getInt("historyReads")
+   firstHost.json("__test/version?value=2");delay(2500)
+   assertEquals(reads,(firstHost.json("__test/stats") as org.json.JSONObject).getInt("historyReads"))
+   compose.onNodeWithText("OWNED_HISTORY_A_OLDER").assertExists()
+   tap("返回最新记录")
+   compose.waitUntil(5000){compose.onAllNodesWithText("OWNED_HISTORY_A_LIVE_2").fetchSemanticsNodes().isNotEmpty()}
+   compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+   delay(300)
+   val stoppedReads=(firstHost.json("__test/stats") as org.json.JSONObject).getInt("historyReads")
+   firstHost.json("__test/version?value=3");delay(2500)
+   assertEquals("A stopped Activity must not keep polling",stoppedReads,(firstHost.json("__test/stats") as org.json.JSONObject).getInt("historyReads"))
+   compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+   compose.waitUntil(8000){compose.onAllNodesWithText("OWNED_HISTORY_A_LIVE_3").fetchSemanticsNodes().isNotEmpty()}
    val a=vm.selected.value!!;a.host.draft("new","KEEP_A_TASK_DRAFT")
    save("http://127.0.0.1:3147/")
    compose.waitUntil(5000){vm.remote.state.value.threads.any{it.optString("id")=="owned-navigation-B"}}

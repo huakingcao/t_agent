@@ -90,6 +90,68 @@ class RemoteStateIsolationTest {
             }finally{release.countDown();host.pending(null);scope.cancel()}
         }
     }
+    @Test fun liveHistoryRefreshPreservesOlderPagesAndRejectsLateSelection()=runBlocking{
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
+        val reads=AtomicInteger();val version=AtomicInteger(1)
+        val entered=CountDownLatch(1);val release=CountDownLatch(1)
+        val block=java.util.concurrent.atomic.AtomicBoolean(false)
+        Fixture {path->
+            reads.incrementAndGet()
+            val id=if(path.contains("/new"))"new" else "old"
+            if(block.get()&&id=="old"){entered.countDown();check(release.await(5,TimeUnit.SECONDS))}
+            "{\"thread\":{\"id\":\"$id\"},\"version\":${version.get()}}"
+        }.use{fixture->
+            val remote=RemoteTasks(HostGateway(context,fixture.endpoint),scope)
+            try{
+                remote.history("old").join();version.set(2)
+                remote.refreshLatest("old")
+                assertEquals(2,remote.state.value.history!!.getInt("version"))
+                assertFalse(remote.state.value.busy)
+                remote.history("old","older-page").join()
+                val count=reads.get();version.set(3);remote.refreshLatest("old")
+                assertEquals("Older pagination must not be silently replaced",count,reads.get())
+                assertEquals(2,remote.state.value.history!!.getInt("version"));assertTrue(remote.state.value.historyOlder)
+                remote.history("old").join();assertFalse(remote.state.value.historyOlder)
+                block.set(true)
+                val refresh=async(Dispatchers.Default){remote.refreshLatest("old")}
+                assertTrue(entered.await(5,TimeUnit.SECONDS))
+                remote.history("new").join();release.countDown();refresh.await()
+                assertEquals("new",remote.state.value.history!!.getJSONObject("thread").getString("id"))
+            }finally{release.countDown();scope.cancel()}
+        }
+    }
+    @Test fun recoveredReceiptRequiresThreadAndOffersTheAcceptedTask()=runBlocking{
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
+        val mode=AtomicInteger(0)
+        Fixture {path->
+            if(path.startsWith("/api/tasks/receipt")){
+                when(mode.get()){
+                    2->"{\"phase\":\"accepted\",\"result\":{\"threadId\":\"recovered-owned-thread\"}}"
+                    1->"{\"phase\":\"accepted\",\"result\":{\"threadId\":null}}"
+                    else->"{\"phase\":\"accepted\",\"result\":{}}"
+                }
+            }else "{\"threads\":[],\"pinnedThreads\":[]}"
+        }.use{fixture->
+            val host=HostGateway(context,fixture.endpoint)
+            val remote=RemoteTasks(host,scope)
+            val request=org.json.JSONObject().put("requestId","owned-recovered-receipt").put("prompt","OWNED_DRAFT")
+            try{
+                host.pending(request);host.draft("new","OWNED_DRAFT")
+                remote.receipt(false).join()
+                assertNotNull("Incomplete success must retain its deduplication receipt",host.pending())
+                assertNull(remote.state.value.createdThreadId)
+                mode.set(1);remote.receipt(false).join()
+                assertNotNull("JSON null is not the string thread ID null",host.pending());assertNull(remote.state.value.createdThreadId)
+                mode.set(2);remote.receipt(false).join()
+                assertNull(host.pending());assertEquals("",host.draft("new"))
+                assertEquals("recovered-owned-thread",remote.state.value.createdThreadId)
+                assertEquals(request.toString(),remote.state.value.createdRequest!!.toString())
+                assertNull(remote.state.value.error)
+            }finally{host.pending(null);host.draft("new","");scope.cancel()}
+        }
+    }
     @Test fun cancellingReadClosesTheActualHttpSocket()=runBlocking {
         val context=InstrumentationRegistry.getInstrumentation().targetContext
         val server=ServerSocket(0,1,java.net.InetAddress.getByName("127.0.0.1"))

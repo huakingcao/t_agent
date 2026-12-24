@@ -8,11 +8,16 @@ for(const [index,name] of ['A','B'].entries()){
  const server=http.createServer((req,res)=>{
   const url=new URL(req.url,'http://127.0.0.1');res.setHeader('Content-Type','application/json');
   const thread={id:'owned-navigation-'+name,title:'OWNED_NAVIGATION_'+name,kind:'codex',hostId:'local',cwd:'/owned/'+name};
+  if(url.pathname==='/__test/version'){server.historyVersion=Number(url.searchParams.get('value'));res.end('{}');return}
+  if(url.pathname==='/__test/stats'){res.end(JSON.stringify({historyReads:server.historyReads||0}));return}
   if(url.pathname==='/api/status'){res.end(JSON.stringify({codexApp:{connected:true}}));return}
   if(url.pathname==='/api/codex/threads'){res.end(JSON.stringify({threads:[thread]}));return}
   if(url.pathname.startsWith('/api/codex/thread/')){
    if(url.pathname.split('/').at(-1)!==thread.id){wrongThreads++;res.writeHead(404);res.end('{"error":"wrong computer thread"}');return}
-   res.end(JSON.stringify({thread,turns:[{status:'completed',items:[{type:'agentMessage',text:'OWNED_HISTORY_'+name}]}]}));return;
+   server.historyReads=(server.historyReads||0)+1;
+   const older=url.searchParams.has('cursor');
+   const suffix=older?'_OLDER':server.historyVersion?'_LIVE_'+server.historyVersion:'';
+   res.end(JSON.stringify({thread,page:{nextCursor:older?null:'owned-older-'+name},turns:[{status:'completed',items:[{type:'agentMessage',text:'OWNED_HISTORY_'+name+suffix}]}]}));return;
   }
   res.writeHead(404);res.end('{}');
  });await new Promise(resolve=>server.listen(3146+index,'127.0.0.1',resolve));servers.push(server);

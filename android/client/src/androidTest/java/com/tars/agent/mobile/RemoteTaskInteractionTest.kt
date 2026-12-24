@@ -29,6 +29,8 @@ class RemoteTaskInteractionTest {
             compose.onNodeWithText("读取更早的记录").performScrollTo().performClick()
             compose.waitUntil(10000){compose.onAllNodesWithText("NATIVE_OLDER_RECORD_OK").fetchSemanticsNodes().size==1}
             compose.onNodeWithText("NATIVE_RECORD_OK").assertDoesNotExist()
+            compose.onNodeWithText("返回最新记录").performScrollTo().performTouchInput{click()}
+            compose.waitUntil(10000){compose.onAllNodesWithText("NATIVE_RECORD_OK").fetchSemanticsNodes().size==1}
             compose.onNodeWithText("开发机",substring=false).performClick()
             compose.onNodeWithText("新建开发机任务").performScrollTo().performClick()
             compose.onNodeWithText("开发机工作目录").performTextReplacement("/owned-task-fixture")
@@ -42,6 +44,9 @@ class RemoteTaskInteractionTest {
             val stats=host.json("__test/stats") as JSONObject
             assertEquals(1,stats.getInt("creates"));assertEquals("NEW_CLIENT_FIXTURE_TASK",stats.getString("lastPrompt"))
             assertNull(host.pending())
+            compose.onNodeWithText("打开已创建任务").performScrollTo().performTouchInput{click()}
+            compose.waitUntil(10000){compose.onAllNodesWithText("NATIVE_RECORD_OK").fetchSemanticsNodes().size==1}
+            compose.onNodeWithText("电脑原始输入框").assertExists()
             println("REMOTE_TASK_INTERACTION structuredHistory=true pagination=true workstationModels=true explicitEffort=true fixtureCreateCount=1; actual Codex task execution not claimed")
         }finally{credentials.delete();host.pending(null);host.draft("directory","");host.draft("new","");host.changeHost(previous)}
     }

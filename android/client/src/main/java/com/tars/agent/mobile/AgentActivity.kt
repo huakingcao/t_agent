@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -87,6 +88,13 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     val registryError by vm.registry.error.collectAsStateWithLifecycle()
     val phone by vm.phone.state.collectAsStateWithLifecycle()
     val remote by vm.remote.state.collectAsStateWithLifecycle()
+    val taskLifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val currentRemote=vm.remote
+    LaunchedEffect(currentRemote,screen,chat){
+        if(screen=="history"&&chat.isNotBlank())taskLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED){
+            while(isActive){delay(2000);currentRemote.refreshLatest(chat)}
+        }
+    }
     val workstationIdentity=selectedHost?.record?.id ?: "default:${vm.host.endpoint}"
     var previousWorkstation by rememberSaveable {mutableStateOf(workstationIdentity)}
     LaunchedEffect(workstationIdentity){
@@ -189,6 +197,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 remote.history?.optJSONObject("thread")?.optString("title")?.takeIf{it.isNotBlank()}?.let{title->item{Text(title,style=MaterialTheme.typography.titleLarge)}}
                 item{Action("电脑原始输入框",Modifier.fillMaxWidth()){vm.desktop.open(chat);screen="desktop"}}
                 item{Action("重新读取此任务",Modifier.fillMaxWidth(),!remote.busy){vm.remote.history(chat)}}
+                if(remote.historyOlder)item{Action("返回最新记录",Modifier.fillMaxWidth(),!remote.busy){vm.remote.history(chat)}}
                 if(remote.history==null&&remote.error==null)item{Text(if(remote.busy)"读取原始任务…" else "尚未读取任务，可点击重新读取。")}
                 remote.history?.optJSONArray("turns").objects().forEach{turn->
                     item{Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Text(taskPhaseLabel(turn.optString("status")),color=Awr.muted);Notice(turn.optJSONObject("error")?.optString("message"))}}
@@ -264,7 +273,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 "pair" -> { var token by remember { mutableStateOf("") };Text("开发机配对");OutlinedTextField(token,{token=it},Modifier.fillMaxWidth(),label={Text("工作台配对密钥")},visualTransformation=PasswordVisualTransformation());Action("配对",Modifier.fillMaxWidth(),!remote.busy){vm.remote.pair(token)};Notice(remote.error,remote.result) }
                 "settings" -> {var endpoint by remember {mutableStateOf(vm.host.endpoint)};Text("工作机与组网");Text("通过私有网络连接工作电脑。手机本地任务无需配对电脑。");OutlinedTextField(endpoint,{endpoint=it},Modifier.fillMaxWidth(),label={Text("开发机HTTPS地址")});var error by remember{mutableStateOf<String?>(null)};Action("保存工作机地址",Modifier.fillMaxWidth()){runCatching{vm.connectAddress(endpoint)}.onSuccess{error=null;sheet=null}.onFailure{error=it.message}};Notice(error);NetworkPanel();WorkstationRecoveryPanel(vm.host)}
-                "new-task" -> key(vm.host.endpoint){NewTaskPanel(vm.remote)}
+                "new-task" -> key(vm.host.endpoint){NewTaskPanel(vm.remote){id->sheet=null;chat=id;screen="history";vm.remote.history(id)}}
             }
             Action("关闭",Modifier.fillMaxWidth()){sheet=null}
         }
@@ -308,7 +317,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         if(row.size==1)Spacer(Modifier.weight(1f))
     }}
 }
-@Composable private fun NewTaskPanel(remote: RemoteTasks) {
+@Composable private fun NewTaskPanel(remote: RemoteTasks,onOpen:(String)->Unit) {
     val focus=LocalFocusManager.current
     val keyboard=LocalSoftwareKeyboardController.current
     val state by remote.state.collectAsStateWithLifecycle()
@@ -319,6 +328,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         if(prompt==accepted.optString("prompt"))prompt=""
     }
     Text("创建开发机任务",style=MaterialTheme.typography.titleLarge)
+    state.createdThreadId?.let{id->Action("打开已创建任务",Modifier.fillMaxWidth()){onOpen(id)}}
     OutlinedTextField(directory,{directory=it;model="";remote.invalidateModels();remote.host.draft("directory",it)},Modifier.fillMaxWidth(),label={Text("开发机工作目录")},singleLine=true,
         keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),keyboardActions=KeyboardActions(onDone={focus.clearFocus();keyboard?.hide()}))
     Action("读取当前目录模型",Modifier.fillMaxWidth(),!state.busy){remote.models(directory)}

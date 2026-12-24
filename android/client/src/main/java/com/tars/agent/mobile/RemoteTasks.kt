@@ -7,7 +7,8 @@ import java.util.UUID
 
 data class RemoteState(val online: Boolean = false, val busy: Boolean = false, val error: String? = null,
     val threads: List<JSONObject> = emptyList(), val history: JSONObject? = null,
-    val models: List<JSONObject> = emptyList(), val result: String? = null,val createdRequest:JSONObject?=null)
+    val models: List<JSONObject> = emptyList(), val result: String? = null,val createdRequest:JSONObject?=null,
+    val createdThreadId:String?=null,val historyOlder:Boolean=false)
 
 /** This scope owns only workstation tasks; phone work never shares its state or cancellation. */
 class RemoteTasks(val host: HostGateway, private val scope: CoroutineScope) {
@@ -16,10 +17,17 @@ class RemoteTasks(val host: HostGateway, private val scope: CoroutineScope) {
     private val recovery=WorkstationRecovery(host,scope)
     private var connectionFailures=0
     private var readGeneration = 0
+    private data class HistorySelection(val id:String,val cursor:String?,val generation:Int)
+    @Volatile private var historySelection:HistorySelection?=null
     private var modelGeneration = 0
     private var catalogDirectory = ""
     private val activeActions = java.util.concurrent.atomic.AtomicInteger()
     private val taskMutation = java.util.concurrent.atomic.AtomicBoolean(false)
+    private fun acceptedThread(value:JSONObject):String{
+        val id=value.opt("threadId")
+        require(id is String&&id.matches(Regex("[\\w-]{1,100}"))){"任务回执不完整，请查询原请求；不会重复创建"}
+        return id
+    }
     private fun action(job: suspend () -> Unit) = scope.launch {
         activeActions.incrementAndGet()
         mutable.update { it.copy(busy = true, error = null) }
@@ -56,7 +64,8 @@ class RemoteTasks(val host: HostGateway, private val scope: CoroutineScope) {
     fun list() = action { listNow() }
     fun history(id: String, cursor: String? = null): Job {
         val generation = ++readGeneration
-        mutable.update {it.copy(history=null,error=null)}
+        historySelection=HistorySelection(id,cursor,generation)
+        mutable.update {it.copy(history=null,error=null,historyOlder=cursor!=null)}
         return action {
             try {
                 val result = host.json("api/codex/thread/${q(id)}" + (cursor?.let { "?cursor=${q(it)}" } ?: "")) as JSONObject
@@ -65,6 +74,21 @@ class RemoteTasks(val host: HostGateway, private val scope: CoroutineScope) {
             }catch(error:CancellationException){throw error}
             catch(error:Exception){if(generation==readGeneration)throw error}
         }
+    }
+    /** Read-only foreground refresh. Older pages and newer selections remain untouched. */
+    suspend fun refreshLatest(id:String){
+        val selected=historySelection?.takeIf{it.id==id&&it.cursor==null} ?: return
+        if(activeActions.get()>0)return
+        try{
+            val result=host.json("api/codex/thread/${q(id)}") as JSONObject
+            require(result.optJSONObject("thread")?.optString("id")==id){"会话返回目标不一致"}
+            mutable.update{state->
+                if(historySelection!=selected)state
+                else if(state.history?.toString()==result.toString()&&state.error==null)state
+                else state.copy(history=result,error=null)
+            }
+        }catch(error:CancellationException){throw error}
+        catch(error:Exception){mutable.update{if(historySelection==selected)it.copy(error=error.message ?: "工作机请求失败")else it}}
     }
     fun invalidateModels() {
         ++modelGeneration
@@ -88,12 +112,14 @@ class RemoteTasks(val host: HostGateway, private val scope: CoroutineScope) {
         val pending = host.pending()
         if (pending != null) { mutable.update { it.copy(result = "存在未确认请求，请先查回执或解除明确失败的请求") }; return@taskAction }
         val request = JSONObject().put("requestId", UUID.randomUUID()).put("directory", directory).put("prompt", prompt).put("model", model).put("effort", effort)
+        mutable.update{it.copy(createdThreadId=null,createdRequest=null,result=null)}
         withContext(Dispatchers.IO) { host.pending(request) }
         try {
             val result = host.json("api/tasks", request) as JSONObject
-            require(result.optString("threadId").matches(Regex("[\\w-]{1,100}"))&&(!result.has("accepted")||result.optBoolean("accepted"))) {"任务回执不完整，请查询原请求；不会重复创建"}
+            val accepted=acceptedThread(result)
+            require(!result.has("accepted")||result.optBoolean("accepted")){"任务回执不完整，请查询原请求；不会重复创建"}
             withContext(Dispatchers.IO) { host.pending(null);if(host.draft("new")==prompt)host.draft("new","") }
-            mutable.update { it.copy(result = "开发机已接收任务：${result.optString("threadId")}",createdRequest=request) }
+            mutable.update { it.copy(result = "开发机已接收任务：$accepted",createdRequest=request,createdThreadId=accepted) }
             listNow()
         } catch (e: HostFailure) {
             if (e.notStarted) { host.json("api/tasks/release", JSONObject().put("requestId", request.getString("requestId"))); withContext(Dispatchers.IO) { host.pending(null) } }
@@ -109,8 +135,12 @@ class RemoteTasks(val host: HostGateway, private val scope: CoroutineScope) {
         } else {
             val result = host.json("api/tasks/receipt?requestId=${q(pending.getString("requestId"))}") as JSONObject
             val phase = result.optString("phase", result.optString("status"))
-            if (phase == "accepted" || result.optJSONObject("result") != null) withContext(Dispatchers.IO) { host.pending(null) }
-            mutable.update { it.copy(result = "原请求回执：$phase") }
+            if (phase == "accepted" || result.optJSONObject("result") != null){
+                val thread=acceptedThread(result.optJSONObject("result") ?: result)
+                withContext(Dispatchers.IO){host.pending(null);if(host.draft("new")==pending.optString("prompt"))host.draft("new","")}
+                mutable.update{it.copy(result="开发机已接收任务：$thread",createdRequest=pending,createdThreadId=thread)}
+                listNow()
+            }else mutable.update { it.copy(result = "原请求回执：$phase") }
         }
     }
     fun createDirectory(path: String) = action { host.json("api/directories", JSONObject().put("path", path)); mutable.update { it.copy(result = "工作目录已创建，可重新读取模型") } }
