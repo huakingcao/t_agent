@@ -51,6 +51,7 @@ import org.json.JSONObject
     var viewport by remember{mutableStateOf<DesktopViewport?>(null)}
     var panel by rememberSaveable{mutableStateOf<String?>(null)}
     var retainedPanel by remember{mutableStateOf<String?>(null)}
+    var keyboardText by rememberSaveable{mutableStateOf("")}
     fun openPanel(value:String){retainedPanel=value;panel=value}
     var controls by rememberSaveable{mutableStateOf(true)}
     var interaction by remember{mutableLongStateOf(0)}
@@ -105,15 +106,15 @@ import org.json.JSONObject
             onFullscreen={onFullscreen(!fullscreen);interaction++},onFit={viewport?.fit();interaction++},
             onKeyboard={openPanel("keyboard")},onScroll={scroll=!scroll;interaction++},onQuality={openPanel("quality")})
         AwrSheet(panel!=null,{panel=null},retainContent=true){
+            val activePanel=panel ?: retainedPanel
+            key(activePanel){
             Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                val activePanel=panel ?: retainedPanel
                 if(activePanel=="keyboard"){
-                    var text by rememberSaveable{mutableStateOf("")}
                     Text("电脑原始输入",style=MaterialTheme.typography.titleLarge)
                     Text("文字发送到当前桌面的焦点。任务输入请先确认电脑原始输入框。")
-                    OutlinedTextField(text,{text=it},Modifier.fillMaxWidth(),label={Text("输入电脑文字")},maxLines=5)
-                    Action("填入电脑当前焦点",Modifier.fillMaxWidth(),text.isNotBlank()&&stream.inputReady){stream.paste(text)}
-                    listOf(listOf("Esc" to 0xff1b,"Tab" to 0xff09,"Enter" to 0xff0d),listOf("←" to 0xff51,"↑" to 0xff52,"↓" to 0xff54,"→" to 0xff53)).forEach {keys->
+                    OutlinedTextField(keyboardText,{keyboardText=it},Modifier.fillMaxWidth(),label={Text("输入电脑文字")},maxLines=5)
+                    Action("填入电脑当前焦点",Modifier.fillMaxWidth(),keyboardText.isNotBlank()&&stream.inputReady){stream.paste(keyboardText)}
+                    listOf(listOf("Esc" to 0xff1b,"Tab" to 0xff09,"回车" to 0xff0d),listOf("←" to 0xff51,"↑" to 0xff52,"↓" to 0xff54,"→" to 0xff53)).forEach {keys->
                         Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)){keys.forEach{(label,code)->Action(label,Modifier.weight(1f).fillMaxHeight()){stream.press(code)}}}
                     }
                     Action("Ctrl + C",Modifier.fillMaxWidth()){stream.chord(0xffe3,99)}
@@ -142,6 +143,7 @@ import org.json.JSONObject
                     Notice(error)
                 }
                 Action("返回桌面",Modifier.fillMaxWidth()){panel=null;controls=false}
+            }
             }
         }
     }

@@ -1,9 +1,16 @@
-// Signed native acceptance: dedicated emulator, isolated desktop, real TLS and CONNECT.
+// Legacy signed-client acceptance. Never run fresh-install operations on the paired emulator.
 import fs from 'node:fs/promises';import path from 'node:path';import {execFileSync} from 'node:child_process';import {ROOT,APP_VERSION,loadConfig} from '../src/config.mjs';
 import {History} from '../src/history.mjs';
 if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Require owned isolated desktop');
-const config=await loadConfig(),adb=path.join(process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT||path.join(process.env.HOME||'','Android','Sdk'),'platform-tools',process.platform==='win32'?'adb.exe':'adb'),device=process.env.TARS_TEST_ANDROID_DEVICE||'emulator-5556';
-if(!device.startsWith('emulator-'))throw new Error('Fresh install test requires a dedicated emulator');
+const config=await loadConfig(),sdk=process.env.ANDROID_HOME||process.env.ANDROID_SDK_ROOT||path.join(process.env.HOME||'','Android','Sdk'),adb=path.join(sdk,'platform-tools',process.platform==='win32'?'adb.exe':'adb'),device=process.env.TARS_TEST_ANDROID_DEVICE;
+if(device!=='emulator-5558'||process.env.TARS_TEST_FRESH_NATIVE_EMULATOR!==device)throw new Error('Fresh install requires explicitly disposable emulator-5558; the paired emulator and physical phones are forbidden');
+const avdName=execFileSync(adb,['-s',device,'emu','avd','name'],{encoding:'utf8',timeout:10000}).split('\n')[0].trim();
+if(avdName!=='TarsAgentReleaseSmoke')throw new Error('Fresh install requires the TarsAgentReleaseSmoke AVD');
+const apk=path.join(ROOT,'dist',`Tars-Agent-${APP_VERSION}.apk`);
+await fs.access(apk);
+const manifest=execFileSync(path.join(sdk,'build-tools/36.1.0/aapt2'),['dump','xmltree',apk,'--file','AndroidManifest.xml'],{encoding:'utf8',timeout:10000});
+if(manifest.includes('com.tars.agent.mobile.AgentActivity'))throw new Error('Legacy signed-client runner cannot validate the rebuilt native client; final native signed online acceptance is still required');
+execFileSync('java',['-jar',path.join(sdk,'build-tools/36.1.0/lib/apksigner.jar'),'verify',apk],{timeout:30000});
 const endpoint=process.env.TARS_TEST_ENDPOINT,desktopEndpoint=process.env.TARS_TEST_SIGNED_DESKTOP_ENDPOINT,proxy=process.env.TARS_TEST_ANDROID_PROXY;
 if(!endpoint||!desktopEndpoint||!proxy)throw new Error('Require real HTTPS endpoint, isolated HTTPS desktop endpoint and CONNECT proxy');
 for(const value of [endpoint,desktopEndpoint])if(new URL(value).protocol!=='https:')throw new Error('Signed acceptance requires verified HTTPS');
@@ -31,7 +38,7 @@ try{
  run(['shell','settings','put','global','http_proxy',proxy]);
  {
  try{run(['uninstall','com.tars.agentremote']);}catch{}
- run(['install',path.join(ROOT,'dist',`Tars-Agent-${APP_VERSION}.apk`)]);run(['shell','am','start','-n','com.tars.agentremote/.MainActivity']);
+ run(['install',apk]);run(['shell','am','start','-n','com.tars.agentremote/.MainActivity']);
  const defaultEndpoint=(await fs.readFile(path.join(ROOT,'android/app/src/main/java/com/tars/agentremote/MainActivity.java'),'utf8')).match(/DEFAULT_ENDPOINT = "([^"\n]+)"/)?.[1];
  if(endpoint!==defaultEndpoint){
  await until(source=>nodes(source).some(n=>n.text==='手机本地 Agent · DeepSeek / GLM'));
