@@ -9,13 +9,14 @@ import sys
 from fractions import Fraction
 from aiohttp import web
 from aiortc import RTCConfiguration, RTCBundlePolicy, RTCPeerConnection, RTCSessionDescription, RTCRtpSender, VideoStreamTrack
-from aiortc.sdp import candidate_from_sdp
+from aiortc.sdp import candidate_from_sdp, SessionDescription as ParsedSdp
 from av import VideoFrame
 import aiortc.codecs.h264
 import mss
 from dtls_compat import install
 from quality import QualityPolicy
 from frame_source import LatestFrameSource
+from codec_policy import receiver_preferences
 
 install()
 aiortc.codecs.h264.PACKET_MAX = 1100
@@ -68,6 +69,7 @@ class DesktopVideo(VideoStreamTrack):
         self.feedback = None
         self.feedback_count = 0
         self.frames = 0
+        self.codec = None
 
     async def recv(self):
         loop = asyncio.get_running_loop()
@@ -130,7 +132,10 @@ async def offer(request):
             tracks[peer_id] = track
             sender = peer.addTrack(track)
             track.sender = sender
-            codecs = [c for c in RTCRtpSender.getCapabilities("video").codecs if c.mimeType == "video/H264"]
+            remote = ParsedSdp.parse(body["sdp"])
+            offered = [codec for section in remote.media if section.kind == "video" and section.port != 0
+                       for codec in section.rtp.codecs]
+            codecs = receiver_preferences(RTCRtpSender.getCapabilities("video").codecs, offered)
             for transceiver in peer.getTransceivers():
                 if transceiver.sender == sender:
                     transceiver.setCodecPreferences(codecs)
@@ -142,6 +147,9 @@ async def offer(request):
                 await peer.addIceCandidate(candidate)
             await peer.addIceCandidate(None)
             await peer.setLocalDescription(await peer.createAnswer())
+            negotiated = ParsedSdp.parse(peer.localDescription.sdp)
+            track.codec = next((codec.mimeType for section in negotiated.media if section.kind == "video"
+                                for codec in section.rtp.codecs if codec.mimeType.lower() != "video/rtx"), None)
         async def expire():
             await asyncio.sleep(20)
             if peer.connectionState != "connected":
@@ -168,8 +176,8 @@ async def close(request):
         return web.json_response({"error": "Invalid close request"}, status=400)
 
 async def health(request):
-    return web.json_response({"ok": True, "peers": len(peers), "codec": "H264", "streams": [
-        {"peerId": key, "preset": track.policy.preset, "level": track.policy.level,
+    return web.json_response({"ok": True, "peers": len(peers), "codecs": ["H264", "VP8"], "streams": [
+        {"peerId": key, "codec": track.codec, "preset": track.policy.preset, "level": track.policy.level,
          "quality": track.policy.quality, "feedbackCount": track.feedback_count,
          "feedback": track.feedback, "frames": track.frames,
          "captureFrames": track.source.captured, "replacedFrames": track.source.replaced}

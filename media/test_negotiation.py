@@ -1,0 +1,58 @@
+"""Real SDP negotiation without accessing any desktop or joining a network."""
+import os
+import secrets
+import unittest
+
+os.environ["TARS_MEDIA_TOKEN"] = secrets.token_hex(32)
+from aiohttp.test_utils import TestClient, TestServer
+from aiortc import RTCConfiguration, RTCPeerConnection, RTCRtpReceiver
+from aiortc.sdp import SessionDescription
+import host
+
+
+class NegotiationTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.client = TestClient(TestServer(host.app))
+        await self.client.start_server()
+        self.peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+
+    async def asyncTearDown(self):
+        await self.peer.close()
+        await self.client.close()
+
+    async def offer(self, name):
+        transceiver = self.peer.addTransceiver("video", direction="recvonly")
+        codecs = [codec for codec in RTCRtpReceiver.getCapabilities("video").codecs
+                  if codec.mimeType.lower() == "video/" + name.lower()]
+        transceiver.setCodecPreferences(codecs)
+        description = await self.peer.createOffer()
+        return {"type": "offer", "sdp": description.sdp, "quality": 0, "candidates": []}
+
+    async def test_real_sdp_codecs_and_failed_negotiation_cleanup(self):
+        # One app lifecycle keeps aiortc's event-loop ownership explicit.
+        for name in ("VP8", "H264"):
+            with self.subTest(codec=name):
+                body = await self.offer(name)
+                response = await self.client.post('/offer', json=body,
+                    headers={"Authorization": "Bearer " + host.TOKEN})
+                self.assertEqual(response.status, 200, await response.text())
+                answer = await response.json()
+                parsed = SessionDescription.parse(answer['sdp'])
+                video = next(section for section in parsed.media if section.kind == "video")
+                self.assertEqual(video.rtp.codecs[0].mimeType.lower(), "video/" + name.lower())
+                self.assertEqual(host.tracks[answer['peerId']].codec.lower(), "video/" + name.lower())
+                await host.close_peer(answer['peerId'])
+                await self.peer.close()
+                self.peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        body = await self.offer("VP8")
+        body['sdp'] = body['sdp'].replace('VP8/90000', 'UNKNOWN/90000')
+        response = await self.client.post('/offer', json=body,
+            headers={"Authorization": "Bearer " + host.TOKEN})
+        self.assertEqual(response.status, 400)
+        self.assertEqual(host.peers, {})
+        self.assertEqual(host.tracks, {})
+        self.assertEqual(host.tasks, {})
+
+
+if __name__ == '__main__':
+    unittest.main()

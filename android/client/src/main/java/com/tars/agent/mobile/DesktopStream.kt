@@ -81,7 +81,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
             mutable.update { it.copy(phase = if (index == 0) "加载实时画面…" else "正在重连（$index/5）", error = null, lease = lease,frames=0,width=0,height=0) }
             val next = RfbDecoder(host, lease!!, password, state.value.quality,nativeCapable&&allowNative) { frame ->
                 if (current == generation) {
-                    mutable.update { it.copy(phase = if(it.nativeVideo)"原生 H.264 视频 · $task" else if(it.mediaFallback)"兼容画面 · $task" else if(frame.inputOnly)"准备原生视频…" else "实时连接 · $task", width = frame.width, height = frame.height, frames = if(it.nativeVideo||frame.inputOnly)it.frames else frame.frames, error = null) }
+                    mutable.update { it.copy(phase = if(it.nativeVideo)"原生视频 · $task" else if(it.mediaFallback)"兼容画面 · $task" else if(frame.inputOnly)"准备原生视频…" else "实时连接 · $task", width = frame.width, height = frame.height, frames = if(it.nativeVideo||frame.inputOnly)it.frames else frame.frames, error = null) }
                     onFrame?.invoke()
                 }
             }
@@ -111,7 +111,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
                     if(ownsReceiver()){
                         rfb.pauseUpdates(true);videoFrames++
                         val now=android.os.SystemClock.elapsedRealtime()
-                        if(!state.value.nativeVideo||now-videoUpdateAt>=250){videoUpdateAt=now;mutable.update{it.copy(nativeVideo=true,frames=videoFrames,videoWidth=receiver?.width ?: 0,videoHeight=receiver?.height ?: 0,phase="原生 H.264 视频 · $task",mediaFallback=false,mediaError=null,error=null)};onFrame?.invoke()}
+                        if(!state.value.nativeVideo||now-videoUpdateAt>=250){videoUpdateAt=now;mutable.update{it.copy(nativeVideo=true,frames=videoFrames,videoWidth=receiver?.width ?: 0,videoHeight=receiver?.height ?: 0,phase="原生视频 · $task",mediaFallback=false,mediaError=null,error=null)};onFrame?.invoke()}
                     }
                 }
                 receiver=next;video=next;onFrame?.invoke()

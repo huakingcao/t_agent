@@ -99,6 +99,9 @@ class NativeVideoPerformanceTest {
                 assertTrue(view(activity.window.decorView)!!.getGlobalVisibleRect(viewport))
             }
             val source=stream.state.value
+            val mediaStats=host.json("api/remote/media/stats?lease=${java.net.URLEncoder.encode(source.lease,"UTF-8")}") as JSONObject
+            val selectedCodec=mediaStats.getJSONArray("streams").getJSONObject(0).getString("codec")
+            assertTrue("A real supported codec must be negotiated",selectedCodec in listOf("video/H264","video/VP8"))
             val fit=minOf(viewport.width().toFloat()/source.width,viewport.height().toFloat()/source.height)
             fun point(x:Int,y:Int)=android.graphics.Point((viewport.left+(viewport.width()-source.width*fit)/2+x*fit).toInt(),
                 (viewport.top+(viewport.height()-source.height*fit)/2+y*fit).toInt())
@@ -126,7 +129,7 @@ class NativeVideoPerformanceTest {
             val exactP95=exactPercentile(.95);val exactP99=exactPercentile(.99)
             val longFramePercent=exact.count{it>33_300_000L}*100.0/exact.size
             File(context.filesDir,"product-native-frame-metrics.json").writeText(JSONObject()
-                .put("runId",acceptanceRunId).put("scope","all eight physical sheet cycles; Window FrameMetrics TOTAL_DURATION")
+                .put("runId",acceptanceRunId).put("codec",selectedCodec).put("scope","all eight physical sheet cycles; Window FrameMetrics TOTAL_DURATION")
                 .put("stageColumns",org.json.JSONArray(listOf("unknownDelay","input","animation","layout","draw","sync","commandIssue","swapBuffers","gpu")))
                 .put("stageDurationsNs",org.json.JSONArray(synchronized(stages){stages.toList()}))
                 .put("chronologicalDurationsNs",org.json.JSONArray(synchronized(frameSamples){frameSamples.toList()}))

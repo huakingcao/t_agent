@@ -34,6 +34,7 @@ try{
  if(!snapshot.snapshot.includes('PACKAGED_BROWSER_RUNTIME_OK'))throw new Error('Bundled Chromium did not render actual owned page');
  const browserShot=await browser.call('screenshot',{tab:tab.tab});if(browserShot.image.subarray(1,4).toString()!=='PNG')throw new Error('Bundled Chromium screenshot invalid');
  media=new MediaHost({...host.config,mediaTestIsolated:!headless});await media.start();const health=await media.request('/health',undefined,2000);if(health.ok!==true)throw new Error('Bundled media worker not ready');
+ await run(runtime.python,['-I','-c',"import runpy,sys; root=sys.argv[1]; sys.path.insert(0,root); sys.argv=[root+'/test_negotiation.py']; runpy.run_path(sys.argv[0],run_name='__main__')",runtime.mediaDirectory],{env:{...process.env,PYTHONNOUSERSITE:'1',PYTHONPATH:'',PYTHONHOME:''},timeout:30000});
  let pixels=null;
  if(!headless){
   const capture=await run(runtime.python,['-I','-c','import mss,json; s=mss.mss(); p=s.grab(s.monitors[1]); print(json.dumps({"width":p.width,"height":p.height,"bytes":len(p.bgra)}))'],{env:{...process.env,DISPLAY:':98',PYTHONNOUSERSITE:'1',PYTHONPATH:'',PYTHONHOME:''},timeout:15000});

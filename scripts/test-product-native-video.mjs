@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {loadConfig,ROOT} from '../src/config.mjs';
@@ -9,6 +9,20 @@ const config=await loadConfig(),adb=path.join(process.env.ANDROID_HOME||'/home/t
 const run=promisify(execFile),device='emulator-5556';
 const optimized=process.env.TARS_TEST_OPTIMIZED_NATIVE==='true';
 const runId=randomUUID();
+const buildIdentity={};
+for(const [packageId,file] of [
+ ['com.tars.agentremote',`android/client/build/outputs/apk/${optimized?'benchmark':'debug'}/client-${optimized?'benchmark':'debug'}.apk`],
+ ['com.tars.agentremote.test',`android/client/build/outputs/apk/androidTest/${optimized?'benchmark':'debug'}/client-${optimized?'benchmark':'debug'}-androidTest.apk`]
+]){
+ const apk=path.join(ROOT,file),expected=createHash('sha256').update(await fs.readFile(apk)).digest('hex');
+ const location=(await run(adb,['-s',device,'shell','pm','path',packageId])).stdout.trim();
+ if(!/^package:\/data\/app\/[A-Za-z0-9_~+./=-]+\/base\.apk$/.test(location))throw new Error('Expected a single owned installed acceptance APK');
+ const actual=(await run(adb,['-s',device,'shell','sha256sum',location.slice(8)])).stdout.split(/\s/)[0];
+ if(actual!==expected)throw new Error('Installed native acceptance build differs from the artifact being tested');
+ buildIdentity[packageId]={file,sha256:actual};
+}
+buildIdentity.sourceCommit=(await run('git',['rev-parse','HEAD'],{cwd:ROOT})).stdout.trim();
+buildIdentity.trackedChanges=(await run('git',['status','--porcelain','--untracked-files=no'],{cwd:ROOT})).stdout.trim().length>0;
 if(optimized){
  const uid=await run(adb,['-s',device,'shell','su','0','id','-u']);
  if(uid.stdout.trim()!=='0')throw new Error('Optimized acceptance artifact extraction requires the owned rooted emulator');
@@ -84,7 +98,7 @@ try {
 
   const metrics=await readArtifact('product-native-video-performance.json').catch(()=>{throw new Error('Production interaction gate failed before metrics; inspect performance log')});
   if(JSON.parse(metrics.stdout).runId!==runId)throw new Error('Stale performance evidence rejected');
-  const verified={runId,buildMode:optimized?'non-debuggable optimized acceptance':'debug',performancePassed:performance.stdout.includes('OK (1 test)'),functional:JSON.parse(receipt.stdout),performance:JSON.parse(metrics.stdout),graphicsRenderer:graphics};
+  const verified={runId,buildIdentity,buildMode:optimized?'non-debuggable optimized acceptance':'debug',performancePassed:performance.stdout.includes('OK (1 test)'),functional:JSON.parse(receipt.stdout),performance:JSON.parse(metrics.stdout),graphicsRenderer:graphics};
   const timing=await readArtifact('product-native-video-gfx.txt');
   verified.graphicsPipeline=timing.stdout.split('\n').find(line=>line.startsWith('Pipeline='))||null;
   verified.hwuiRendererOverride=(await run(adb,['-s',device,'shell','getprop','debug.hwui.renderer'])).stdout.trim()||null;

@@ -66,7 +66,18 @@ class NativeVideo(private val context:Context,private val host:HostGateway,priva
                     if(value==PeerConnection.PeerConnectionState.FAILED||value==PeerConnection.PeerConnectionState.CLOSED)terminal.trySend("原生视频连接中断")
                 }
             }) ?: throw IOException("手机无法创建原生视频连接")
-            peer!!.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY))
+            val transceiver=peer!!.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY))
+                ?: throw IOException("手机无法创建视频接收通道")
+            val hardware=HardwareVideoDecoderFactory(egl.eglBaseContext).supportedCodecs.map{it.name.uppercase(java.util.Locale.ROOT)}.toSet()
+            val supported=factory!!.getRtpReceiverCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO).codecs
+            // Prefer actual hardware decoders. Without one, libvpx VP8 avoids
+            // forcing a platform H264 decoder that may be absent or software-only.
+            fun rank(name:String):Int=when(name.uppercase(java.util.Locale.ROOT)){
+                "H264"->if("H264" in hardware)0 else 3
+                "VP8"->if("VP8" in hardware)1 else 2
+                else->4
+            }
+            transceiver.setCodecPreferences(supported.sortedBy{rank(it.name)}).throwError()
             val offer=withTimeout(15000){createOffer()}
             withTimeout(15000){setDescription(true,offer);gathered.await()}
             requireCurrent()

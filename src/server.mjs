@@ -110,7 +110,7 @@ export async function createApp(config) {
         if(url.pathname==='/api/remote/open'&&req.method==='POST')return send(res,200,await remote.open(await body(req)));
         if(url.pathname==='/api/remote/text'&&req.method==='POST')return send(res,200,await remote.text(await body(req)));
         if(url.pathname==='/api/remote/close'&&req.method==='POST')return send(res,200,remote.cancel(await body(req)));
-        if(url.pathname==='/api/remote/media'&&req.method==='GET'){remote.check(url.searchParams.get('lease'));return send(res,200,{enabled:!!config.mediaPython,codec:'H264',maximumWidth:1920,input:'current RFB lease'});}
+        if(url.pathname==='/api/remote/media'&&req.method==='GET'){remote.check(url.searchParams.get('lease'));return send(res,200,{enabled:!!config.mediaPython,codecs:['H264','VP8'],maximumWidth:1920,input:'current RFB lease'});}
         if(url.pathname==='/api/remote/media/offer'&&req.method==='POST'){
           const value=await body(req);const lease=remote.check(value.lease);
           return send(res,200,await media.offer(lease.key,value,()=>{try{return remote.check(lease.key)===lease}catch{return false}}));
