@@ -13,6 +13,8 @@ data class RemoteState(val online: Boolean = false, val busy: Boolean = false, v
 class RemoteTasks(val host: HostGateway, private val scope: CoroutineScope) {
     private val mutable = MutableStateFlow(RemoteState())
     val state = mutable.asStateFlow()
+    private val recovery=WorkstationRecovery(host,scope)
+    private var connectionFailures=0
     private var readGeneration = 0
     private var modelGeneration = 0
     private var catalogDirectory = ""
@@ -30,9 +32,19 @@ class RemoteTasks(val host: HostGateway, private val scope: CoroutineScope) {
         return action {work()}.also {it.invokeOnCompletion {taskMutation.set(false)}}
     }
     fun connect() = action {
-        val status = host.json("api/status") as JSONObject
-        mutable.update { it.copy(online = true, result = if (status.optJSONObject("codexApp")?.optBoolean("connected") == true) "开发机在线" else "工作台在线，Codex未连接") }
-        listNow()
+        try {
+            val status = host.json("api/status") as JSONObject
+            mutable.update { it.copy(online = true, result = if (status.optJSONObject("codexApp")?.optBoolean("connected") == true) "开发机在线" else "工作台在线，Codex未连接") }
+            listNow();connectionFailures=0
+        }catch(error:CancellationException){throw error}
+        catch(error:Exception){
+            mutable.update{it.copy(online=false,result=null)}
+            if(error is java.io.IOException && !(error is HostFailure && error.status in 400..499)){
+                connectionFailures++
+                if(connectionFailures>=3){connectionFailures=0;recovery.recoverIfUnhealthy().join()}
+            }
+            throw error
+        }
     }
     fun pair(token: String) = action { host.pair(token); listNow(); mutable.update { it.copy(online = true, result = "开发机已配对") } }
     private suspend fun listNow() {

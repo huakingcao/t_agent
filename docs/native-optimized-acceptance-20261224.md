@@ -35,4 +35,21 @@ Owned hardware-GPU emulator: Android 36, 1080×2220, density 440, RTX 3060; owne
 
 - Modulating toolbar alpha to avoid an intermediate layer regressed the standard OpenGL run: P95 20.660513 ms, P99 33.8327 ms, >33.3 ms 1.298701%, dropped callbacks 0. The experiment was reverted.
 
+- Cleared the emulator's remaining forced-HWUI diagnostic property and repeated the committed build with system-default selection. It selected OpenGL and failed: P95 19.510797 ms, P99 33.45133 ms, >33.3 ms 1.127820%, dropped callbacks 0.
+- An experiment removing the video producer's extra EGL swap wait also failed: P95 19.785783 ms, P99 33.430938 ms, >33.3 ms 1.512287%. It was reverted.
+- Rebuilt and privately signed the exact 7a64943 client after reverting experiments. Fresh startup/settings/files/restart without WebView passed again. Subsequent recovery UI changes still require a new matching signed artifact.
+
 Raw evidence and screenshots stay private under `.state/`; they are not committed. No release APK is published. Full final-client regression, true embedded-network private HTTPS/DERP acceptance, sustained load, final matching signed online release without WebView, exact-commit CI and desktop update/rollback remain required.
+
+
+## Native recovery and safe-area follow-up — 2026-12-25
+
+The native settings now contain an independent per-computer recovery panel, temporary masked pairing-key input, authenticated status, explicit cancel/confirm restart controls and a persisted recovery request ID. A lost response retains the ID; retry uses the same ID. A definitive controller rejection clears that request so a corrected user action can be submitted. Pairing-token recovery bypasses a potentially damaged saved cookie and never saves the temporary token.
+
+After three genuine main-connection failures, the native task client checks the independent authenticated controller. It starts automatic recovery only when that controller explicitly reports `ok: false`, the service is not paused/recovering, the cooldown has elapsed and no unresolved recovery request exists. A phone network failure or healthy controller cannot restart the service. Failed connects clear the stale online/result indicator.
+
+An Android UI/integration test uses the actual production `ServiceManager` and controller behind an owned fault proxy. It verified wrong/missing credentials, manual confirmation/cancel, a dropped restart response with deduplicated retry, two-computer receipt isolation, three main-route connection failures, healthy-service protection and maintenance-pause protection. The real target-process force-stop regression also verified persistence of the unknown recovery request alongside encrypted provider/history/draft records.
+
+Visual review found confirmation buttons too close to the Android gesture area. Both animated sheet implementations now consume navigation-bar insets. The gallery now checks the full unclipped touch-target size and system-bar exclusion, and includes an intentionally unsafe bottom button that the checks must reject. Five profiles × 21 real page states passed, including larger fonts and landscape. A screenshot of the largest-font confirmation verifies both buttons finish above the gesture bar. Recovery and desktop/task interaction were rerun after the inset fix.
+
+These changes do not resolve the blocked live-video animation gate. Concurrent recovery-request allocation uses an atomic shared persistence guard and compare-before-clear. The final production-controller regression dispatched two separate recovery clients while replies were dropped, then retried after client recreation: exactly one restart occurred for the unknown request. The actual process-force-stop regression passed again. Exact source CI for the resulting commit remains separate.

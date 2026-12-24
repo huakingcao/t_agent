@@ -252,7 +252,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     Notice(error)
                 }
                 "pair" -> { var token by remember { mutableStateOf("") };Text("开发机配对");OutlinedTextField(token,{token=it},Modifier.fillMaxWidth(),label={Text("工作台配对密钥")},visualTransformation=PasswordVisualTransformation());Action("配对",Modifier.fillMaxWidth(),!remote.busy){vm.remote.pair(token)};Notice(remote.error,remote.result) }
-                "settings" -> {var endpoint by remember {mutableStateOf(vm.host.endpoint)};Text("工作机与组网");Text("通过私有网络连接工作电脑。手机本地任务无需配对电脑。");OutlinedTextField(endpoint,{endpoint=it},Modifier.fillMaxWidth(),label={Text("开发机HTTPS地址")});var error by remember{mutableStateOf<String?>(null)};Action("保存工作机地址",Modifier.fillMaxWidth()){runCatching{vm.connectAddress(endpoint)}.onSuccess{error=null;sheet=null}.onFailure{error=it.message}};Notice(error);NetworkPanel()}
+                "settings" -> {var endpoint by remember {mutableStateOf(vm.host.endpoint)};Text("工作机与组网");Text("通过私有网络连接工作电脑。手机本地任务无需配对电脑。");OutlinedTextField(endpoint,{endpoint=it},Modifier.fillMaxWidth(),label={Text("开发机HTTPS地址")});var error by remember{mutableStateOf<String?>(null)};Action("保存工作机地址",Modifier.fillMaxWidth()){runCatching{vm.connectAddress(endpoint)}.onSuccess{error=null;sheet=null}.onFailure{error=it.message}};Notice(error);NetworkPanel();WorkstationRecoveryPanel(vm.host)}
                 "new-task" -> NewTaskPanel(vm.remote)
             }
             Action("关闭",Modifier.fillMaxWidth()){sheet=null}

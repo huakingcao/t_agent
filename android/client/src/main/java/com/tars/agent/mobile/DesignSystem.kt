@@ -84,7 +84,7 @@ internal fun readableError(message:String):String = when {
         BoxWithConstraints(Modifier.fillMaxSize()){
             Box(Modifier.fillMaxSize().drawBehind{drawRect(Color.Black.copy(alpha=shade.value))}.semantics {contentDescription="关闭操作面板"}.clickable(onClick=onDismiss))
             Surface(modifier=Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max=maxHeight*0.9f)
-                .imePadding().animateEnterExit(enter=slideInVertically(spring(dampingRatio=0.9f,stiffness=500f)){it},exit=slideOutVertically(tween(180)){it}),
+                .imePadding().navigationBarsPadding().animateEnterExit(enter=slideInVertically(spring(dampingRatio=0.9f,stiffness=500f)){it},exit=slideOutVertically(tween(180)){it}),
                 color=Awr.surface,shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),shadowElevation=2.dp){
                 content()
             }
@@ -101,7 +101,7 @@ internal fun readableError(message:String):String = when {
     BoxWithConstraints(Modifier.fillMaxSize().then(if(!visible)Modifier.clearAndSetSemantics{} else Modifier)){
         if(motion.currentState||motion.targetState)Box(Modifier.fillMaxSize().drawBehind{drawRect(Color.Black.copy(alpha=shade.value))}
             .semantics{contentDescription="关闭操作面板"}.clickable(enabled=visible,onClick=onDismiss))
-        Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max=maxHeight*0.9f).imePadding()
+        Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max=maxHeight*0.9f).imePadding().navigationBarsPadding()
             .onSizeChanged{sheetHeight=it.height}.graphicsLayer{
                 translationY=offset.value*sheetHeight
                 alpha=if(motion.currentState||motion.targetState)1f else 0f

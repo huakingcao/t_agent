@@ -81,7 +81,8 @@ if($Action -eq 'Restart'){
  if($task){StopWorkstationTask;Start-ScheduledTask $taskName};return
 }
 if($Action -eq 'Uninstall'){
- if($task){StopWorkstationTask;Unregister-ScheduledTask $taskName -Confirm:$false}
+ StopWorkstationTask
+ if($task){Unregister-ScheduledTask $taskName -Confirm:$false}
  if($service){Checked $network @('uninstall-system-daemon')}
  if(Test-Path $registration){Remove-Item -LiteralPath $registration}
  # Preserve pairing, receipts, model credentials and Codex history. Never remove shared Wintun.
@@ -99,7 +100,7 @@ foreach($name in @('network','networkBridge','networkDriver','server','python','
  if((Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $component.sha256){throw "Installed component checksum mismatch: $name"}
 }
 foreach($file in @($electron,$entry)){if(-not(Test-Path $file -PathType Leaf)){throw 'Incomplete desktop installation'}}
-if($task){StopWorkstationTask}
+StopWorkstationTask
 # Launch file lives under the admin-protected installation; its contents never contain keys.
 $launcher=Join-Path $installation 'resources/tars-service/workstation-launch.vbs'
 $vbs=@'
@@ -145,7 +146,10 @@ try{
  $metadata=@{schema=1;platform='win32';owner=$ownerSid;workstationState=[IO.Path]::GetFullPath($UserStateDirectory)}|ConvertTo-Json -Compress
  [IO.File]::WriteAllText($registration,$metadata,(New-Object Text.UTF8Encoding($false)))
 }catch{
- if($taskCreated -and -not $task){Unregister-ScheduledTask $taskName -Confirm:$false -ErrorAction SilentlyContinue}
+ if($taskCreated -and -not $task){
+  StopWorkstationTask
+  Unregister-ScheduledTask $taskName -Confirm:$false -ErrorAction SilentlyContinue
+ }
  if($networkCreated){& $network uninstall-system-daemon|Out-Null}
  throw
 }

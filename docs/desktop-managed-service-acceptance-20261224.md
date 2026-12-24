@@ -40,6 +40,22 @@ Owned Windows Server 2025 Evaluation desktop VM, KVM, two CPUs and 6 GiB RAM. Th
 
 Private raw evidence is under `.state/windows-vm/` and `.state/linux-vm/`; it is excluded from Git.
 
+## Windows update and failed-install transaction acceptance
+
+A new elevated `desktop/install/windows-update.ps1` stages a checksum-verified archive under protected Program Files, validates bounded extraction, stops only the exact installed services/process trees, replaces the app and checks authenticated readiness and pairing identity. Failure restores the previous installation and reinstalls its services. The updater must be launched outside the replaceable installation; publisher authentication, UI integration and interrupted-power recovery remain separate requirements.
+
+An actual injected new-version readiness failure exposed a prior installer cleanup bug: task registration was removed while its VBS wrapper survived and kept the new executable locked. The failed transaction preserved its old-version backup. The owned guest was recovered; the installer now reaps wrappers even without task registration and stops children before unregistering a failed install. The updater independently reaps exact installation process trees to recover from older installers too.
+
+Actual owned Windows VM regressions then passed:
+
+- An incorrect archive checksum was rejected without taking down healthy services.
+- Traversal and incomplete archives were rejected before replacing the installation.
+- A new version whose readiness probe intentionally throws was rolled back; the original controller authenticated and pairing identity was preserved.
+- A valid complete d3f3840 package replaced the installed application and became authenticated/ready, preserving identity.
+- A direct first-install readiness failure left no scheduled task, network service or application process. Restoring the probe and reinstalling recovered authenticated services with the same identity.
+
+Private receipts: `.state/windows-vm/update-expanded-regression.log`, `update-full-regression.log`, and `failed-install-cleanup-regression.log`. These scoped results do not establish power-loss recovery or signed installer distribution.
+
 ## Still required
 
-Windows update rollback, further fault coverage, and final delivery-source packaged acceptance remain incomplete. The exact d3f3840 CI package passed protected installation and the complete bounded recovery regression, with pairing identity unchanged. The desktop UI remains explicitly gated as an architecture prototype. Native Android live-video interaction performance remains below its required P95 threshold; no APK is released. Broader final-client functionality, network, UI, signed-build and exact-commit CI gates still apply.
+Windows updater integration, interrupted-power recovery, further fault coverage, and final delivery-source packaged acceptance remain incomplete. The exact d3f3840 CI package passed protected installation and the complete bounded recovery regression, with pairing identity unchanged. The desktop UI remains explicitly gated as an architecture prototype. Native Android live-video interaction performance remains below its required P95 threshold; no APK is released. Broader final-client functionality, network, UI, signed-build and exact-commit CI gates still apply.

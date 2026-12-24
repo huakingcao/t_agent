@@ -13,7 +13,7 @@ const command=async args=>(await run(adb,['-s',device,...args],{timeout:180000,m
 const original={size:await command(['shell','wm','size']),density:await command(['shell','wm','density']),font:(await command(['shell','settings','get','system','font_scale'])).trim()};
 const profiles=[{name:'compact',size:'1080x2340',density:540,font:1},{name:'compact-largest',size:'1080x2340',density:540,font:2},{name:'xiaomi-ratio',size:'1080x2340',density:480,font:1},{name:'landscape',size:'2340x1080',density:480,font:1},{name:'landscape-large',size:'2340x1080',density:480,font:1.3}];
 const selected=profiles.filter(p=>!process.env.TARS_LAYOUT_PROFILE||p.name===process.env.TARS_LAYOUT_PROFILE);if(!selected.length)throw new Error('Unknown layout profile');
-const shots=['home','devices','settings','network','phone-list','providers','glm-provider','provider-actions','phone-files','workstation-list','pair','new-task','workstation-model','workstation-effort','task-recovery','history','history-older','history-error','return-home'];
+const shots=['home','devices','settings','network','service-recovery','service-recovery-confirm','phone-list','providers','glm-provider','provider-actions','phone-files','workstation-list','pair','new-task','workstation-model','workstation-effort','task-recovery','history','history-older','history-error','return-home'];
 const root=path.join(config.state,'new-client-layout');await fs.mkdir(root,{recursive:true});
 const privateFile=path.join(config.state,'desktop-interaction-credentials.json'),external='/sdcard/Android/data/com.tars.agentremote/files/desktop-interaction-credentials.json';
 try{

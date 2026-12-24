@@ -3,6 +3,9 @@ package com.tars.agent.mobile
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.Role
@@ -60,6 +63,17 @@ class NewClientVisualGalleryTest {
   compose.mainClock.advanceTimeBy(600);compose.waitForIdle()
   node.assertIsDisplayed().assertIsEnabled()
   val area=node.fetchSemanticsNode().boundsInWindow
+  val full=node.getUnclippedBoundsInRoot()
+  assertEquals("Touch target is horizontally clipped",with(compose.density){(full.right-full.left).toPx()},area.width,2f)
+  assertEquals("Touch target is vertically clipped",with(compose.density){(full.bottom-full.top).toPx()},area.height,2f)
+  compose.runOnUiThread{
+   val decor=compose.activity.window.decorView
+   val insets=decor.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+   if(insets!=null){
+    assertTrue("Touch target overlaps bottom system controls",area.bottom<=decor.height-insets.bottom+2)
+    assertTrue("Touch target overlaps top system controls",area.top>=insets.top-2)
+   }
+  }
   val location=IntArray(2);compose.runOnUiThread{compose.activity.window.decorView.getLocationOnScreen(location)}
   val now=android.os.SystemClock.uptimeMillis()
   for(action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)){
@@ -79,13 +93,24 @@ class NewClientVisualGalleryTest {
   val vm=AgentViewModel(compose.activity.application)
   try{
    host.changeHost("http://127.0.0.1:3101/");host.pair(config.getString("token"));host.json("__test/mode?value=normal")
+   // Negative control reproduces the old edge-to-edge bottom-button bug. A
+   // screenshot/partial visibility check alone accepted it; real bounds must not.
+   compose.activityRule.scenario.onActivity{it.setContent{AgentTheme{
+    Box(Modifier.fillMaxSize()){Action("OWNED_UNSAFE_BOTTOM_BUTTON",Modifier.align(Alignment.BottomCenter).fillMaxWidth()){} }
+   }}}
+   val unsafe=runCatching{tap(text("OWNED_UNSAFE_BOTTOM_BUTTON"))}.exceptionOrNull()
+   assertTrue("Bottom-system-bar negative control was accepted",unsafe is AssertionError)
    compose.activityRule.scenario.onActivity{it.setContent{AgentTheme{AgentRoot(vm)}}}
    shot("home")
    val navigation=listOf("工作台","开发机","桌面","手机").map{compose.onNode(text(it)).fetchSemanticsNode().boundsInRoot}
    assertTrue("Navigation widths differ",navigation.maxOf{it.width}-navigation.minOf{it.width}<1.5f)
    tap(hasContentDescription("选择工作电脑"));shot("devices");close()
    tap(hasContentDescription("连接与设置"));shot("settings")
-   compose.onNodeWithText("启动内嵌网络核心").performScrollTo();shot("network");close()
+   compose.onNodeWithText("启动内嵌网络核心").performScrollTo();shot("network")
+   compose.onNodeWithText("查看工作服务状态").performScrollTo();shot("service-recovery")
+   tap(text("重启工作服务"),true)
+   compose.onNodeWithText("确认重启工作服务").performScrollTo();shot("service-recovery-confirm")
+   tap(text("取消重启"),true);close()
    tap(text("手机"));shot("phone-list")
    tap(text("手机模型与 Key"),true);shot("providers")
    val provider=listOf("DeepSeek","GLM").map{compose.onNode(text(it)).fetchSemanticsNode().boundsInRoot}
@@ -116,7 +141,7 @@ class NewClientVisualGalleryTest {
    host.json("__test/mode?value=history-error");tap(text("重新读取此任务"),true)
    compose.waitUntil(10000){vm.remote.state.value.error!=null};shot("history-error")
    tap(text("工作台"));shot("return-home")
-   println("NEW_CLIENT_GALLERY nativeScreens=19 physicalTouches=true glyphBounds=true singleWindow=true originalDesktopUntouched=true")
+   println("NEW_CLIENT_GALLERY nativeScreens=21 physicalTouches=true glyphBounds=true singleWindow=true originalDesktopUntouched=true")
   }catch(error:Throwable){
    println("GALLERY_FAILURE remote=${vm.remote.state.value}")
    compose.onRoot().printToLog("NEW_GALLERY_FAILURE")

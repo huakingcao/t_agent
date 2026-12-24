@@ -34,6 +34,7 @@ class HostGateway(context: Context, private val fixedEndpoint: String? = null) {
         private set(value) { check(preferences.edit().putString("endpoint", value).commit()) }
     companion object {
         private val keyLock=Any()
+        private val recoveryLock=Any()
         const val DEFAULT_HOST = "https://tars-system-product-name.tail83106a.ts.net/"
     }
     private fun key(): SecretKey = synchronized(keyLock) {
@@ -107,6 +108,34 @@ class HostGateway(context: Context, private val fixedEndpoint: String? = null) {
                 (value as? JSONObject)?.optString("error", "工作台请求失败（${response.code}）") ?: "工作台请求失败（${response.code}）")
             value
         }
+    }
+    /** Recovery stays on this computer's independent authenticated controller. */
+    suspend fun recovery(operation: String, body: JSONObject? = null, token: String = ""): JSONObject = withContext(Dispatchers.IO) {
+        require(operation in listOf("status", "restart")) { "恢复操作无效" }
+        require(token.isBlank() || token.matches(Regex("[a-f0-9]{64}"))) { "工作台配对密钥格式错误" }
+        val request = Request.Builder().url(endpoint + "control/api/" + operation)
+        if (token.isNotBlank()) request.header("Authorization", "Bearer " + token) else request.header("Cookie", cookie())
+        body?.let { request.post(it.toString().toRequestBody("application/json".toMediaType())) }
+        execute(request.build()) { response ->
+            val bytes = response.body?.byteStream()?.readBounded(64 * 1024) ?: throw IOException("恢复服务返回为空")
+            val result = try { JSONObject(String(bytes, Charsets.UTF_8)) }
+                catch (error: Exception) { throw IOException("恢复服务返回格式错误") }
+            if (!response.isSuccessful) throw HostFailure(response.code, false,
+                if (response.code == 401) "恢复服务需要重新认证，请输入当前电脑的工作台配对密钥" else result.optString("error", "恢复服务请求失败"))
+            result
+        }
+    }
+    fun recoveryRequestId(): String? = preferences.getString("recovery:$endpoint", null)
+    fun recoveryRequestId(value: String?) = synchronized(recoveryLock) { check(preferences.edit().putString("recovery:$endpoint", value).commit()) }
+    fun beginRecoveryRequest(): String = synchronized(recoveryLock) {
+        val existing = recoveryRequestId()
+        if (existing != null) {
+            require(existing.matches(Regex("[\\w-]{16,80}"))) { "原恢复请求记录损坏，请保留记录后检查应用数据" }
+            existing
+        } else java.util.UUID.randomUUID().toString().also { recoveryRequestId(it) }
+    }
+    fun finishRecoveryRequest(expected: String) = synchronized(recoveryLock) {
+        if (recoveryRequestId() == expected) recoveryRequestId(null)
     }
     suspend fun bytes(path: String, limit: Int = 24 * 1024 * 1024): ByteArray = withContext(Dispatchers.IO) {
         execute(Request.Builder().url(endpoint + path).header("Cookie", cookie()).build()) { response ->
