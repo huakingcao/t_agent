@@ -44,13 +44,14 @@ import org.json.JSONObject
 @Composable private fun DesktopScreenContent(stream:DesktopStream,fullscreen:Boolean,onFullscreen:(Boolean)->Unit){
     // Frame counters belong to the media producer; controls only need first-frame readiness.
     val presentation=remember(stream){stream.state.map{it.copy(frames=if(it.frames>0)1 else 0)}.distinctUntilChanged()}
-    val state by presentation.collectAsStateWithLifecycle(initialValue=stream.state.value)
+    val initialPresentation=remember(stream){stream.state.value.let{it.copy(frames=if(it.frames>0)1 else 0)}}
+    val state by presentation.collectAsStateWithLifecycle(initialValue=initialPresentation)
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var viewport by remember{mutableStateOf<DesktopViewport?>(null)}
     var panel by rememberSaveable{mutableStateOf<String?>(null)}
     var retainedPanel by remember{mutableStateOf<String?>(null)}
-    if(panel!=null)SideEffect{retainedPanel=panel}
+    fun openPanel(value:String){retainedPanel=value;panel=value}
     var controls by rememberSaveable{mutableStateOf(true)}
     var interaction by remember{mutableLongStateOf(0)}
     var scroll by rememberSaveable{mutableStateOf(false)}
@@ -100,21 +101,9 @@ import org.json.JSONObject
                     (handleShift.y+delta.y).coerceIn(-(viewportSize.height-112.dp.toPx()).coerceAtLeast(0f),0f))}}
             .size(48.dp)){
             Icon(if(controls)Icons.Outlined.Close else Icons.Outlined.Tune,if(controls)"收起桌面工具" else "展开桌面工具")}
-        var toolbarHeight by remember{mutableIntStateOf(0)}
-        val toolbarMotion=updateTransition(controls&&panel==null,label="desktop-toolbar")
-        val toolbarReady=controls&&panel==null&&!toolbarMotion.isRunning
-        val toolbarProgress=toolbarMotion.animateFloat(transitionSpec={tween(if(targetState)180 else 150)},label="toolbar-slide"){if(it)1f else 0f}
-        Box(Modifier.align(Alignment.TopCenter)){
-        Surface(Modifier.onSizeChanged{toolbarHeight=it.height}.graphicsLayer{translationY=-toolbarHeight*(1f-toolbarProgress.value);alpha=toolbarProgress.value}.then(if(!toolbarReady)Modifier.clearAndSetSemantics{} else Modifier).statusBarsPadding().padding(8.dp).fillMaxWidth(),color=Awr.surface,shape=Awr.shape){
-            Row(Modifier.padding(4.dp),horizontalArrangement=Arrangement.SpaceEvenly){
-                IconButton(enabled=toolbarReady,onClick={onFullscreen(!fullscreen);interaction++}){Icon(if(fullscreen)Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,if(fullscreen)"退出全屏" else "全屏操作")}
-                IconButton(enabled=toolbarReady,onClick={viewport?.fit();interaction++}){Icon(Icons.Outlined.FitScreen,"适应屏幕")}
-                IconButton(enabled=toolbarReady&&stream.inputReady,onClick={panel="keyboard"}){Icon(Icons.Outlined.Keyboard,"桌面键盘")}
-                IconButton(enabled=toolbarReady,onClick={scroll=!scroll;interaction++}){Icon(Icons.Outlined.SwapVert,if(scroll)"切换直接操作" else "切换滚动模式",tint=if(scroll)Awr.accent else Awr.ink)}
-                IconButton(enabled=toolbarReady,onClick={panel="quality"}){Icon(Icons.Outlined.HighQuality,"画质与分辨率")}
-            }
-        }
-        }
+        DesktopToolbar(controls&&panel==null,fullscreen,stream.inputReady,scroll,
+            onFullscreen={onFullscreen(!fullscreen);interaction++},onFit={viewport?.fit();interaction++},
+            onKeyboard={openPanel("keyboard")},onScroll={scroll=!scroll;interaction++},onQuality={openPanel("quality")})
         AwrSheet(panel!=null,{panel=null},retainContent=true){
             Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 val activePanel=panel ?: retainedPanel
@@ -153,6 +142,27 @@ import org.json.JSONObject
                     Notice(error)
                 }
                 Action("返回桌面",Modifier.fillMaxWidth()){panel=null;controls=false}
+            }
+        }
+    }
+}
+
+/** Animation readiness belongs to the toolbar, so it cannot recompose the live desktop tree. */
+@Composable private fun DesktopToolbar(visible:Boolean,fullscreen:Boolean,inputReady:Boolean,scroll:Boolean,
+    onFullscreen:()->Unit,onFit:()->Unit,onKeyboard:()->Unit,onScroll:()->Unit,onQuality:()->Unit){
+    var toolbarHeight by remember{mutableIntStateOf(0)}
+    val motion=updateTransition(visible,label="desktop-toolbar")
+    val ready=visible&&!motion.isRunning
+    val progress=motion.animateFloat(transitionSpec={tween(if(targetState)180 else 150)},label="toolbar-slide"){if(it)1f else 0f}
+    Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){
+        Surface(Modifier.onSizeChanged{toolbarHeight=it.height}.graphicsLayer{translationY=-toolbarHeight*(1f-progress.value);alpha=progress.value}
+            .then(if(!ready)Modifier.clearAndSetSemantics{} else Modifier).statusBarsPadding().padding(8.dp).fillMaxWidth(),color=Awr.surface,shape=Awr.shape){
+            Row(Modifier.padding(4.dp),horizontalArrangement=Arrangement.SpaceEvenly){
+                IconButton(enabled=ready,onClick=onFullscreen){Icon(if(fullscreen)Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,if(fullscreen)"退出全屏" else "全屏操作")}
+                IconButton(enabled=ready,onClick=onFit){Icon(Icons.Outlined.FitScreen,"适应屏幕")}
+                IconButton(enabled=ready&&inputReady,onClick=onKeyboard){Icon(Icons.Outlined.Keyboard,"桌面键盘")}
+                IconButton(enabled=ready,onClick=onScroll){Icon(Icons.Outlined.SwapVert,if(scroll)"切换直接操作" else "切换滚动模式",tint=if(scroll)Awr.accent else Awr.ink)}
+                IconButton(enabled=ready,onClick=onQuality){Icon(Icons.Outlined.HighQuality,"画质与分辨率")}
             }
         }
     }

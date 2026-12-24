@@ -2,7 +2,11 @@ plugins { id 'com.android.library' }
 android {
  namespace 'com.tars.agent.mobile.local'
  compileSdk { version = release(37) { minorApiLevel = 0 } }
- defaultConfig { minSdk 26 }
+ defaultConfig { minSdk 26; buildConfigField 'boolean', 'OWNED_FIXTURES_ENABLED', 'false' }
+ buildTypes {
+  debug { buildConfigField 'boolean', 'OWNED_FIXTURES_ENABLED', 'true' }
+  benchmark { initWith release; buildConfigField 'boolean', 'OWNED_FIXTURES_ENABLED', 'true' }
+ }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  buildFeatures { buildConfig true }
 }

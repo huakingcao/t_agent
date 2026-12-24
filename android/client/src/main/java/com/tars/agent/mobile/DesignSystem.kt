@@ -63,6 +63,10 @@ object Awr {
         style=MaterialTheme.typography.bodyMedium,modifier=Modifier.padding(vertical=8.dp)) }
 }
 internal fun readableError(message:String):String = when {
+    message=="手机本地模型尚未配置" -> "首次配置请输入手机 API Key，保存后即可创建本地任务。"
+    message.contains("unable to resolve host",true)||message.contains("no address associated",true)||message.contains("UnknownHostException",true) -> "无法解析服务地址。请检查网络连接；访问工作机时请先连接应用内 VPN。"
+    message.contains("CertPathValidator",true)||message.contains("Trust anchor",true)||message.contains("SSLHandshakeException",true) -> "无法验证服务证书，请检查设备时间和服务地址后重试。"
+
     message.contains("Tool response exceeds the size limit",true) -> "任务记录较大，暂时无法完整读取。可重试，或使用电脑原始输入框查看；原任务仍保留。"
     message.contains("failed to connect",true)||message.contains("connection refused",true) -> "暂时连接不到工作机。请检查网络与电脑服务，然后重试。"
     message.contains("timeout",true)||message.contains("timed out",true) -> "请求超时，请检查网络后重试；已提交的任务请先查询回执。"
@@ -103,4 +107,23 @@ internal fun readableError(message:String):String = when {
                 alpha=if(motion.currentState||motion.targetState)1f else 0f
             },color=Awr.surface,shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),shadowElevation=2.dp){content()}
     }
+}
+
+internal fun taskPhaseLabel(phase:String?):String=when(phase){
+    null,""->"读取中"
+    "idle"->"待开始"
+    "queued"->"等待执行"
+    "running","inProgress"->"执行中"
+    "approval"->"等待审批"
+    "completed"->"已完成"
+    "interrupted"->"已中断"
+    "stopped","cancelled","canceled"->"已停止"
+    "failed","error"->"执行失败"
+    else->phase
+}
+internal fun permissionLabel(permission:String?):String=when(permission){
+    "read"->"只读"
+    "ask"->"逐次审批"
+    "full"->"完全访问手机工作目录"
+    else->"读取中"
 }

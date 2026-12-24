@@ -68,7 +68,7 @@ class HostGateway(context: Context, private val fixedEndpoint: String? = null) {
         val url = java.net.URI(value.trim())
         require(url.userInfo == null && url.query == null && url.fragment == null && (url.path.isNullOrEmpty() || url.path == "/")) { "请输入完整工作机根地址" }
         require((url.scheme == "https" && url.host?.endsWith(".ts.net") == true) ||
-            (BuildConfig.DEBUG && url.scheme == "http" && url.host == "127.0.0.1")) { "工作机必须使用Tailscale HTTPS地址" }
+            (BuildConfig.OWNED_FIXTURES_ENABLED && url.scheme == "http" && url.host == "127.0.0.1")) { "工作机必须使用Tailscale HTTPS地址" }
         endpoint = value.trim().trimEnd('/') + "/"
     }
     private suspend fun <T> execute(request: Request, read: (Response)->T): T = suspendCancellableCoroutine { continuation ->

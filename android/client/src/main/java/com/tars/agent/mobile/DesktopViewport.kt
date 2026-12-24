@@ -179,7 +179,9 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
             renderer=null;native=next;videoBounds=null
             if(next!=null){renderer=org.webrtc.SurfaceViewRenderer(context).also {view->
                 view.init(next.egl.eglBaseContext,null);view.setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-                view.setEnableHardwareScaler(true);addView(view,LayoutParams(-1,-1));next.addSink(view)
+                // Render at the actual viewport size. A source-sized fixed surface needlessly
+                // shades offscreen pixels on phones; zoom still resizes this view with geometry.
+                view.setEnableHardwareScaler(false);addView(view,LayoutParams(-1,-1));next.addSink(view)
             }}
         }
         val active=value.state.value.nativeVideo&&renderer!=null

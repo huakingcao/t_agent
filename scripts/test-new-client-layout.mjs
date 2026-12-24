@@ -5,6 +5,8 @@ import {promisify} from 'node:util';
 import {loadConfig} from '../src/config.mjs';
 if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Owned isolated desktop required');
 const config=await loadConfig(),run=promisify(execFile),adb='/home/tars/Android/Sdk/platform-tools/adb',device='emulator-5556';
+const optimized=process.env.TARS_TEST_OPTIMIZED_NATIVE==='true';
+if(optimized&&(await run(adb,['-s',device,'shell','su','0','id','-u'])).stdout.trim()!=='0')throw new Error('Optimized screenshots require the owned rooted emulator');
 const metadata=JSON.parse(await fs.readFile(path.join(config.state,'isolated-desktop-target.json')));
 if(metadata.display!==':98')throw new Error('Refusing non-owned desktop');process.kill(metadata.pid,0);
 const command=async args=>(await run(adb,['-s',device,...args],{timeout:180000,maxBuffer:8*1024*1024})).stdout;
@@ -23,7 +25,7 @@ try{
   const output=await command(['shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98','-e','class','com.tars.agent.mobile.NewClientVisualGalleryTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner']);
   await fs.writeFile(path.join(directory,'instrumentation.log'),output);
   if(!output.includes('OK (1 test)'))throw new Error('New native layout failed: '+profile.name+'; inspect private log');
-  for(const shot of shots){const result=await run(adb,['-s',device,'exec-out','run-as','com.tars.agentremote','cat','files/new-gallery-'+shot+'.png'],{encoding:'buffer',maxBuffer:8*1024*1024});await fs.writeFile(path.join(directory,shot+'.png'),result.stdout);}
+  for(const shot of shots){const result=await run(adb,['-s',device,'exec-out',...optimized?['su','0','cat','/data/user/0/com.tars.agentremote/files/new-gallery-'+shot+'.png']:['run-as','com.tars.agentremote','cat','files/new-gallery-'+shot+'.png']],{encoding:'buffer',maxBuffer:8*1024*1024});await fs.writeFile(path.join(directory,shot+'.png'),result.stdout);}
   console.log('Passed new native measured glyph/physical touch gallery:',profile.name,shots.length,'screens');
  }
  await fs.writeFile(path.join(root,'report.json'),JSON.stringify({profiles:selected,shots,physicalTouches:true,legacyLauncher:false,limitations:'Owned emulator configurations; additional desktop/media/files and actual hardware gates remain separate.'},null,2));

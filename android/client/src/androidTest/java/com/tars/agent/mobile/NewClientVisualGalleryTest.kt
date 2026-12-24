@@ -50,8 +50,12 @@ class NewClientVisualGalleryTest {
  private fun tap(matcher:SemanticsMatcher,scroll:Boolean=false){
   val node=compose.onNode(matcher)
   if(scroll){
-   if(compose.onAllNodes(matcher).fetchSemanticsNodes().isEmpty())compose.onNode(hasScrollAction()).performScrollToNode(matcher)
-   node.performScrollTo()
+   // Lazy lists expose prefetched, unplaced semantics nodes. Existence does not
+   // establish visibility; let the lazy-list action locate and place its item.
+   val lazy=SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)
+   if(compose.onAllNodes(lazy).fetchSemanticsNodes().isNotEmpty()){
+    compose.onNode(lazy).performScrollToNode(matcher)
+   }else node.performScrollTo()
   }
   compose.mainClock.advanceTimeBy(600);compose.waitForIdle()
   node.assertIsDisplayed().assertIsEnabled()

@@ -26,7 +26,7 @@ Private receipts, screenshot, VM state and installation logs remain under `.stat
 
 ## Actual isolated Windows acceptance
 
-Owned Windows Server 2025 Evaluation desktop VM, KVM, two CPUs and 6 GiB RAM. The protected Electron installation includes the staged product network core, Wintun, Python, Chromium and capture binaries. This VM result does not establish physical Windows 11 acceptance. Runtime binaries came from an earlier CI artifact; the service JavaScript and installer were updated in the guest for these tests, so final exact-commit packaged acceptance remains required.
+Owned Windows Server 2025 Evaluation desktop VM, KVM, two CPUs and 6 GiB RAM. The protected Electron installation includes the staged product network core, Wintun, Python, Chromium and capture binaries. This VM result does not establish physical Windows 11 acceptance. Initial tests used earlier runtime binaries with updated service sources. A subsequent acceptance downloaded the complete Windows artifact from successful Linux/Windows CI run 51606070989, source d3f38400135fba76bac6a2b4aeb345bb200b1b7e, replaced the protected installation, and reran authenticated readiness and the complete bounded crash-recovery regression successfully. This establishes that exact packaged commit for those cases; later source changes and remaining release cases still need matching final artifacts.
 
 - The actual privileged installer registered the SCM network service and limited interactive workstation task, then waited for authenticated controller and network readiness.
 - The packaged interactive UI attached to these services. Closing it preserved the workstation and pairing identity.
@@ -35,10 +35,11 @@ Owned Windows Server 2025 Evaluation desktop VM, KVM, two CPUs and 6 GiB RAM. Th
 - A repeat exposed surviving Electron descendants after stopping the scheduled task. Reinstallation, restart and removal now terminate the exact installed service process trees before replacing registration, and check process identity before killing a PID.
 - `scripts/test-installed-windows-recovery.ps1` is restricted to the explicitly owned acceptance VM. A complete run killed the installed workstation four times: three new authenticated processes recovered, the fourth remained stopped after exhausting the budget, and an explicit restart restored service with the same pairing identity.
 - Active reinstallation replaced exactly one workstation process. Uninstallation removed both registrations and left no workstation process. Reinstallation recovered authenticated readiness without changing pairing identity.
+- Rebooted the Windows guest and automatically entered its owned test desktop session. SCM network and interactive workstation task both started, exactly one workstation process existed, the authenticated controller responded, and pairing identity was unchanged. The temporary guest autologon password used only for this test was removed.
 - Rechecked Linux installation after the read-only identity and authenticated health refinements: the actual installed services became ready successfully.
 
 Private raw evidence is under `.state/windows-vm/` and `.state/linux-vm/`; it is excluded from Git.
 
 ## Still required
 
-Windows reboot/logon, update rollback, further fault coverage, and final exact-source packaged acceptance remain incomplete. The desktop UI remains explicitly gated as an architecture prototype. Native Android live-video interaction performance remains below its required P95 threshold; no APK is released. Broader final-client functionality, network, UI, signed-build and exact-commit CI gates still apply.
+Windows update rollback, further fault coverage, and final delivery-source packaged acceptance remain incomplete. The exact d3f3840 CI package passed protected installation and the complete bounded recovery regression, with pairing identity unchanged. The desktop UI remains explicitly gated as an architecture prototype. Native Android live-video interaction performance remains below its required P95 threshold; no APK is released. Broader final-client functionality, network, UI, signed-build and exact-commit CI gates still apply.

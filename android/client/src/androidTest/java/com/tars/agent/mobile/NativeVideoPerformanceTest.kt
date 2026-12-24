@@ -14,8 +14,16 @@ import java.io.File
 
 /** Uses the production Android frame clock. Compose test clocks must not drive performance samples. */
 class NativeVideoPerformanceTest {
+    @OptIn(androidx.compose.runtime.InternalComposeTracingApi::class)
     @Test fun sustainedVideoAndPhysicalSheets()=runBlocking {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
+        val acceptanceRunId=InstrumentationRegistry.getArguments().getString("acceptanceRunId") ?: "manual-diagnostic"
+        val traceComposition=InstrumentationRegistry.getArguments().getString("traceComposition")=="true"
+        if(traceComposition)androidx.compose.runtime.Composer.setTracer(object:androidx.compose.runtime.CompositionTracer{
+            override fun isTraceInProgress()=android.os.Trace.isEnabled()
+            override fun traceEventStart(key:Int,dirty1:Int,dirty2:Int,info:String){android.os.Trace.beginSection(info.take(127))}
+            override fun traceEventEnd(){android.os.Trace.endSection()}
+        })
         require(InstrumentationRegistry.getArguments().getString("ownedDesktopFixture")==":98")
         val context=instrumentation.targetContext
         val credentials=File(context.getExternalFilesDir(null),"product-media-credentials.json")
@@ -37,9 +45,11 @@ class NativeVideoPerformanceTest {
         val frameThread=android.os.HandlerThread("owned-frame-metrics").apply{start()}
         val frameSamples=java.util.Collections.synchronizedList(mutableListOf<Long>())
         val stages=java.util.Collections.synchronizedList(mutableListOf<List<Long>>())
+        val droppedMetrics=java.util.concurrent.atomic.AtomicInteger(0)
         val recording=java.util.concurrent.atomic.AtomicBoolean(false)
-        val frameListener=android.view.Window.OnFrameMetricsAvailableListener { _,metrics,_ ->
+        val frameListener=android.view.Window.OnFrameMetricsAvailableListener { _,metrics,dropped ->
             if(recording.get()&&frameSamples.size<10000){
+                droppedMetrics.addAndGet(dropped)
                 frameSamples.add(metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION))
                 stages.add(listOf(android.view.FrameMetrics.UNKNOWN_DELAY_DURATION,android.view.FrameMetrics.INPUT_HANDLING_DURATION,
                     android.view.FrameMetrics.ANIMATION_DURATION,android.view.FrameMetrics.LAYOUT_MEASURE_DURATION,
@@ -59,8 +69,8 @@ class NativeVideoPerformanceTest {
             return null
         }
         fun bounds(name:String):Rect? {instrumentation.uiAutomation.clearCache();val root=instrumentation.uiAutomation.rootInActiveWindow;try{return find(root,name)}finally{root?.recycle()}}
-        suspend fun visible(name:String):Rect=try{withTimeout(5000){var result:Rect?=null;while(result==null){result=bounds(name);if(result==null)delay(20)};result}}catch(error:TimeoutCancellationException){throw AssertionError("Visible control not found: $name",error)}
-        suspend fun gone(name:String)=try{withTimeout(5000){while(bounds(name)!=null)delay(20)}}catch(error:TimeoutCancellationException){throw AssertionError("Hidden control is still exposed: $name",error)}
+        suspend fun visible(name:String):Rect=try{withTimeout(5000){var result:Rect?=null;while(result==null){result=bounds(name);if(result==null)delay(100)};result}}catch(error:TimeoutCancellationException){throw AssertionError("Visible control not found: $name",error)}
+        suspend fun gone(name:String)=try{withTimeout(5000){while(bounds(name)!=null)delay(100)}}catch(error:TimeoutCancellationException){throw AssertionError("Hidden control is still exposed: $name",error)}
         suspend fun tap(name:String){val area=visible(name);val now=android.os.SystemClock.uptimeMillis()
             for(action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)){
                 if(action==MotionEvent.ACTION_UP)delay(35)
@@ -95,9 +105,11 @@ class NativeVideoPerformanceTest {
             val first=instrumentation.uiAutomation.takeScreenshot()
             shell("dumpsys gfxinfo com.tars.agentremote reset")
             recording.set(true)
+            android.os.Trace.beginAsyncSection("Tars eight physical sheet cycles",1)
             val begin=android.os.SystemClock.elapsedRealtime();val frames=stream.state.value.frames
             repeat(8){cycle()}
             recording.set(false)
+            android.os.Trace.endAsyncSection("Tars eight physical sheet cycles",1)
             val duration=android.os.SystemClock.elapsedRealtime()-begin
             val fps=(stream.state.value.frames-frames)*1000.0/duration
             val second=instrumentation.uiAutomation.takeScreenshot()
@@ -114,14 +126,16 @@ class NativeVideoPerformanceTest {
             val exactP95=exactPercentile(.95);val exactP99=exactPercentile(.99)
             val longFramePercent=exact.count{it>33_300_000L}*100.0/exact.size
             File(context.filesDir,"product-native-frame-metrics.json").writeText(JSONObject()
-                .put("scope","all eight physical sheet cycles; Window FrameMetrics TOTAL_DURATION")
+                .put("runId",acceptanceRunId).put("scope","all eight physical sheet cycles; Window FrameMetrics TOTAL_DURATION")
                 .put("stageColumns",org.json.JSONArray(listOf("unknownDelay","input","animation","layout","draw","sync","commandIssue","swapBuffers","gpu")))
                 .put("stageDurationsNs",org.json.JSONArray(synchronized(stages){stages.toList()}))
+                .put("chronologicalDurationsNs",org.json.JSONArray(synchronized(frameSamples){frameSamples.toList()}))
+                .put("droppedMetrics",droppedMetrics.get())
                 .put("durationsNs",org.json.JSONArray(exact)).put("p95Ms",exactP95).put("p99Ms",exactP99)
                 .put("above33_3msPercent",longFramePercent).toString())
             File(context.filesDir,"product-native-video-gfx.txt").writeText(graphics)
             File(context.filesDir,"product-native-video-framestats.txt").writeText(shell("dumpsys gfxinfo com.tars.agentremote framestats"))
-            File(context.filesDir,"product-native-video-performance.json").writeText(JSONObject().put("p50",p50).put("p95",p95)
+            File(context.filesDir,"product-native-video-performance.json").writeText(JSONObject().put("runId",acceptanceRunId).put("p50",p50).put("p95",p95)
                 .put("p99",p99).put("jankyPercent",jank).put("decodedFps",fps).put("changingCompositorPixels",changing)
                 .put("durationMs",duration).put("physicalSheetCycles",8).put("frameClock","production Android Choreographer").toString())
             assertNotNull(p50);assertNotNull(p95);assertNotNull(p99);assertNotNull(jank)
@@ -130,6 +144,7 @@ class NativeVideoPerformanceTest {
             assertTrue("Video must continue at >=8 decoded fps during physical sheet interaction: $fps",fps>=8)
             assertTrue("Actual source compositor pixels must change during interaction: $changing",changing>30)
             assertTrue("Exact interaction P95 must be <=16.7ms: $exactP95",exactP95<=16.7)
+            assertEquals("FrameMetrics callbacks must not silently drop interaction evidence",0,droppedMetrics.get())
             assertTrue("Exact interaction P99 must be <=33.3ms: $exactP99",exactP99<=33.3)
             assertTrue("Frames >33.3ms must be <=1%: $longFramePercent",longFramePercent<=1.0)
 
@@ -160,6 +175,8 @@ class NativeVideoPerformanceTest {
             val failure=instrumentation.uiAutomation.takeScreenshot()
             File(context.filesDir,"native-physical-failure.png").outputStream().use{failure.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};failure.recycle()
             throw error
-        }finally{recording.set(false);scenario.onActivity{it.window.removeOnFrameMetricsAvailableListener(frameListener);stream.close()};frameThread.quitSafely();scenario.close();scope.cancel()}
+        }finally{recording.set(false);scenario.onActivity{it.window.removeOnFrameMetricsAvailableListener(frameListener);stream.close()};frameThread.quitSafely();scenario.close();scope.cancel()
+            if(traceComposition)androidx.compose.runtime.Composer.setTracer(null)
+        }
     }
 }

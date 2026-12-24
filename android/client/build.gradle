@@ -3,16 +3,42 @@ android {
  namespace 'com.tars.agent.mobile'
  compileSdk { version = release(37) { minorApiLevel = 0 } }
  buildToolsVersion '36.1.0'
- defaultConfig { applicationId 'com.tars.agentremote'; minSdk 26; targetSdk 36; versionCode 13; versionName '0.4.0'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
+ defaultConfig { applicationId 'com.tars.agentremote'; minSdk 26; targetSdk 36; versionCode 13; versionName '0.4.0'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'; buildConfigField 'boolean', 'OWNED_FIXTURES_ENABLED', 'false' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  buildFeatures { compose true; buildConfig true }
  sourceSets.main.assets.srcDirs=['../app/src/main/assets/fonts']
  androidResources { noCompress += ['ttc'] }
+ buildTypes {
+  debug { buildConfigField 'boolean', 'OWNED_FIXTURES_ENABLED', 'true' }
+  release {
+   minifyEnabled true
+   proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+  }
+  benchmark {
+   initWith release
+   debuggable false
+   buildConfigField 'boolean', 'OWNED_FIXTURES_ENABLED', 'true'
+   matchingFallbacks = ['release']
+   minifyEnabled true
+   proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+   proguardFiles 'benchmark-proguard-rules.pro'
+   signingConfig signingConfigs.debug
+   testProguardFiles 'test-proguard-rules.pro'
+  }
+ }
+ // Only the acceptance build contains the owned media fixture activity and loopback policy.
+ sourceSets.benchmark {
+  java.srcDirs=['src/debug/java']
+  kotlin.srcDirs=['src/debug/java']
+  res.srcDirs=['src/debug/res']
+  manifest.srcFile 'src/benchmark/AndroidManifest.xml'
+ }
+ if(project.hasProperty('tarsBenchmark')) testBuildType 'benchmark'
 }
 dependencies {
  implementation project(':phone-agent')
  implementation project(':network-core')
- implementation platform('androidx.compose:compose-bom:2025.04.01')
+ implementation platform('androidx.compose:compose-bom:2026.09.00')
  implementation 'androidx.activity:activity-compose:1.10.1'
  implementation 'androidx.compose.material3:material3'
  implementation 'androidx.compose.material:material-icons-extended'
@@ -22,7 +48,8 @@ dependencies {
  implementation 'io.github.webrtc-sdk:android:150.7871.10'
  androidTestImplementation 'androidx.test:runner:1.6.2'
  androidTestImplementation 'junit:junit:4.13.2'
- androidTestImplementation platform('androidx.compose:compose-bom:2025.04.01')
+ androidTestImplementation 'com.google.errorprone:error_prone_annotations:2.36.0'
+ androidTestImplementation platform('androidx.compose:compose-bom:2026.09.00')
  androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
  debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }

@@ -64,7 +64,13 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     val remote get()=selected.value?.tasks ?: defaultRemote
     val desktop get()=selected.value?.desktop ?: defaultDesktop
     val phone = PhoneTasks(application, viewModelScope)
-    fun select(id:String){val next=registry.session(id);registry.default(id);desktop.close();selected.value=next;remote.connect()}
+    fun select(id:String){val next=registry.session(id);registry.default(id);if(selected.value!==next){desktop.close();selected.value=next};remote.connect()}
+    fun connectAddress(address:String){
+        val normalized=validateHost(address)
+        val record=registry.devices.value.firstOrNull{it.endpoint==normalized}
+            ?: registry.add("工作电脑 ${registry.devices.value.size+1}",normalized)
+        select(record.id)
+    }
     fun remove(id:String){if(selected.value?.record?.id==id){desktop.close();selected.value=null};registry.remove(id)}
     init{registry.default()?.let{id->selected.value=registry.session(id)}}
     override fun onCleared() { desktop.close(); registry.close(); super.onCleared() }
@@ -113,10 +119,12 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 item { Panel(Modifier.fillMaxWidth()) { Text("手机本地 Agent",style=MaterialTheme.typography.titleLarge);Text("手机独立DeepSeek / GLM Key。会话与工具在手机执行，不依赖开发机。");Action("进入手机 Agent",Modifier.fillMaxWidth()){screen="phone";vm.phone.list()} } }
             }
             "phone" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                item { Notice(phone.error,phone.result);Action("手机模型与 Key",Modifier.fillMaxWidth()){sheet="providers"};Action("手机工作文件与附件",Modifier.fillMaxWidth()){sheet="phone-files"} }
+                if(phone.error!=null||phone.result!=null)item{Notice(phone.error,phone.result)}
+                item{Action("手机模型与 Key",Modifier.fillMaxWidth()){sheet="providers"}}
+                item{Action("手机工作文件与附件",Modifier.fillMaxWidth()){sheet="phone-files"}}
                 items(phone.profiles,key={it.optString("id")}) { profile -> Action("新建 · ${profile.optString("kind")} / ${profile.optString("model")}",Modifier.fillMaxWidth(),!phone.busy) {vm.phone.create(profile.optString("id")){id->chat=id;screen="phone-chat";vm.phone.select(id)}} }
                 if(phone.sessions.isEmpty())item {Text("还没有本地任务。配置手机模型后即可开始。",modifier=Modifier.padding(12.dp))}
-                items(phone.sessions,key={it.optString("id")}) { session -> Panel(Modifier.fillMaxWidth()) {Text(session.optString("title"));Text(session.optString("phase"),color=Awr.muted);Action("打开本地会话",Modifier.fillMaxWidth()){chat=session.optString("id");screen="phone-chat";vm.phone.select(chat)}} }
+                items(phone.sessions,key={it.optString("id")}) { session -> Panel(Modifier.fillMaxWidth()) {Text(session.optString("title"));Text(taskPhaseLabel(session.optString("phase")),color=Awr.muted);Action("打开本地会话",Modifier.fillMaxWidth()){chat=session.optString("id");screen="phone-chat";vm.phone.select(chat)}} }
             }
             "phone-chat" -> {
                 var draft by rememberSaveable(chat) { mutableStateOf(vm.phone.draft(chat)) }
@@ -134,7 +142,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 Column(Modifier.fillMaxSize().padding(padding).imePadding().padding(horizontal=16.dp)) {
                     Notice(phone.error,phone.selected?.optString("error"))
-                    Text("手机本地 · ${phone.selected?.optString("phase") ?: "读取中"}",color=Awr.muted)
+                    Text("手机本地 · ${taskPhaseLabel(phone.selected?.optString("phase"))}",color=Awr.muted)
                     Action("手机模型、权限与文件",Modifier.fillMaxWidth()){sheet="phone-session"}
                     LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=conversation,verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(vertical=12.dp)) {
                         items(messages) { message -> PhoneMessage(message) }
@@ -152,22 +160,27 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 var query by rememberSaveable {mutableStateOf("")}
                 val shown=remember(remote.threads,query){remote.threads.filter{query.isBlank()||it.optString("title").contains(query,true)||it.optString("cwd").contains(query,true)}}
                 LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(bottom=24.dp)) {
-                    item {Text("当前电脑：${selectedHost?.record?.name ?: "默认工作机"}",color=Awr.muted);Notice(remote.error,remote.result)
-                        Action("配对开发机",Modifier.fillMaxWidth(),!remote.busy){sheet="pair"};Action("新建开发机任务",Modifier.fillMaxWidth()){sheet="new-task"};Action("工作机文件与预览",Modifier.fillMaxWidth()){sheet="workstation-files"};Action("工作机浏览器与审批",Modifier.fillMaxWidth()){sheet="workstation-tools"}
-                        OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("搜索当前电脑的任务")})
-                        Action("刷新开发机任务",Modifier.fillMaxWidth(),!remote.busy){vm.remote.list()}}
+                    item{Text("当前电脑：${selectedHost?.record?.name ?: "默认工作机"}",color=Awr.muted)}
+                    if(remote.error!=null||remote.result!=null)item{Notice(remote.error,remote.result)}
+                    item{Action("配对开发机",Modifier.fillMaxWidth()){sheet="pair"}}
+                    item{Action("新建开发机任务",Modifier.fillMaxWidth()){sheet="new-task"}}
+                    item{Action("工作机文件与预览",Modifier.fillMaxWidth()){sheet="workstation-files"}}
+                    item{Action("工作机浏览器与审批",Modifier.fillMaxWidth()){sheet="workstation-tools"}}
+                    item{OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("搜索当前电脑的任务")})}
+                    item{Action("刷新开发机任务",Modifier.fillMaxWidth(),!remote.busy){vm.remote.list()}}
                     if(shown.isEmpty()&&!remote.busy)item{Text(if(query.isBlank())"当前没有可显示的开发机任务。" else "没有匹配此搜索的任务。")}
                     items(shown,key={it.optString("id")}) { row -> Panel(Modifier.fillMaxWidth()) {Text(row.optString("title"),style=MaterialTheme.typography.titleMedium);Text(row.optString("cwd"),color=Awr.muted)
                         Action("查看开发机任务",Modifier.fillMaxWidth()){chat=row.optString("id");screen="history";vm.remote.history(chat)}} }
                 }
             }
             "history" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(bottom=24.dp)) {
-                item { Notice(remote.error);remote.history?.optJSONObject("thread")?.optString("title")?.takeIf{it.isNotBlank()}?.let{Text(it,style=MaterialTheme.typography.titleLarge)}
-                    Action("电脑原始输入框",Modifier.fillMaxWidth()){vm.desktop.open(chat);screen="desktop"}
-                    Action("重新读取此任务",Modifier.fillMaxWidth(),!remote.busy){vm.remote.history(chat)}
-                    if(remote.history==null&&remote.error==null)Text(if(remote.busy)"读取原始任务…" else "尚未读取任务，可点击重新读取。") }
+                if(remote.error!=null)item{Notice(remote.error)}
+                remote.history?.optJSONObject("thread")?.optString("title")?.takeIf{it.isNotBlank()}?.let{title->item{Text(title,style=MaterialTheme.typography.titleLarge)}}
+                item{Action("电脑原始输入框",Modifier.fillMaxWidth()){vm.desktop.open(chat);screen="desktop"}}
+                item{Action("重新读取此任务",Modifier.fillMaxWidth(),!remote.busy){vm.remote.history(chat)}}
+                if(remote.history==null&&remote.error==null)item{Text(if(remote.busy)"读取原始任务…" else "尚未读取任务，可点击重新读取。")}
                 remote.history?.optJSONArray("turns").objects().forEach{turn->
-                    item{Text(turn.optString("status"),color=Awr.muted);Notice(turn.optJSONObject("error")?.optString("message"))}
+                    item{Column(verticalArrangement=Arrangement.spacedBy(8.dp)){Text(taskPhaseLabel(turn.optString("status")),color=Awr.muted);Notice(turn.optJSONObject("error")?.optString("message"))}}
                     items(turn.optJSONArray("items").objects()){message->Panel(Modifier.fillMaxWidth()){
                         Text(when(message.optString("type")){"userMessage"->"你";"agentMessage"->"Agent";"historyNotice"->"历史提示";else->"工具 · ${message.optString("type")}"},color=Awr.accent)
                         Text(message.optString("text"))
@@ -198,7 +211,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 "workstation-files" -> WorkstationFilesPanel(vm.host,remote.history?.optJSONObject("thread")?.optString("cwd") ?: "")
                 "phone-session" -> {
                     Text("手机会话设置",style=MaterialTheme.typography.titleLarge)
-                    Text("当前模型：${phone.selected?.optString("profileId") ?: "读取中"} · 权限：${phone.selected?.optString("permission") ?: "读取中"}")
+                    Text("当前模型：${phone.selected?.optString("profileId") ?: "读取中"} · 权限：${permissionLabel(phone.selected?.optString("permission"))}")
                     val running=phone.selected?.optString("phase") in listOf("queued","running","approval")
                     Text("修改模型与权限前需先停止当前任务。")
                     phone.profiles.forEach{profile->Action("使用 ${profile.optString("kind")} / ${profile.optString("model")}",Modifier.fillMaxWidth(),!running&&!phone.busy){
@@ -239,7 +252,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     Notice(error)
                 }
                 "pair" -> { var token by remember { mutableStateOf("") };Text("开发机配对");OutlinedTextField(token,{token=it},Modifier.fillMaxWidth(),label={Text("工作台配对密钥")},visualTransformation=PasswordVisualTransformation());Action("配对",Modifier.fillMaxWidth(),!remote.busy){vm.remote.pair(token)};Notice(remote.error,remote.result) }
-                "settings" -> {var endpoint by remember {mutableStateOf(vm.host.endpoint)};Text("工作机与组网");Text("内嵌组网尚在PoC，不要求手机本地Agent配对。");OutlinedTextField(endpoint,{endpoint=it},Modifier.fillMaxWidth(),label={Text("开发机HTTPS地址")});var error by remember{mutableStateOf<String?>(null)};Action("保存工作机地址",Modifier.fillMaxWidth()){runCatching{vm.host.changeHost(endpoint)}.onFailure{error=it.message}};Notice(error);NetworkPanel()}
+                "settings" -> {var endpoint by remember {mutableStateOf(vm.host.endpoint)};Text("工作机与组网");Text("通过私有网络连接工作电脑。手机本地任务无需配对电脑。");OutlinedTextField(endpoint,{endpoint=it},Modifier.fillMaxWidth(),label={Text("开发机HTTPS地址")});var error by remember{mutableStateOf<String?>(null)};Action("保存工作机地址",Modifier.fillMaxWidth()){runCatching{vm.connectAddress(endpoint)}.onSuccess{error=null;sheet=null}.onFailure{error=it.message}};Notice(error);NetworkPanel()}
                 "new-task" -> NewTaskPanel(vm.remote)
             }
             Action("关闭",Modifier.fillMaxWidth()){sheet=null}

@@ -1,11 +1,23 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {randomUUID} from 'node:crypto';
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {loadConfig,ROOT} from '../src/config.mjs';
 if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Owned display required');
 const config=await loadConfig(),adb=path.join(process.env.ANDROID_HOME||'/home/tars/Android/Sdk','platform-tools/adb');
 const run=promisify(execFile),device='emulator-5556';
+const optimized=process.env.TARS_TEST_OPTIMIZED_NATIVE==='true';
+const runId=randomUUID();
+if(optimized){
+ const uid=await run(adb,['-s',device,'shell','su','0','id','-u']);
+ if(uid.stdout.trim()!=='0')throw new Error('Optimized acceptance artifact extraction requires the owned rooted emulator');
+}
+async function readArtifact(name){
+ if(!/^product-native-[a-z-]+\.(json|txt)$/.test(name))throw new Error('Invalid owned acceptance artifact');
+ return run(adb,['-s',device,'shell',...optimized?['su','0','cat','/data/user/0/com.tars.agentremote/files/'+name]:['run-as','com.tars.agentremote','cat','files/'+name]]);
+}
+
 const sudoPassword=process.env.TARS_TEST_SUDO_PASSWORD;delete process.env.TARS_TEST_SUDO_PASSWORD;
 const metadata=JSON.parse(await fs.readFile(path.join(config.state,'isolated-desktop-target.json'),'utf8'));
 const animation=path.join(metadata.state,'animate');const animationExisted=await fs.access(animation).then(()=>true,()=>false);
@@ -50,7 +62,7 @@ try {
  'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:qualityOnly?260000:180000,maxBuffer:4*1024*1024});
  if(qualityOnly){
   await fs.writeFile(path.join(config.state,'product-native-quality.log'),result.stdout+result.stderr);
-  const measurements=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-quality.json']);await fs.writeFile(path.join(config.state,'product-native-quality.json'),measurements.stdout);
+  const measurements=await readArtifact('product-native-quality.json');await fs.writeFile(path.join(config.state,'product-native-quality.json'),measurements.stdout);
   if(!result.stdout.includes('OK (1 test)'))throw new Error('Actual packet loss/quality recovery failed; inspect native quality log');
   console.log('Focused actual UDP loss and native receive-dimension recovery passed.');
  }
@@ -58,31 +70,35 @@ try {
  await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private.log':process.env.TARS_TEST_MEDIA_FAULT==='fingerprint'?'product-native-video-fingerprint.log':'product-native-video.log'),result.stdout+result.stderr);
  if(!result.stdout.includes('OK (1 test)'))throw new Error('Native video interaction failed; inspect private acceptance log');
  if(process.env.TARS_TEST_MEDIA_FAULT!=='fingerprint'){
-  const receipt=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-video-result.json']);
+  const receipt=await readArtifact('product-native-video-result.json');
   await fs.writeFile(credentials,JSON.stringify({endpoint:privateNetwork?'https://tars-system-product-name.tail83106a.ts.net:8443/':'http://127.0.0.1:3106/',token:config.token}),{mode:0o600});
   await run(adb,['-s',device,'push',credentials,external]);await fs.unlink(credentials);
   const performance=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98',
    ...privateNetwork?['-e','authorizedTemporaryNode','tars-agent-acceptance-android']:[],
    ...sustained?['-e','sustainedDurationMs',String(sustained)]:[],
-   '-e','class','com.tars.agent.mobile.NativeVideoPerformanceTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:180000+sustained,maxBuffer:4*1024*1024});
+   '-e','acceptanceRunId',runId,'-e','class','com.tars.agent.mobile.NativeVideoPerformanceTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:180000+sustained,maxBuffer:4*1024*1024});
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-performance.log':'product-native-video-performance.log'),performance.stdout+performance.stderr);
-  const exactFrames=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-frame-metrics.json']).catch(()=>null);
+  const exactFrames=await readArtifact('product-native-frame-metrics.json').catch(()=>null);
+  if(exactFrames&&JSON.parse(exactFrames.stdout).runId!==runId)throw new Error('Stale exact frame evidence rejected');
   if(exactFrames)await fs.writeFile(path.join(config.state,privateNetwork?'product-native-frame-metrics-private.json':'product-native-frame-metrics.json'),exactFrames.stdout);
 
-  const metrics=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-video-performance.json']).catch(()=>{throw new Error('Production interaction gate failed before metrics; inspect performance log')});
-  const verified={performancePassed:performance.stdout.includes('OK (1 test)'),functional:JSON.parse(receipt.stdout),performance:JSON.parse(metrics.stdout),graphicsRenderer:graphics};
+  const metrics=await readArtifact('product-native-video-performance.json').catch(()=>{throw new Error('Production interaction gate failed before metrics; inspect performance log')});
+  if(JSON.parse(metrics.stdout).runId!==runId)throw new Error('Stale performance evidence rejected');
+  const verified={runId,buildMode:optimized?'non-debuggable optimized acceptance':'debug',performancePassed:performance.stdout.includes('OK (1 test)'),functional:JSON.parse(receipt.stdout),performance:JSON.parse(metrics.stdout),graphicsRenderer:graphics};
+  const timing=await readArtifact('product-native-video-gfx.txt');
+  verified.graphicsPipeline=timing.stdout.split('\n').find(line=>line.startsWith('Pipeline='))||null;
+  verified.hwuiRendererOverride=(await run(adb,['-s',device,'shell','getprop','debug.hwui.renderer'])).stdout.trim()||null;
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-result.json':'product-native-video-result.json'),JSON.stringify(verified,null,2)+'\n');
-  const timing=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-video-gfx.txt']);
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-gfx.txt':'product-native-video-gfx.txt'),timing.stdout);
-  const frameStats=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-video-framestats.txt']);
+  const frameStats=await readArtifact('product-native-video-framestats.txt');
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-framestats.txt':'product-native-video-framestats.txt'),frameStats.stdout);
-  if(sustained){const endurance=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-sustained.json']);await fs.writeFile(path.join(config.state,'product-native-sustained.json'),endurance.stdout);}
+  if(sustained){const endurance=await readArtifact('product-native-sustained.json');await fs.writeFile(path.join(config.state,'product-native-sustained.json'),endurance.stdout);}
   if(!performance.stdout.includes('OK (1 test)'))throw new Error('Production frame clock video/animation gate failed; inspect private acceptance log');
   if(qualityGate){
    await fs.writeFile(credentials,JSON.stringify({endpoint:'http://127.0.0.1:3106/',token:config.token}),{mode:0o600});await run(adb,['-s',device,'push',credentials,external]);await fs.unlink(credentials);
    const quality=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98','-e','class','com.tars.agent.mobile.NativeVideoQualityTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:260000,maxBuffer:4*1024*1024});
    await fs.writeFile(path.join(config.state,'product-native-quality.log'),quality.stdout+quality.stderr);
-   const measurements=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-quality.json']);await fs.writeFile(path.join(config.state,'product-native-quality.json'),measurements.stdout);
+   const measurements=await readArtifact('product-native-quality.json');await fs.writeFile(path.join(config.state,'product-native-quality.json'),measurements.stdout);
    if(!quality.stdout.includes('OK (1 test)'))throw new Error('Actual packet loss/quality recovery failed; inspect native quality log');
   }
  }

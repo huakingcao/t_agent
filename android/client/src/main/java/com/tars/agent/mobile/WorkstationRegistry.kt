@@ -82,6 +82,6 @@ class WorkstationSession(val record:Workstation,val host:HostGateway,val scope:C
 fun validateHost(value:String):String {
     val url=java.net.URI(value.trim())
     require(url.userInfo==null&&url.query==null&&url.fragment==null&&(url.path.isNullOrEmpty()||url.path=="/")) { "请输入工作机根地址" }
-    require(url.scheme=="https"&&url.host?.endsWith(".ts.net")==true || BuildConfig.DEBUG&&url.scheme=="http"&&url.host=="127.0.0.1") { "工作机必须使用Tailscale HTTPS" }
+    require(url.scheme=="https"&&url.host?.endsWith(".ts.net")==true || BuildConfig.OWNED_FIXTURES_ENABLED&&url.scheme=="http"&&url.host=="127.0.0.1") { "工作机必须使用Tailscale HTTPS" }
     return value.trim().trimEnd('/')+"/"
 }
