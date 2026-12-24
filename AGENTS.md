@@ -1,5 +1,10 @@
 # Tars Agent release requirements
 
+## Continuing this delivery task
+
+Before resuming implementation, read the final-stop checklist and the latest sections of `docs/native-delivery-status-20261225.md`. Reconcile them with live acceptance processes and their actual logs before starting duplicate runs. A progress question does not cancel the delivery task. A completed CI job, experiment, or response is not product delivery. Preserve `.state/delivery-hold` while a required gate fails or is unverified; never describe a failed candidate as the current implementation. Record source/build identities, actual results, and the next unresolved gate when execution is interrupted. Do not claim that work continues after a response unless a specific process really remains running.
+
+
 Prioritize responsiveness, smooth UI and recovery over adding features or reducing APK size. Preserve the user's original desktop chats, configurations and skills. Never commit private credentials, cookies, signing keys, workstation screenshots or runtime state.
 
 Desktop UI tests must use an isolated display (for example Xvfb :97). Never place test windows or overlays on the user's real desktop (DISPLAY=:1), or send test clicks, typing or navigation to it. Clean up isolated test processes after each run.
