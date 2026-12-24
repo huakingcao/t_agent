@@ -65,6 +65,12 @@ class NativeEntryLayoutTest {
             assertEquals("Provider buttons must have equal widths",providers[0].width,providers[1].width,1.5f)
             assertEquals("Provider buttons must have equal heights",providers[0].height,providers[1].height,1.5f)
             checkText()
+            compose.onNodeWithText("推理强度").performScrollTo().assertIsDisplayed()
+            checkText()
+            compose.onNodeWithText("关闭思考",substring=true).performScrollTo().performClick()
+            compose.onNodeWithText("已选 · 关闭思考").assertExists()
+            compose.onNodeWithText("保存手机 Key").performScrollTo().assertIsDisplayed()
+            checkText()
             compose.mainClock.advanceTimeBy(500);compose.waitForIdle()
             val shot=InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()!!
             java.io.File(compose.activity.getExternalFilesDir(null),"new-entry-320-font-$fontScale.png").outputStream().use {shot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}

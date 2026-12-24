@@ -15,7 +15,7 @@ class ArchitecturePocTest {
   compose.onNodeWithText("手机独立模型与 Key").assertIsDisplayed()
   compose.onNodeWithText("GLM").performClick()
   compose.onNodeWithText("glm-5.4").assertExists()
-  compose.onNodeWithText("关闭").performClick()
+  compose.onNodeWithText("关闭").performScrollTo().performClick()
   compose.onNodeWithText("开发机").performClick()
   compose.onNodeWithText("配对开发机").assertIsDisplayed().performClick()
   compose.onNodeWithText("工作台配对密钥").assertExists()

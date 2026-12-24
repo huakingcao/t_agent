@@ -38,12 +38,27 @@ try {
  await run(adb,['-s',device,'shell','mkdir','-p',path.posix.dirname(external)]);
  await run(adb,['-s',device,'push',credentials,external]);
  await fs.unlink(credentials);
+ const graphics=(await run(adb,['-s',device,'shell','dumpsys','SurfaceFlinger'])).stdout.split('\n').find(line=>line.startsWith('GLES:'));
+ if(process.env.TARS_TEST_MEDIA_FAULT!=='fingerprint'&&(!graphics||/llvmpipe|swiftshader/i.test(graphics)))throw new Error('Native animation gate requires a real hardware GLES renderer');
  const result=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98',...privateNetwork?['-e','authorizedTemporaryNode','tars-agent-acceptance-android']:[],'-e','class','com.tars.agent.mobile.NativeVideoInteractionTest#'+(process.env.TARS_TEST_MEDIA_FAULT==='fingerprint'?'wrongFingerprintFallsBackWithoutNativePixels':'nativeVideoAndSameLeaseCompatibility'),
  'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:180000,maxBuffer:4*1024*1024});
  await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private.log':process.env.TARS_TEST_MEDIA_FAULT==='fingerprint'?'product-native-video-fingerprint.log':'product-native-video.log'),result.stdout+result.stderr);
  if(!result.stdout.includes('OK (1 test)'))throw new Error('Native video interaction failed; inspect private acceptance log');
- if(process.env.TARS_TEST_MEDIA_FAULT!=='fingerprint'){const receipt=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-video-result.json']);
- await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-result.json':'product-native-video-result.json'),receipt.stdout);
+ if(process.env.TARS_TEST_MEDIA_FAULT!=='fingerprint'){
+  const receipt=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-video-result.json']);
+  await fs.writeFile(credentials,JSON.stringify({endpoint:privateNetwork?'https://tars-system-product-name.tail83106a.ts.net:8443/':'http://127.0.0.1:3106/',token:config.token}),{mode:0o600});
+  await run(adb,['-s',device,'push',credentials,external]);await fs.unlink(credentials);
+  const performance=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98',
+   ...privateNetwork?['-e','authorizedTemporaryNode','tars-agent-acceptance-android']:[],
+   '-e','class','com.tars.agent.mobile.NativeVideoPerformanceTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:180000,maxBuffer:4*1024*1024});
+  await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-performance.log':'product-native-video-performance.log'),performance.stdout+performance.stderr);
+
+  const metrics=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-video-performance.json']).catch(()=>{throw new Error('Production interaction gate failed before metrics; inspect performance log')});
+  const verified={performancePassed:performance.stdout.includes('OK (1 test)'),functional:JSON.parse(receipt.stdout),performance:JSON.parse(metrics.stdout),graphicsRenderer:graphics};
+  await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-result.json':'product-native-video-result.json'),JSON.stringify(verified,null,2)+'\n');
+  const timing=await run(adb,['-s',device,'shell','run-as','com.tars.agentremote','cat','files/product-native-video-gfx.txt']);
+  await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-gfx.txt':'product-native-video-gfx.txt'),timing.stdout);
+  if(!performance.stdout.includes('OK (1 test)'))throw new Error('Production frame clock video/animation gate failed; inspect private acceptance log');
  }
  console.log(process.env.TARS_TEST_MEDIA_FAULT==='fingerprint'?'Untrusted product video rejected; trusted compatibility remained usable.':'Real product native video, compositor touch and same-lease compatibility switching passed on isolated :98.');
 }finally{

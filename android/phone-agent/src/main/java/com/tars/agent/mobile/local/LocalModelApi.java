@@ -11,11 +11,20 @@ class LocalModelApi {
   String key=profile.getString("key"),model=profile.getString("model");
   if(key.trim().isEmpty()||key.length()>8192||key.indexOf('\r')>=0||key.indexOf('\n')>=0)throw new IOException("API Key 格式无效");
   if(model.trim().isEmpty()||model.length()>150)throw new IOException("模型名称无效");
+  String kind=profile.getString("kind"),thinking=profile.optString("thinking","default"),effort=profile.optString("effort","default");
+  LocalProviderStore.validateOptions(kind,model,thinking,effort);
   URL url=new URL(LocalProviderStore.endpoint(profile.getString("kind"))+"/chat/completions");
   HttpURLConnection connection=connect(url);active=connection;
   connection.setInstanceFollowRedirects(false);connection.setConnectTimeout(15000);connection.setReadTimeout(120000);connection.setRequestMethod("POST");connection.setDoOutput(true);
   connection.setRequestProperty("Authorization","Bearer "+key);connection.setRequestProperty("Content-Type","application/json");
   JSONObject body=new JSONObject().put("model",profile.getString("model")).put("messages",messages).put("stream",true);
+  if(!thinking.equals("default"))body.put("thinking",new JSONObject().put("type",thinking));
+  if(!effort.equals("default"))body.put("reasoning_effort",effort);
+  // GLM agent turns must preserve reasoning verbatim, including intermediate tool turns.
+  if(kind.equals("glm")&&tools!=null&&tools.length()>0&&!thinking.equals("disabled")){
+   JSONObject settings=body.optJSONObject("thinking");if(settings==null)settings=new JSONObject().put("type","enabled");
+   body.put("thinking",settings.put("clear_thinking",false));
+  }
   if(tools!=null&&tools.length()>0)body.put("tools",tools).put("tool_choice","auto");
   byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);connection.setFixedLengthStreamingMode(bytes.length);
   try{try(OutputStream out=connection.getOutputStream()){out.write(bytes);}int status=connection.getResponseCode();if(status<200||status>=300)throw new IOException(status==401||status==403?"API Key 无效或没有模型权限":status==429?"模型限流或余额不足，未自动重发":"模型请求失败（"+status+"），未自动重发");

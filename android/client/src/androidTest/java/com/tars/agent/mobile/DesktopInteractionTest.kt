@@ -89,6 +89,18 @@ class DesktopInteractionTest {
             var right=false
             while(!right&&System.nanoTime()<rightDeadline){right=(host.json("__test/events") as JSONObject).getJSONArray("events").objects().drop(events).any{it.optString("num")=="3"};if(!right)delay(100)}
             assertTrue("Long press must produce an actual remote right mouse button",right)
+            val motion=MotionEvent.PointerCoords().apply{x=point.x.toFloat();y=point.y.toFloat();setAxisValue(MotionEvent.AXIS_VSCROLL,-1f)}
+            val pointer=MotionEvent.PointerProperties().apply{id=0;toolType=MotionEvent.TOOL_TYPE_MOUSE}
+            val now=android.os.SystemClock.uptimeMillis()
+            val wheel=MotionEvent.obtain(now,now,MotionEvent.ACTION_SCROLL,1,arrayOf(pointer),arrayOf(motion),0,0,1f,1f,0,0,android.view.InputDevice.SOURCE_MOUSE,0)
+            assertTrue(instrumentation.uiAutomation.injectInputEvent(wheel,true));wheel.recycle()
+            for(action in listOf(android.view.KeyEvent.ACTION_DOWN,android.view.KeyEvent.ACTION_UP)){
+                assertTrue(instrumentation.uiAutomation.injectInputEvent(android.view.KeyEvent(now,android.os.SystemClock.uptimeMillis(),action,android.view.KeyEvent.KEYCODE_A,0,0,android.view.KeyCharacterMap.VIRTUAL_KEYBOARD,0,0,android.view.InputDevice.SOURCE_KEYBOARD),true))
+            }
+            val inputDeadline=System.currentTimeMillis()+5000;var input=false
+            while(!input&&System.currentTimeMillis()<inputDeadline){val captured=(host.json("__test/events") as JSONObject).getJSONArray("events").objects().drop(events)
+                input=captured.any{it.optString("num")=="5"}&&captured.any{it.optString("key")=="a"};if(!input)delay(100)}
+            assertTrue("Physical mouse wheel and keyboard must reach actual isolated desktop",input)
             assertEquals("Touch must keep the selected desktop lease",lease,stream.state.value.lease)
             try{compose.waitUntil(5000){compose.onAllNodesWithContentDescription("展开桌面工具").fetchSemanticsNodes().size==1}}
             catch(e:Throwable){

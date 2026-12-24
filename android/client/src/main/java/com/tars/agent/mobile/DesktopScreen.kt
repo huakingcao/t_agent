@@ -6,6 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,15 +33,21 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import org.json.JSONObject
 
 /** Desktop UI owns only visibility and gestures. Connection stays bound to its workstation lease. */
 @Composable fun DesktopScreen(stream:DesktopStream,fullscreen:Boolean,onFullscreen:(Boolean)->Unit){
-    val state by stream.state.collectAsStateWithLifecycle()
+    // Frame counters belong to the media producer; controls only need first-frame readiness.
+    val presentation=remember(stream){stream.state.map{it.copy(frames=if(it.frames>0)1 else 0)}.distinctUntilChanged()}
+    val state by presentation.collectAsStateWithLifecycle(initialValue=stream.state.value)
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var viewport by remember{mutableStateOf<DesktopViewport?>(null)}
     var panel by rememberSaveable{mutableStateOf<String?>(null)}
+    var retainedPanel by remember{mutableStateOf<String?>(null)}
+    if(panel!=null)SideEffect{retainedPanel=panel}
     var controls by rememberSaveable{mutableStateOf(true)}
     var interaction by remember{mutableLongStateOf(0)}
     var scroll by rememberSaveable{mutableStateOf(false)}
@@ -52,7 +61,16 @@ import org.json.JSONObject
     fun work(action:suspend ()->Unit){if(busy)return;busy=true;scope.launch{try{action();error=null}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message}finally{busy=false}}}
     LaunchedEffect(stream){stream.startIfIdle()}
     // AndroidView owns the Surface lifetime; changing computers rebinds that same View.
-    DisposableEffect(stream){onDispose{stream.close()}}
+    val lifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(stream,lifecycle){
+        val observer=androidx.lifecycle.LifecycleEventObserver{_,event->when(event){
+            androidx.lifecycle.Lifecycle.Event.ON_STOP->stream.suspendTransport()
+            androidx.lifecycle.Lifecycle.Event.ON_START->stream.resumeTransport()
+            else->Unit
+        }}
+        lifecycle.addObserver(observer)
+        onDispose{lifecycle.removeObserver(observer);stream.close()}
+    }
     DisposableEffect(fullscreen){
         val activity=context as? Activity
         val controller=activity?.let{WindowCompat.getInsetsController(it.window,it.window.decorView)}
@@ -65,7 +83,7 @@ import org.json.JSONObject
     BackHandler(panel!=null||fullscreen){if(panel!=null)panel=null else onFullscreen(false)}
     Box(Modifier.fillMaxSize().background(Color(0xFF141B26)).onSizeChanged{viewportSize=it;handleShift=androidx.compose.ui.geometry.Offset.Zero}){
         AndroidView(factory={DesktopViewport(it).also{view->viewport=view;view.bind(stream)
-            view.onInteraction={scope.launch{controls=false;interaction++}}}},
+            view.onInteraction={if(controls){controls=false;interaction++}}}},
             modifier=Modifier.fillMaxSize().then(if(panel!=null)Modifier.clearAndSetSemantics{} else Modifier),update={it.bind(stream);it.scrollMode=scroll},onRelease={it.dispose()})
         if(state.frames==0L){Column(Modifier.align(Alignment.Center).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally){
             Text(state.error ?: state.phase,color=Color.White)
@@ -79,24 +97,30 @@ import org.json.JSONObject
                     (handleShift.y+delta.y).coerceIn(-(viewportSize.height-112.dp.toPx()).coerceAtLeast(0f),0f))}}
             .size(48.dp)){
             Icon(if(controls)Icons.Outlined.Close else Icons.Outlined.Tune,if(controls)"收起桌面工具" else "展开桌面工具")}
-        AnimatedVisibility(controls&&panel==null,modifier=Modifier.align(Alignment.TopCenter),enter=fadeIn(tween(150))+slideInVertically(tween(180)){-it},exit=fadeOut(tween(120))+slideOutVertically(tween(150)){-it}){
-        Surface(Modifier.statusBarsPadding().padding(8.dp).fillMaxWidth(),color=Awr.surface,shape=Awr.shape){
+        var toolbarHeight by remember{mutableIntStateOf(0)}
+        val toolbarMotion=updateTransition(controls&&panel==null,label="desktop-toolbar")
+        val toolbarReady=controls&&panel==null&&!toolbarMotion.isRunning
+        val toolbarProgress=toolbarMotion.animateFloat(transitionSpec={tween(if(targetState)180 else 150)},label="toolbar-slide"){if(it)1f else 0f}
+        Box(Modifier.align(Alignment.TopCenter)){
+        Surface(Modifier.onSizeChanged{toolbarHeight=it.height}.graphicsLayer{translationY=-toolbarHeight*(1f-toolbarProgress.value);alpha=toolbarProgress.value}.then(if(!toolbarReady)Modifier.clearAndSetSemantics{} else Modifier).statusBarsPadding().padding(8.dp).fillMaxWidth(),color=Awr.surface,shape=Awr.shape){
             Row(Modifier.padding(4.dp),horizontalArrangement=Arrangement.SpaceEvenly){
-                IconButton(enabled=controls&&panel==null,onClick={onFullscreen(!fullscreen);interaction++}){Icon(if(fullscreen)Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,if(fullscreen)"退出全屏" else "全屏操作")}
-                IconButton(enabled=controls&&panel==null,onClick={viewport?.fit();interaction++}){Icon(Icons.Outlined.FitScreen,"适应屏幕")}
-                IconButton(enabled=controls&&panel==null,onClick={panel="keyboard"}){Icon(Icons.Outlined.Keyboard,"桌面键盘")}
-                IconButton(enabled=controls&&panel==null,onClick={scroll=!scroll;interaction++}){Icon(Icons.Outlined.SwapVert,if(scroll)"切换直接操作" else "切换滚动模式",tint=if(scroll)Awr.accent else Awr.ink)}
-                IconButton(enabled=controls&&panel==null,onClick={panel="quality"}){Icon(Icons.Outlined.HighQuality,"画质与分辨率")}
+                IconButton(enabled=toolbarReady,onClick={onFullscreen(!fullscreen);interaction++}){Icon(if(fullscreen)Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,if(fullscreen)"退出全屏" else "全屏操作")}
+                IconButton(enabled=toolbarReady,onClick={viewport?.fit();interaction++}){Icon(Icons.Outlined.FitScreen,"适应屏幕")}
+                IconButton(enabled=toolbarReady&&stream.inputReady,onClick={panel="keyboard"}){Icon(Icons.Outlined.Keyboard,"桌面键盘")}
+                IconButton(enabled=toolbarReady,onClick={scroll=!scroll;interaction++}){Icon(Icons.Outlined.SwapVert,if(scroll)"切换直接操作" else "切换滚动模式",tint=if(scroll)Awr.accent else Awr.ink)}
+                IconButton(enabled=toolbarReady,onClick={panel="quality"}){Icon(Icons.Outlined.HighQuality,"画质与分辨率")}
             }
-        }}
-        AwrSheet(panel!=null,{panel=null}){
+        }
+        }
+        AwrSheet(panel!=null,{panel=null},retainContent=true){
             Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                if(panel=="keyboard"){
+                val activePanel=panel ?: retainedPanel
+                if(activePanel=="keyboard"){
                     var text by rememberSaveable{mutableStateOf("")}
                     Text("电脑原始输入",style=MaterialTheme.typography.titleLarge)
                     Text("文字发送到当前桌面的焦点。任务输入请先确认电脑原始输入框。")
                     OutlinedTextField(text,{text=it},Modifier.fillMaxWidth(),label={Text("输入电脑文字")},maxLines=5)
-                    Action("填入电脑当前焦点",Modifier.fillMaxWidth(),text.isNotBlank()){stream.paste(text)}
+                    Action("填入电脑当前焦点",Modifier.fillMaxWidth(),text.isNotBlank()&&stream.inputReady){stream.paste(text)}
                     listOf(listOf("Esc" to 0xff1b,"Tab" to 0xff09,"Enter" to 0xff0d),listOf("←" to 0xff51,"↑" to 0xff52,"↓" to 0xff54,"→" to 0xff53)).forEach {keys->
                         Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)){keys.forEach{(label,code)->Action(label,Modifier.weight(1f).fillMaxHeight()){stream.press(code)}}}
                     }
@@ -104,7 +128,7 @@ import org.json.JSONObject
                     Action("Ctrl + V",Modifier.fillMaxWidth()){stream.chord(0xffe3,118)}
                     Action("Alt + Tab",Modifier.fillMaxWidth()){stream.chord(0xffe9,0xff09)}
                     Notice(state.error)
-                }else if(panel=="quality"){
+                }else if(activePanel=="quality"){
                     Text("画质与显示",style=MaterialTheme.typography.titleLarge)
                     Text("${if(state.nativeVideo)"原生视频" else "兼容画面"}：${state.width} × ${state.height}")
                     if(state.nativeVideo)Text("视频编码：${state.videoWidth} × ${state.videoHeight}")

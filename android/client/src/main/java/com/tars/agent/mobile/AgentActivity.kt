@@ -185,23 +185,40 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 @Composable private fun ProviderPanel(phone: PhoneTasks) {
     val state by phone.state.collectAsStateWithLifecycle()
     var kind by remember { mutableStateOf("deepseek") };var model by remember { mutableStateOf("deepseek-flash") };var key by remember { mutableStateOf("") }
+    var thinking by remember{mutableStateOf("default")};var effort by remember{mutableStateOf("default")}
+    LaunchedEffect(kind,state.profiles){state.profiles.firstOrNull{it.optString("id")==kind}?.let{
+        model=it.optString("model",model);thinking=it.optString("thinking","default");effort=it.optString("effort","default")
+    }}
     Text("手机独立模型与 Key",style=MaterialTheme.typography.titleLarge)
     Text("密钥在手机独立加密保存，不发送到开发机。")
     if(LocalDensity.current.fontScale>1.3f){
         Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Action("DeepSeek",Modifier.fillMaxWidth()){kind="deepseek";model="deepseek-flash"}
-            Action("GLM",Modifier.fillMaxWidth()){kind="glm";model="glm-5.4"}
+            Action("DeepSeek",Modifier.fillMaxWidth()){kind="deepseek";model="deepseek-flash";key="";thinking="default";effort="default"}
+            Action("GLM",Modifier.fillMaxWidth()){kind="glm";model="glm-5.4";key="";thinking="default";effort="default"}
         }
     }else Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(12.dp)){
-        Action("DeepSeek",Modifier.weight(1f).fillMaxHeight()){kind="deepseek";model="deepseek-flash"}
-        Action("GLM",Modifier.weight(1f).fillMaxHeight()){kind="glm";model="glm-5.4"}
+        Action("DeepSeek",Modifier.weight(1f).fillMaxHeight()){kind="deepseek";model="deepseek-flash";key="";thinking="default";effort="default"}
+        Action("GLM",Modifier.weight(1f).fillMaxHeight()){kind="glm";model="glm-5.4";key="";thinking="default";effort="default"}
     }
     OutlinedTextField(model,{model=it},Modifier.fillMaxWidth(),label={Text("手机模型名称")})
     OutlinedTextField(key,{key=it},Modifier.fillMaxWidth(),label={Text("手机 API Key")},visualTransformation=PasswordVisualTransformation())
-    Action("保存手机 Key",Modifier.fillMaxWidth(),!state.busy){phone.save(kind,model,key)}
-    Action("验证手机直连",Modifier.fillMaxWidth(),!state.busy){phone.verify(kind,model,key)}
+    Text(if(kind=="deepseek")"直连 api.deepseek.com" else "直连智谱通用 API；Coding Plan 套餐不适用于此独立客户端",style=MaterialTheme.typography.bodySmall)
+    Text("思考模式",style=MaterialTheme.typography.titleSmall)
+    ProviderOptions(listOf("default" to "模型默认","enabled" to "开启思考","disabled" to "关闭思考"),thinking){thinking=it;if(it=="disabled")effort="default"}
+    Text("推理强度",style=MaterialTheme.typography.titleSmall)
+    ProviderOptions(listOf("default" to "模型默认","low" to "轻量","high" to "增强","max" to "深入"),effort){effort=it}
+    Action("保存手机 Key",Modifier.fillMaxWidth(),!state.busy){phone.save(kind,model,key,thinking,effort)}
+    Action("验证手机直连",Modifier.fillMaxWidth(),!state.busy){phone.verify(kind,model,key,thinking,effort)}
     if(state.profiles.any{it.optString("id")==kind})Action("移除当前手机模型 Key",Modifier.fillMaxWidth(),!state.busy){phone.remove(kind)}
     Notice(state.error,state.result)
+}
+@Composable private fun ProviderOptions(options:List<Pair<String,String>>,selected:String,onSelect:(String)->Unit){
+    if(LocalDensity.current.fontScale>1.3f)Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        options.forEach{(value,label)->Action((if(selected==value)"已选 · " else "")+label,Modifier.fillMaxWidth()){onSelect(value)}}
+    }else options.chunked(2).forEach{row->Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        row.forEach{(value,label)->Action((if(selected==value)"已选 · " else "")+label,Modifier.weight(1f).fillMaxHeight()){onSelect(value)}}
+        if(row.size==1)Spacer(Modifier.weight(1f))
+    }}
 }
 @Composable private fun NewTaskPanel(remote: RemoteTasks) {
     val state by remote.state.collectAsStateWithLifecycle()

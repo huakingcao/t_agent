@@ -5,7 +5,7 @@ import {promisify} from 'node:util';
 if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true'||process.env.TARS_AUTHORIZED_TEMPORARY_NODE!=='tars-agent-acceptance-android')throw new Error('Owned isolated desktop and temporary Android authorization required');
 const run=promisify(execFile),adb='/home/tars/Android/Sdk/platform-tools/adb',device='emulator-5556',chain='TARS_PRODUCT_RELAY';
 const directory=path.join(process.cwd(),'.state','product-private-relay');await fs.mkdir(directory,{recursive:true});
-const rules=(binary,args)=>run(adb,['-s',device,'shell','su','0',binary,...args],{timeout:20000});
+const rules=(binary,args)=>run(adb,['-s',device,'shell','su','0',binary,'-w','5',...args],{timeout:20000});
 const created=[],hooks=[];let test;
 try {
  for(const binary of ['iptables','ip6tables']){
@@ -29,6 +29,8 @@ try {
  console.log('Product receiver passed actual private DERP route, native source pixels, touch and same-lease mode switching on owned emulator.');
 }finally{
  if(test?.exitCode===null){test.kill();await new Promise(resolve=>test.once('exit',resolve))}
- for(const [binary,iface] of hooks.reverse())await rules(binary,['-D','OUTPUT','-o',iface,'-j',chain]);
- for(const binary of created.reverse()){await rules(binary,['-F',chain]);await rules(binary,['-X',chain])}
+ const failures=[];
+ for(const [binary,iface] of hooks.reverse())try{await rules(binary,['-D','OUTPUT','-o',iface,'-j',chain])}catch(error){failures.push(error)}
+ for(const binary of created.reverse())for(const action of ['-F','-X'])try{await rules(binary,[action,chain])}catch(error){failures.push(error)}
+ if(failures.length)throw new AggregateError(failures,'Owned relay firewall cleanup failed');
 }

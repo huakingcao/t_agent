@@ -35,13 +35,13 @@ class PhoneTasks(context: Context, private val scope: CoroutineScope) {
         mutable.update { it.copy(profiles = data.first, sessions = data.second, selected = null, approval = null) }
     }
     fun profiles() = action { val profiles = withContext(Dispatchers.IO) { agent.profiles().objects() }; mutable.update { it.copy(profiles = profiles) } }
-    fun save(kind: String, model: String, key: String) = action {
-        withContext(Dispatchers.IO) { agent.saveProfile(kind, model, key) }
+    fun save(kind: String, model: String, key: String,thinking:String="default",effort:String="default") = action {
+        withContext(Dispatchers.IO) { agent.saveProfile(kind, model, key,thinking,effort) }
         val profiles = withContext(Dispatchers.IO) { agent.profiles().objects() }
         mutable.update { it.copy(profiles = profiles, result = "手机模型Key已独立加密保存") }
     }
-    fun verify(kind: String, model: String, key: String) = action {
-        val answer = withContext(Dispatchers.IO) { agent.verify(kind, model, key) }
+    fun verify(kind: String, model: String, key: String,thinking:String="default",effort:String="default") = action {
+        val answer = withContext(Dispatchers.IO) { agent.verify(kind, model, key,thinking,effort) }
         mutable.update { it.copy(result = "手机直连成功：${answer.optString("content")}") }
     }
     fun remove(kind: String) = action {

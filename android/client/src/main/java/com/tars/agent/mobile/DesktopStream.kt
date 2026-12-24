@@ -35,10 +35,14 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
     private var decoder: RfbDecoder? = null
     @Volatile var video:NativeVideo?=null;private set
     private var videoJob:Job?=null
+    private val videoSerial=java.util.concurrent.atomic.AtomicLong(0)
+    private var suspended=false
     private var allowNative=true
+    private var nativeCapable=false
     @Volatile private var videoFrames=0L
     @Volatile private var videoUpdateAt=0L
     var onFrame: (() -> Unit)? = null
+    val inputReady get()=decoder?.authenticated==true&&state.value.frames>0&&state.value.error==null
     val bitmap: Bitmap? get() = decoder?.bitmap
     fun paint(draw: (Bitmap) -> Unit) {val current=decoder ?: return;synchronized(current){current.bitmap?.takeUnless{it.isRecycled}?.let(draw)}}
     fun startIfIdle(){if(requestedSeq==0L)open("desktop")}
@@ -58,25 +62,26 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
                 if (current != generation) { release(granted,seq); return@launch }
                 lease = granted
                 password = result.getString("password")
-                connect(current)
+                nativeCapable=context!=null&&allowNative&&runCatching{(host.json("api/remote/media?lease=${q(granted)}") as JSONObject).optBoolean("enabled")}.getOrDefault(false)
+                if(current==generation&&!suspended)connect(current)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { if(current==generation)mutable.update { it.copy(phase = "连接失败", error = e.message) } }
         }
     }
     private suspend fun connect(current:Int){
         connections.lock()
-        try{if(current==generation)connectLocked(current)}finally{connections.unlock()}
+        try{if(current==generation&&!suspended)connectLocked(current)}finally{connections.unlock()}
     }
     private suspend fun connectLocked(current: Int) {
         val pauses = longArrayOf(0, 1000, 2000, 4000, 8000, 15000)
         for ((index, pause) in pauses.withIndex()) {
             delay(pause)
-            if (current != generation) return
+            if (current != generation||suspended) return
             stopVideo();decoder?.close()
-            mutable.update { it.copy(phase = if (index == 0) "加载实时画面…" else "正在重连（$index/5）", error = null, lease = lease) }
-            val next = RfbDecoder(host, lease!!, password, state.value.quality) { frame ->
+            mutable.update { it.copy(phase = if (index == 0) "加载实时画面…" else "正在重连（$index/5）", error = null, lease = lease,frames=0,width=0,height=0) }
+            val next = RfbDecoder(host, lease!!, password, state.value.quality,nativeCapable&&allowNative) { frame ->
                 if (current == generation) {
-                    mutable.update { it.copy(phase = if(it.nativeVideo)"原生 H.264 视频 · $task" else if(it.mediaFallback)"兼容画面 · $task" else "实时连接 · $task", width = frame.width, height = frame.height, frames = if(it.nativeVideo)it.frames else frame.frames, error = null) }
+                    mutable.update { it.copy(phase = if(it.nativeVideo)"原生 H.264 视频 · $task" else if(it.mediaFallback)"兼容画面 · $task" else if(frame.inputOnly)"准备原生视频…" else "实时连接 · $task", width = frame.width, height = frame.height, frames = if(it.nativeVideo||frame.inputOnly)it.frames else frame.frames, error = null) }
                     onFrame?.invoke()
                 }
             }
@@ -92,35 +97,51 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
         mutable.update { it.copy(phase = "连接未恢复，请重新打开当前桌面") }
     }
     private fun startVideo(current:Int,rfb:RfbDecoder){
-        if(!allowNative)return
+        if(!allowNative||!nativeCapable||suspended)return
         val app=context ?: return
         val key=lease ?: return
+        val serial=videoSerial.incrementAndGet()
+        fun ownsReceiver()=current==generation&&serial==videoSerial.get()&&!suspended
         videoJob=scope.launch {
+            var receiver:NativeVideo?=null
             try {
-                withTimeout(30000){state.first {it.width>0&&it.height>0&&it.frames>0}}
-                if(current!=generation)return@launch
-                val capability=host.json("api/remote/media?lease=${q(key)}") as JSONObject
-                if(!capability.optBoolean("enabled")||current!=generation)return@launch
-                val receiver=NativeVideo(app,host,key,state.value.quality,{current==generation}) {
-                    if(current==generation){
+                withTimeout(30000){state.first {it.width>0&&it.height>0}}
+                if(!ownsReceiver())return@launch
+                val next=NativeVideo(app,host,key,state.value.quality,::ownsReceiver) {
+                    if(ownsReceiver()){
                         rfb.pauseUpdates(true);videoFrames++
                         val now=android.os.SystemClock.elapsedRealtime()
-                        if(!state.value.nativeVideo||now-videoUpdateAt>=250){videoUpdateAt=now;mutable.update{it.copy(nativeVideo=true,frames=videoFrames,videoWidth=video?.width ?: 0,videoHeight=video?.height ?: 0,phase="原生 H.264 视频 · $task",mediaFallback=false,mediaError=null,error=null)};onFrame?.invoke()}
+                        if(!state.value.nativeVideo||now-videoUpdateAt>=250){videoUpdateAt=now;mutable.update{it.copy(nativeVideo=true,frames=videoFrames,videoWidth=receiver?.width ?: 0,videoHeight=receiver?.height ?: 0,phase="原生 H.264 视频 · $task",mediaFallback=false,mediaError=null,error=null)};onFrame?.invoke()}
                     }
                 }
-                video=receiver;onFrame?.invoke()
-                receiver.run()
+                receiver=next;video=next;onFrame?.invoke()
+                withContext(Dispatchers.IO){next.run()}
             }catch(e:CancellationException){throw e}
-            catch(e:Exception){if(current==generation){mutable.update{it.copy(nativeVideo=false,mediaFallback=true,mediaError=e.message,phase="兼容画面 · $task")};rfb.pauseUpdates(false);onFrame?.invoke()}}
-            finally {if(current==generation){video?.close();video=null;onFrame?.invoke()}}
+            catch(e:Exception){if(ownsReceiver()){mutable.update{it.copy(nativeVideo=false,mediaFallback=true,mediaError=e.message,phase="兼容画面 · $task")};rfb.pauseUpdates(false);onFrame?.invoke()}}
+            finally {
+                receiver?.close()
+                if(ownsReceiver()&&video===receiver){video=null;onFrame?.invoke()}
+            }
         }
+    }
+    /** Backgrounding retains the selected lease without replaying a chat-open request. */
+    fun suspendTransport(){
+        if(suspended)return
+        suspended=true
+        if(lease!=null){++generation;attempt?.cancel();decoder?.close();decoder=null;stopVideo()
+            mutable.update{it.copy(phase="桌面已暂停，返回后恢复",frames=0,error=null)}}
+    }
+    fun resumeTransport(){
+        if(!suspended)return
+        suspended=false
+        if(lease!=null){val current=++generation;attempt?.cancel();attempt=scope.launch{connect(current)}}
     }
     fun nativeMode(enabled:Boolean){
         allowNative=enabled;stopVideo();decoder?.pauseUpdates(false)
         if(enabled)decoder?.let{startVideo(generation,it)}
         onFrame?.invoke()
     }
-    private fun stopVideo(){videoFrames=0;videoUpdateAt=0;videoJob?.cancel();videoJob=null;video?.close();video=null;mutable.update{it.copy(nativeVideo=false,videoWidth=0,videoHeight=0,mediaFallback=false,mediaError=null)}}
+    private fun stopVideo(){videoSerial.incrementAndGet();videoFrames=0;videoUpdateAt=0;videoJob?.cancel();videoJob=null;video?.close();video=null;mutable.update{it.copy(nativeVideo=false,videoWidth=0,videoHeight=0,mediaFallback=false,mediaError=null)}}
     fun quality(value: Int) {
         require(value in 0..3)
         mutable.update { it.copy(quality = value) }
@@ -128,14 +149,15 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
         attempt?.cancel(); stopVideo();decoder?.close()
         if (lease != null) attempt = scope.launch { connect(current) }
     }
-    fun pointer(x: Int, y: Int, mask: Int) { decoder?.pointer(x, y, mask) }
-    fun key(code: Int, down: Boolean) { decoder?.key(code, down) }
+    fun pointer(x:Int,y:Int,mask:Int){if(decoder?.authenticated==true&&(mask==0||inputReady))decoder?.pointer(x,y,mask)}
+    fun key(code:Int,down:Boolean){if(decoder?.authenticated!=true||down&&!inputReady){if(down)mutable.update{it.copy(error="请等待桌面画面连接完成")};return};decoder?.key(code,down)}
     fun press(code: Int) { key(code, true); key(code, false) }
     fun chord(modifier:Int,code:Int){key(modifier,true);try{press(code)}finally{key(modifier,false)}}
     fun paste(text: String):Job {
         val current=generation;val target=task;val capturedLease=lease
         return scope.launch {
         try {
+            if(current!=generation||!inputReady)throw IOException("请等待当前桌面画面连接完成")
             val result = host.json("api/remote/text", JSONObject().put("lease", capturedLease ?: throw IOException("请先连接当前桌面")).put("text", text)) as JSONObject
             require(result.optString("threadId") == target) { "输入会话目标不一致" }
             if(current==generation)mutable.update { it.copy(error = null, phase = "文字已填入电脑原始输入框") }
@@ -144,7 +166,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
         }
     }
     suspend fun resolutions() = host.json("api/desktop/display") as JSONObject
-    suspend fun resolution(mode: JSONObject) = host.json("api/desktop/display", mode) as JSONObject
+    suspend fun resolution(mode:JSONObject):JSONObject {val result=host.json("api/desktop/display",mode) as JSONObject;decoder?.refreshGeometry();return result}
     suspend fun confirmResolution(id: String) = host.json("api/desktop/display/confirm", JSONObject().put("id", id))
     private suspend fun release(value: String?,seq:Long) { runCatching { withTimeout(5000){
         val request=JSONObject().put("controllerId",controllerId).put("seq",seq)
@@ -161,17 +183,19 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
 
 /** Streaming binary RFB implementation; no screenshot HTTP loop, no old client dependency. */
 internal class RfbDecoder(private val host: HostGateway, private val lease: String, private val password: String,
-    private val quality: Int, private val notifyFrame: (RfbDecoder) -> Unit) : AutoCloseable {
+    private val quality: Int, initiallyInputOnly:Boolean=false, private val notifyFrame: (RfbDecoder) -> Unit) : AutoCloseable {
     private val incoming = ArrayBlockingQueue<ByteArray>(1024)
     private val incomingBytes=java.util.concurrent.atomic.AtomicLong(0)
     private val ended = AtomicBoolean(false)
-    @Volatile private var paused=false
+    @Volatile private var paused=initiallyInputOnly
+    val inputOnly get()=paused
     @Synchronized fun pauseUpdates(value:Boolean){val previous=paused;if(previous==value)return;paused=value
         socket?.send(JSONObject().put("type","native-video").put("active",value).toString())
-        if(previous&&!value&&!ended.get()&&width>0)request(true)}
+        if(previous&&!value&&!ended.get()&&width>0)request(false)}
     private var socket: WebSocket? = null
     @Volatile private var error: String? = null
     @Volatile var bitmap: Bitmap? = null; private set
+    @Volatile var authenticated=false;private set
     var width = 0; private set
     var height = 0; private set
     var frames = 0L; private set
@@ -190,7 +214,7 @@ internal class RfbDecoder(private val host: HostGateway, private val lease: Stri
             while (position == buffer.size) {
                 if (ended.get()) throw EOFException(error ?: "远程连接已关闭")
                 val received=incoming.poll(if(paused)1 else 35, TimeUnit.SECONDS)
-                if(received==null){if(paused)continue;throw IOException("桌面连接超时")}
+                if(received==null){if(paused){val now=android.os.SystemClock.elapsedRealtime();if(now-geometryAt>=5000){geometryAt=now;requestGeometry()};continue};throw IOException("桌面连接超时")}
                 incomingBytes.addAndGet(-received.size.toLong())
                 buffer = received
                 position = 0
@@ -212,8 +236,8 @@ internal class RfbDecoder(private val host: HostGateway, private val lease: Stri
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { ended.set(true); incoming.offer(ByteArray(0)) }
         })
         try {
-            handshake()
-            request(false)
+            handshake();authenticated=true;notifyFrame(this)
+            if(paused){socket?.send(JSONObject().put("type","native-video").put("active",true).toString());requestGeometry()}else request(false)
             while (!ended.get()) when (input.readUnsignedByte()) {
                 0 -> update()
                 2 -> Unit // Bell.
@@ -262,6 +286,9 @@ internal class RfbDecoder(private val host: HostGateway, private val lease: Stri
         width = w; height = h; pixels = IntArray(w * h)
         synchronized(this) { bitmap?.recycle(); bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }
     }
+    fun refreshGeometry(){if(width>0&&!ended.get()){if(paused)requestGeometry()else request(false)}}
+    private fun requestGeometry()=send{writeByte(3);writeByte(0);writeShort(0);writeShort(0);writeShort(1);writeShort(1)}
+    private var geometryAt=0L
     private fun request(incremental: Boolean) = send { writeByte(3); writeByte(if (incremental) 1 else 0); writeShort(0); writeShort(0); writeShort(width); writeShort(height) }
     private fun pixel(stream: DataInputStream): Int {
         var value = stream.readUnsignedByte() or (stream.readUnsignedByte() shl 8)
@@ -325,7 +352,7 @@ internal class RfbDecoder(private val host: HostGateway, private val lease: Stri
                 if (fastSamples >= 12) { interval = maxOf(33, interval - 16); fastSamples = 0 }
             }
         }
-        if(!paused){Thread.sleep(interval); request(true)}
+        if(!paused){Thread.sleep(interval);request(true)}
     }
     private val pressedKeys=mutableSetOf<Int>()
     private var pointerX=0;private var pointerY=0;private var pointerMask=0

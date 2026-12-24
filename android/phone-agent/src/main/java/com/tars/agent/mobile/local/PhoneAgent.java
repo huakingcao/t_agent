@@ -10,6 +10,8 @@ public final class PhoneAgent {
  public PhoneAgent(Context context){this.context=context.getApplicationContext();engine=LocalAgentEngine.get(context);}
  public JSONArray profiles()throws Exception{return engine.providers.publicProfiles();}
  public JSONObject saveProfile(String kind,String model,String key)throws Exception{return engine.providers.save(kind,model,key.isEmpty()?engine.providers.get(kind).getString("key"):key);}
+ public JSONObject saveProfile(String kind,String model,String key,String thinking,String effort)throws Exception{return engine.providers.save(kind,model,key.isEmpty()?engine.providers.get(kind).getString("key"):key,thinking,effort);}
+ public JSONObject verify(String kind,String model,String key,String thinking,String effort)throws Exception{return new LocalModelApi().complete(new JSONObject().put("kind",kind).put("model",model).put("key",key.isEmpty()?engine.providers.get(kind).getString("key"):key).put("thinking",thinking).put("effort",effort),new JSONArray().put(new JSONObject().put("role","user").put("content","Reply OK.")),null,d->{});}
  public void removeProfile(String id)throws Exception{engine.providers.remove(id);}
  public JSONObject verify(String kind,String model,String key)throws Exception{return new LocalModelApi().complete(new JSONObject().put("kind",kind).put("model",model).put("key",key.isEmpty()?engine.providers.get(kind).getString("key"):key),new JSONArray().put(new JSONObject().put("role","user").put("content","Reply OK.")),null,d->{});}
  public JSONArray sessions()throws Exception{return engine.list();}

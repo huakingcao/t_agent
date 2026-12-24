@@ -14,6 +14,7 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
     private val holder get()=surface.holder
     private var renderer:org.webrtc.SurfaceViewRenderer?=null
     private var native:NativeVideo?=null
+    private var videoBounds:DesktopBounds?=null
     private val ui=Handler(android.os.Looper.getMainLooper())
     private val geometry = DesktopGeometry()
     private val geometryLock = Any()
@@ -25,6 +26,8 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
     @Volatile private var stream: DesktopStream? = null
     var onInteraction: () -> Unit = {}
     var scrollMode = false
+    private val heldKeys=mutableMapOf<Pair<Int,Int>,Int>()
+    private fun releaseKeys(){for(code in heldKeys.values)stream?.key(code,false);heldKeys.clear()}
     private var pointerDown = false
     private var multiTouch = false
     private var moved = false
@@ -48,10 +51,10 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
             requestFrame();return true
         }
     })
-    init {setBackgroundColor(Color.rgb(20,27,38));addView(surface,LayoutParams(-1,-1));holder.addCallback(this);isFocusable=true;contentDescription="远程桌面画面，单击、双击、拖动；长按右键，双指缩放和平移"}
+    init {setBackgroundColor(Color.rgb(20,27,38));addView(surface,LayoutParams(-1,-1));holder.addCallback(this);isFocusable=true;isFocusableInTouchMode=true;contentDescription="远程桌面画面，单击、双击、拖动；长按右键，双指缩放和平移"}
     fun bind(value:DesktopStream){
         if(stream===value)return
-        stream?.onFrame=null;releasePointer();stream=value
+        stream?.onFrame=null;releasePointer();releaseKeys();stream=value
         value.onFrame={requestFrame()};requestFrame()
     }
     fun fit(){synchronized(geometryLock){geometry.reset()};requestFrame()}
@@ -60,7 +63,11 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
     private fun click(x:Float,y:Float,mask:Int){pointer(x,y,mask);pointer(x,y,0)}
     private fun releasePointer(){if(pointerDown){stream?.pointer(lastRemote.x.toInt(),lastRemote.y.toInt(),0);pointerDown=false}}
     override fun onTouchEvent(event:MotionEvent):Boolean {
-        onInteraction()
+        onInteraction();requestFocus()
+        if(stream?.inputReady!=true){releasePointer();return true}
+        if(event.isFromSource(InputDevice.SOURCE_MOUSE)){
+            return mouse(event)
+        }
         when(event.actionMasked){
             MotionEvent.ACTION_DOWN->{releasePointer();down=DesktopPoint(event.x,event.y);last=down;moved=false;multiTouch=false;fingersReleased=false;wheel=0f
                 revision=synchronized(geometryLock){geometry.revision}}
@@ -91,6 +98,68 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
         }
         return true
     }
+    private fun mouse(event:MotionEvent):Boolean {
+        if(event.actionMasked==MotionEvent.ACTION_UP||event.actionMasked==MotionEvent.ACTION_CANCEL||event.actionMasked==MotionEvent.ACTION_BUTTON_RELEASE&&event.buttonState==0){releasePointer();return true}
+        val source=synchronized(geometryLock){geometry.sourceAt(DesktopPoint(event.x,event.y))} ?: return true
+        lastRemote=source
+        val mask=(if(event.buttonState and MotionEvent.BUTTON_PRIMARY!=0)1 else 0) or
+            (if(event.buttonState and MotionEvent.BUTTON_TERTIARY!=0)2 else 0) or
+            (if(event.buttonState and MotionEvent.BUTTON_SECONDARY!=0)4 else 0)
+        when(event.actionMasked){
+            MotionEvent.ACTION_SCROLL->{
+                fun wheel(amount:Float,positive:Int,negative:Int){if(amount.isFinite())repeat(kotlin.math.abs(amount).toInt().coerceIn(0,8)){
+                    stream?.pointer(source.x.toInt(),source.y.toInt(),if(amount>0)positive else negative);stream?.pointer(source.x.toInt(),source.y.toInt(),0)}}
+                wheel(event.getAxisValue(MotionEvent.AXIS_VSCROLL),8,16);wheel(event.getAxisValue(MotionEvent.AXIS_HSCROLL),64,32)
+            }
+            MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_UP->{stream?.pointer(source.x.toInt(),source.y.toInt(),0);pointerDown=false}
+            else->{stream?.pointer(source.x.toInt(),source.y.toInt(),mask);pointerDown=mask!=0}
+        }
+        return true
+    }
+    override fun onGenericMotionEvent(event:MotionEvent):Boolean {
+        if(event.isFromSource(InputDevice.SOURCE_MOUSE)){onInteraction();if(stream?.inputReady!=true){releasePointer();return true};return mouse(event)}
+        return super.onGenericMotionEvent(event)
+    }
+    private fun remoteKey(event:KeyEvent):Int?=when(event.keyCode){
+        KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_NUMPAD_ENTER->0xff0d
+        KeyEvent.KEYCODE_TAB->0xff09
+        KeyEvent.KEYCODE_DEL->0xff08
+        KeyEvent.KEYCODE_FORWARD_DEL->0xffff
+        KeyEvent.KEYCODE_ESCAPE->0xff1b
+        KeyEvent.KEYCODE_DPAD_LEFT->0xff51
+        KeyEvent.KEYCODE_DPAD_UP->0xff52
+        KeyEvent.KEYCODE_DPAD_RIGHT->0xff53
+        KeyEvent.KEYCODE_DPAD_DOWN->0xff54
+        KeyEvent.KEYCODE_MOVE_HOME->0xff50
+        KeyEvent.KEYCODE_MOVE_END->0xff57
+        KeyEvent.KEYCODE_PAGE_UP->0xff55
+        KeyEvent.KEYCODE_PAGE_DOWN->0xff56
+        KeyEvent.KEYCODE_SHIFT_LEFT->0xffe1
+        KeyEvent.KEYCODE_SHIFT_RIGHT->0xffe2
+        KeyEvent.KEYCODE_CTRL_LEFT->0xffe3
+        KeyEvent.KEYCODE_CTRL_RIGHT->0xffe4
+        KeyEvent.KEYCODE_ALT_LEFT->0xffe9
+        KeyEvent.KEYCODE_ALT_RIGHT->0xffea
+        in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12->0xffbe+event.keyCode-KeyEvent.KEYCODE_F1
+        in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z->'a'.code+event.keyCode-KeyEvent.KEYCODE_A
+        KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_VOLUME_UP,KeyEvent.KEYCODE_VOLUME_DOWN->null
+        else->event.getUnicodeChar(event.metaState and KeyEvent.META_CTRL_MASK.inv() and KeyEvent.META_ALT_MASK.inv())
+            .takeIf{it>=32&&it<=0x10ffff}?.let{if(it<=255)it else 0x01000000 or it}
+    }
+    override fun onKeyDown(code:Int,event:KeyEvent):Boolean {
+        if(stream?.inputReady!=true)return true
+        val identity=event.deviceId to code
+        val value=heldKeys[identity] ?: remoteKey(event) ?: return super.onKeyDown(code,event)
+        if(!heldKeys.containsKey(identity)){heldKeys[identity]=value;onInteraction();stream?.key(value,true)}
+        return true
+    }
+    override fun onKeyUp(code:Int,event:KeyEvent):Boolean {
+        val value=heldKeys.remove(event.deviceId to code) ?: remoteKey(event) ?: return super.onKeyUp(code,event)
+        stream?.key(value,false);return true
+    }
+    override fun onFocusChanged(gainFocus:Boolean,direction:Int,previouslyFocusedRect:Rect?){
+        super.onFocusChanged(gainFocus,direction,previouslyFocusedRect);if(!gainFocus){releasePointer();releaseKeys()}
+    }
     private fun centroid(event:MotionEvent):DesktopPoint {var x=0f;var y=0f;for(i in 0 until event.pointerCount){x+=event.getX(i);y+=event.getY(i)};return DesktopPoint(x/event.pointerCount,y/event.pointerCount)}
     private fun updateVideo(){
         if(disposed.get())return
@@ -98,7 +167,7 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
         val next=value.video
         if(native!==next){
             renderer?.let {old->native?.removeSink(old);old.release();removeView(old)}
-            renderer=null;native=next
+            renderer=null;native=next;videoBounds=null
             if(next!=null){renderer=org.webrtc.SurfaceViewRenderer(context).also {view->
                 view.init(next.egl.eglBaseContext,null);view.setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
                 view.setEnableHardwareScaler(true);addView(view,LayoutParams(-1,-1));next.addSink(view)
@@ -109,8 +178,15 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
         renderer?.visibility=if(active)View.VISIBLE else View.INVISIBLE
         if(active&&width>0&&height>0&&value.state.value.width>0){
             synchronized(geometryLock){geometry.configure(value.state.value.width,value.state.value.height,width,height)}
-            requestLayout()
+            val bounds=synchronized(geometryLock){geometry.bounds}
+            if(videoBounds!=bounds){videoBounds=bounds;requestLayout()}
         }
+    }
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){
+        super.onSizeChanged(w,h,oldw,oldh);releasePointer();videoBounds=null
+        val state=stream?.state?.value
+        if(w>0&&h>0&&state!=null&&state.width>0&&state.height>0)synchronized(geometryLock){geometry.configure(state.width,state.height,w,h)}
+        requestFrame()
     }
     override fun onLayout(changed:Boolean,left:Int,top:Int,right:Int,bottom:Int){
         surface.layout(0,0,width,height)
@@ -141,5 +217,5 @@ class DesktopViewport(context: Context) : android.widget.FrameLayout(context), S
     override fun surfaceCreated(holder:SurfaceHolder){ready=true;requestFrame()}
     override fun surfaceChanged(holder:SurfaceHolder,format:Int,width:Int,height:Int){releasePointer();requestFrame()}
     override fun surfaceDestroyed(holder:SurfaceHolder){ready=false;releasePointer()}
-    fun dispose(){if(!disposed.compareAndSet(false,true))return;releasePointer();stream?.onFrame=null;stream=null;ready=false;handler.removeCallbacksAndMessages(null);producer.quitSafely();ui.removeCallbacks(videoUpdate);renderer?.let{native?.removeSink(it);it.release()};renderer=null;native=null}
+    fun dispose(){if(!disposed.compareAndSet(false,true))return;releasePointer();releaseKeys();stream?.onFrame=null;stream=null;ready=false;handler.removeCallbacksAndMessages(null);producer.quitSafely();ui.removeCallbacks(videoUpdate);renderer?.let{native?.removeSink(it);it.release()};renderer=null;native=null}
 }

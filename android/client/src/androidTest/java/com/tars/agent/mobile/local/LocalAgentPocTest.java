@@ -82,6 +82,31 @@ public class LocalAgentPocTest {
    JSONObject sent=new JSONObject(observed[0].sent.toString("UTF-8"));assertTrue(sent.getBoolean("stream"));assertEquals(5,sent.getJSONArray("tools").length());
   }
  }
+ @Test public void officialThinkingOptionsAndPreservedToolTurns()throws Exception{
+  for(String kind:new String[]{"deepseek","glm"}){
+   JSONObject profile=engine.providers.save(kind,kind.equals("glm")?"glm-5.4":"deepseek-v4-pro","PHONE_OPTIONS_TEST_SECRET","enabled","high");
+   assertEquals("high",engine.providers.get(kind).getString("effort"));
+   assertFalse(profile.toString().contains("PHONE_OPTIONS_TEST_SECRET"));
+   Connection[] observed={null};
+   LocalModelApi api=new LocalModelApi(){HttpURLConnection connect(URL url){return observed[0]=new Connection(url,"data: [DONE]\n",200);}};
+   JSONArray messages=new JSONArray().put(new JSONObject().put("role","assistant").put("content","").put("reasoning_content","original reasoning verbatim").put("tool_calls",new JSONArray()))
+       .put(new JSONObject().put("role","tool").put("tool_call_id","call1").put("content","file result"));
+   // An empty response is intentionally rejected after the complete request has been captured.
+   rejects(()->api.complete(engine.providers.get(kind),messages,LocalAgentEngine.toolSpecs(),d->{}));
+   JSONObject sent=new JSONObject(observed[0].sent.toString("UTF-8"));
+   assertEquals("enabled",sent.getJSONObject("thinking").getString("type"));assertEquals("high",sent.getString("reasoning_effort"));
+   assertEquals("original reasoning verbatim",sent.getJSONArray("messages").getJSONObject(0).getString("reasoning_content"));
+   if(kind.equals("glm"))assertFalse(sent.getJSONObject("thinking").getBoolean("clear_thinking"));
+   else assertFalse(sent.getJSONObject("thinking").has("clear_thinking"));
+  }
+  rejects(()->engine.providers.save("glm","glm-5.4","key","disabled","default"));
+  rejects(()->engine.providers.save("glm","glm-4.7","key","enabled","high"));
+  rejects(()->engine.providers.save("deepseek","deepseek-flash","key","disabled","high"));
+  rejects(()->engine.providers.save("deepseek","deepseek-flash","key","enabled","invalid"));
+  engine.providers.save("deepseek","deepseek-flash","key","disabled","default");
+  engine.providers.save("deepseek","deepseek-flash","changed-key");
+  assertEquals("disabled",engine.providers.get("deepseek").getString("thinking"));
+ }
  @Test public void fragmentedToolsAndConnectionErrorsRemainActionable()throws Exception{
   String a=event(new JSONObject().put("tool_calls",new JSONArray().put(new JSONObject().put("index",0).put("id","call_phone").put("function",new JSONObject().put("name","write_").put("arguments","{\"path\":\"")))));
   String b=event(new JSONObject().put("tool_calls",new JSONArray().put(new JSONObject().put("index",0).put("function",new JSONObject().put("name","file").put("arguments","test.txt\",\"text\":\"ok\"}")))));
@@ -102,7 +127,7 @@ public class LocalAgentPocTest {
   LocalAgentEngine.testFactory=()->new LocalModelApi(){JSONObject complete(JSONObject profile,JSONArray messages,JSONArray tools,Delta callback)throws Exception{
    JSONObject answer=new JSONObject().put("role","assistant").put("content","").put("reasoning_content","phone reasoning");
    if(count.incrementAndGet()==1)answer.put("tool_calls",new JSONArray().put(new JSONObject().put("id","write1").put("type","function").put("function",new JSONObject().put("name","write_file").put("arguments",new JSONObject().put("path",filename).put("text","phone executed").toString()))));
-   else{assertEquals("tool",messages.getJSONObject(messages.length()-1).getString("role"));answer.put("content","done locally");}
+   else{assertEquals("phone reasoning",messages.getJSONObject(messages.length()-2).getString("reasoning_content"));assertEquals("tool",messages.getJSONObject(messages.length()-1).getString("role"));answer.put("content","done locally");}
    callback.changed(answer);return answer;
   }};
   JSONObject s=session("full");String id=s.getString("id"),request=UUID.randomUUID().toString();engine.enqueue(id,"write local file",request);engine.execute(id);engine.execute(id);

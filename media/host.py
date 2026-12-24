@@ -5,6 +5,7 @@ import ipaddress
 import os
 import time
 import uuid
+import sys
 from fractions import Fraction
 from aiohttp import web
 from aiortc import RTCConfiguration, RTCBundlePolicy, RTCPeerConnection, RTCSessionDescription, RTCRtpSender, VideoStreamTrack
@@ -13,6 +14,7 @@ from av import VideoFrame
 import aiortc.codecs.h264
 import mss
 from dtls_compat import install
+from quality import QualityPolicy
 
 install()
 aiortc.codecs.h264.PACKET_MAX = 1100
@@ -38,7 +40,7 @@ async def authentication(request, handler):
     return await handler(request)
 
 def capture(max_width, max_height):
-    with mss.mss() as screen:
+    with mss.mss(with_cursor=sys.platform.startswith("linux")) as screen:
         monitor = screen.monitors[1]
         if monitor["width"] * monitor["height"] > 16 * 1024 * 1024:
             raise ValueError("Display exceeds media capture limit")
@@ -53,7 +55,9 @@ def capture(max_width, max_height):
 class DesktopVideo(VideoStreamTrack):
     def __init__(self, quality):
         super().__init__()
-        self.width, self.height, self.fps = [(1280,720,24),(1920,1080,24),(1280,720,20),(854,480,12)][quality]
+        self.policy = QualityPolicy(quality, time.monotonic())
+        self.sender = None
+        self.feedback_at = 0
         self.start = None
         self.next_at = 0
 
@@ -63,8 +67,15 @@ class DesktopVideo(VideoStreamTrack):
         stamp = loop.time()
         if self.start is None:
             self.start = stamp
-        self.next_at = stamp + 1/self.fps
-        frame = await asyncio.to_thread(capture, self.width, self.height)
+        if self.sender and not self.policy.quality and stamp - self.feedback_at >= 2:
+            self.feedback_at = stamp
+            stats = await self.sender.getStats()
+            for report in stats.values():
+                if report.type == "remote-inbound-rtp" and report.kind == "video":
+                    self.policy.sample(report.timestamp, report.fractionLost / 256, report.roundTripTime, stamp)
+        width, height, fps = self.policy.preset
+        self.next_at = stamp + 1/fps
+        frame = await asyncio.to_thread(capture, width, height)
         frame.pts, frame.time_base = int((stamp-self.start)*90000), Fraction(1,90000)
         return frame
 
@@ -100,7 +111,9 @@ async def offer(request):
             await close_peer(peer_id)
     try:
         async with asyncio.timeout(20):
-            sender = peer.addTrack(DesktopVideo(quality))
+            track = DesktopVideo(quality)
+            sender = peer.addTrack(track)
+            track.sender = sender
             codecs = [c for c in RTCRtpSender.getCapabilities("video").codecs if c.mimeType == "video/H264"]
             for transceiver in peer.getTransceivers():
                 if transceiver.sender == sender:

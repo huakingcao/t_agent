@@ -20,6 +20,8 @@ jobs:
           python-version: '3.12'
       - run: npm ci
       - run: npm test
+      - name: Verify receiver quality hysteresis
+        run: python media/test_quality.py
       - name: Verify new desktop core adapters
         run: node --test desktop/tests/*.test.mjs
       - uses: actions/setup-go@v5

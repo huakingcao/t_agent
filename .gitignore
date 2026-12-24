@@ -53,3 +53,5 @@ android/.kotlin/
 desktop/dist/
 __pycache__/
 *.pyc
+
+!docs/phone-provider-protocol.md

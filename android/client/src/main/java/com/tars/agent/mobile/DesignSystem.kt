@@ -13,6 +13,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -61,7 +63,9 @@ object Awr {
 }
 
 /** All product sheets stay in the Activity compositor; no platform Dialog window. */
-@Composable fun AwrSheet(visible:Boolean,onDismiss:()->Unit,content:@Composable ()->Unit){
+@Composable fun AwrSheet(visible:Boolean,onDismiss:()->Unit,retainContent:Boolean=false,content:@Composable ()->Unit){
+    if(retainContent){PersistentAwrSheet(visible,onDismiss,content);return}
+
     AnimatedVisibility(visible=visible,enter=EnterTransition.None,exit=ExitTransition.None,modifier=Modifier.fillMaxSize()){
         // Animate the solid scrim at draw time, not the alpha of the entire full-screen hierarchy.
         // Full-window fading would allocate an offscreen layer containing both video and all controls.
@@ -74,5 +78,22 @@ object Awr {
                 content()
             }
         }
+    }
+}
+
+/** Desktop sheets reuse their measured text/control tree, avoiding allocation bursts over live video. */
+@Composable private fun PersistentAwrSheet(visible:Boolean,onDismiss:()->Unit,content:@Composable ()->Unit){
+    val motion=updateTransition(visible,label="retained-sheet")
+    val offset=motion.animateFloat(transitionSpec={if(targetState)spring(dampingRatio=0.9f,stiffness=500f)else tween(180)},label="sheet-slide"){if(it)0f else 1f}
+    val shade=motion.animateFloat(transitionSpec={tween(180)},label="sheet-scrim"){if(it)0.32f else 0f}
+    var sheetHeight by remember{mutableIntStateOf(0)}
+    BoxWithConstraints(Modifier.fillMaxSize().then(if(!visible)Modifier.clearAndSetSemantics{} else Modifier)){
+        if(motion.currentState||motion.targetState)Box(Modifier.fillMaxSize().graphicsLayer{alpha=shade.value}.background(Color.Black)
+            .semantics{contentDescription="关闭操作面板"}.clickable(enabled=visible,onClick=onDismiss))
+        Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max=maxHeight*0.9f).imePadding()
+            .onSizeChanged{sheetHeight=it.height}.graphicsLayer{
+                translationY=offset.value*sheetHeight
+                alpha=if(motion.currentState||motion.targetState)1f else 0f
+            },color=Awr.surface,shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),shadowElevation=2.dp){content()}
     }
 }
