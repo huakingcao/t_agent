@@ -227,3 +227,13 @@ Windows 图形更新新增独立 SYSTEM 任务交接、受保护收据、UI 交�
 合法签名候选更新初次因已暂停 VM 时钟滞后十四分钟被拒绝；仅校准自有 VM，未放松签名时间校验。复测完成真实 SYSTEM 更新、原用户 GUI 重启、配置/身份保留、实际服务认证及两个临时任务清理。日志 `.state/windows-vm/verify-handoff-positive-clock-retry.log`。候选归档为旧 `5aeb890` CI 包加当前核心/辅助源码与独立测试策略，SHA256 `8b6f3497473cfdf41224fa42b954b6e452c3f076b99ff3acb7267a2c6ee44390`，429073174 字节。该结果不是当前 main.mjs 精确包的完整 UAC 图形验收，也不覆盖最新开机触发和状态重开全部场景。
 
 更新后 Windows 网络身份/证书继续保持，实际 HTTPS readiness 通过。Android 内嵌 VPN → Windows HTTPS 配对/停止重启再次通过，13.393 秒，记录 `.state/windows-vm/android-windows-after-signed-handoff.log`。发布锁保留；剩余严格流畅度、最终包跨平台/图形/媒体/实际 Windows Codex 及测试设备清理继续。
+
+## 精确网络修复包与后续交互实验
+
+`aaf0b8d` 完整 Windows CI 产物已下载，对 46 个安装/服务/适配器源文件按 Git EOL 规则逐字节核对一致。传输 ZIP 为 471636377 字节，SHA256 `90a113d1579579a61e289b6294719a0db7349ba5cfaa2a0361e23de93bff91eb`。该精确包在自有 Windows VM 实际安装并认证就绪，身份/配置保持；安装模块实际 HTTPS readiness 通过，Android 内嵌 VPN 的证书校验、配对、停止重启再次通过，12.775 秒。日志 `.state/windows-vm/exact-aaf0b8d-update.log`、`exact-aaf0b8d-private-https.log`、`exact-aaf0b8d-android-network.log`。安装后核心来自该 CI 产物，不再混入此前交叉构建候选核心。
+
+Windows 更新交接提交 `d1e8092` 的 Linux / Windows CI `51711728506` 均通过，完整 Windows 包正在下载。这不是更新交接最后精确包的实际验收。
+
+视频 RGBX_8888 缓冲区匹配实验 `e68207db-3c8b-4d62-93b0-29dfe328a432` 未通过：P95 22.050069 ms、P99 34.529561 ms、长帧 1.6791044776119404%、丢失回调 0。126055 ms 耐久实际呈现 28.93975 fps，无五秒冻结/原生模式丢失，峰值 PSS 135904 KiB。候选已撤回，证据 `.state/rgbx-product-native-*`。基准源码重建/安装后已再次完成上述真实 Android 网络专项。
+
+下一项候选使用真实 Activity FrameMetrics 完成通知协调视频提交，有界八毫秒等待与最新一帧队列；保持视频、原动画和全部门槛。它仍在构建/验收，不计入已通过实现或发布结果。两台自有 VM 在性能运行前暂停，避免引入 VM 负载。发布锁继续保留。
