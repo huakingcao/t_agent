@@ -112,11 +112,13 @@ class NativeVideoPerformanceTest {
             recording.set(true)
             android.os.Trace.beginAsyncSection("Tars eight physical sheet cycles",1)
             val begin=android.os.SystemClock.elapsedRealtime();val frames=stream.state.value.frames
+            val presentedAtStart=desktopViewport!!.renderedVideoFrames
             repeat(8){cycle()}
             recording.set(false)
             android.os.Trace.endAsyncSection("Tars eight physical sheet cycles",1)
             val duration=android.os.SystemClock.elapsedRealtime()-begin
             val fps=(stream.state.value.frames-frames)*1000.0/duration
+            val presentedFps=(desktopViewport!!.renderedVideoFrames-presentedAtStart)*1000.0/duration
             val second=instrumentation.uiAutomation.takeScreenshot()
             var changing=0
             for(y in 274..326 step 2)for(x in 274..326 step 2){val p=point(x,y);if(first.getPixel(p.x,p.y)!=second.getPixel(p.x,p.y))changing++}
@@ -141,12 +143,13 @@ class NativeVideoPerformanceTest {
             File(context.filesDir,"product-native-video-gfx.txt").writeText(graphics)
             File(context.filesDir,"product-native-video-framestats.txt").writeText(shell("dumpsys gfxinfo com.tars.agentremote framestats"))
             File(context.filesDir,"product-native-video-performance.json").writeText(JSONObject().put("runId",acceptanceRunId).put("p50",p50).put("p95",p95)
-                .put("p99",p99).put("jankyPercent",jank).put("decodedFps",fps).put("changingCompositorPixels",changing)
+                .put("p99",p99).put("jankyPercent",jank).put("decodedFps",fps).put("renderedFps",presentedFps).put("changingCompositorPixels",changing)
                 .put("durationMs",duration).put("physicalSheetCycles",8).put("frameClock","production Android Choreographer").toString())
             assertNotNull(p50);assertNotNull(p95);assertNotNull(p99);assertNotNull(jank)
             assertTrue("P50 must be <=17ms: $p50",p50!!<=17);assertTrue("P95 must be <=25ms: $p95",p95!!<=25)
             assertTrue("P99 must be <=34ms: $p99",p99!!<=34);assertTrue("Jank must be <=15%: $jank",jank!!<=15)
             assertTrue("Video must continue at >=8 decoded fps during physical sheet interaction: $fps",fps>=8)
+            assertTrue("Actual native presentation must continue at >=8fps during physical sheet interaction: $presentedFps",presentedFps>=8)
             assertTrue("Actual source compositor pixels must change during interaction: $changing",changing>30)
             val sustained=InstrumentationRegistry.getArguments().getString("sustainedDurationMs")?.toLongOrNull() ?: 0L
             require(sustained==0L||sustained in 120000L..600000L)

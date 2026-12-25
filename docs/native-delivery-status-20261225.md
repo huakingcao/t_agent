@@ -369,3 +369,15 @@ Xlib初始化后ART speed对照 `cc7eeb04-58fc-4596-9ddd-9a9c4024c767` 完整126
 
 
 十分钟 `b0592f16-8469-484e-b06f-f37030f340ac` 完成604026ms：实际呈现29.101396FPS，解码29.11795FPS，115采样无停流/原生丢失，初始131032KiB、最终/峰值146604KiB。交互P95 16.763105ms按原同渲染器例外独立接受，P99 16.818492ms/长帧0/丢失回调0均通过；原严格P95失败仍保留。脚本成功返回，不覆盖首轮健康FPS失败。证据`.state/baseline-ten-minute-passed-b0592f16/`。当前完整候选功能/异常/布局及匹配签名在线验收继续，发布锁尚未解除。
+
+## 最终包续验与性能复现（2026-12-25 下午）
+
+完整原生套件 `01f06604-c790-465a-b233-123c6d93d918` 的核心、导航、多电脑隔离、文件/工具、服务恢复、进程死亡、两组图库、四种媒体异常和实际 UDP 画质恢复全部通过。十分钟复验 `5cf610a7-8936-4c26-b6fe-2f9c8ed8ce77` 实际呈现29.1304FPS、604043ms、无停流/模式丢失，峰值143947KiB；交互P95 24.111162ms、P99 33.403430ms、长帧1.020408%失败，完整套件没有通过，后续真实任务专项单独执行通过。证据`.state/final-suite-rejected-5cf610a7/`。不以之前通过的十分钟结果覆盖这一轮失败。
+
+签名APK SHA256 `01c426714b0de6271df7e561615191523c5b54ff3b49b33d325e67207b0c4b2c`，202127968字节，完成无WebView首次启动/冷重启、180ms/262144Bps代理下可信HTTPS配对/原历史/实际任务标记、可信HTTPS8443隔离桌面的实际目标像素触摸、全屏隐藏/键盘/退出。证据单独固定在`.state/final-signed-native-evidence/`。首次桌面配对未设置代理时DNS失败；设置后通过。测试HTTPS8443已关闭、5558代理/WebView恢复并关闭该模拟器，正式443保留。不是交付批准。
+
+精确源码`ae46108761d0eae467b070c125a52e047f8489b5`的双平台CI `51744411741`全部成功。Linux ZIP SHA256 `0dea8285b3b149a16570fb86d738cb379157d9fc2da66881b8f39ff9ac1ba545`，内部归档SHA256 `9d6014322af84a640f48f72365c06481c72b6a222a6d89036bc0d383c9479e70`；Windows ZIP SHA256 `d20746e060b21b757d441fac2b289b910f896ae6ba462a87a6b3c8e49cf4c10e`。两包各53源码文件与该提交按EOL规则一致。Ubuntu实际升级、身份配置保持、普通用户服务/安装UI/可信内嵌HTTPS、真实整机重启恢复通过，`.state/linux-vm/final-ae46108-install-result.json`。Android内嵌VPN到该Ubuntu的网络和实际媒体触摸复验通过；首次媒体轮次因另一个旧SSH后台夹具链继续启动仪器测试产生“Process crashed”，复验单独通过，原失败保留。Windows实际升级也通过，认证就绪/身份配置保持，`.state/windows-vm/update-final-ae46108.log`。
+
+Windows官方桌面安装改用官方文档中`ChatGPT-x64.msix`，包身份OpenAI.Codex 26.1218.6710.0，855231348字节，SHA256 `d98ac5f5b85e76103f81706838c31a6efb944c6ae358f1cfad10b2970bbdf912`。签名验证通过，WinRM非交互Add-AppxPackage初次拒绝，真实交互用户任务安装成功。App Tools命名管道实际存在。GPU启动黑屏后使用软件GPU回退实际显示初始问答；尚未完成初始问答/原始桌面历史联动。官方CLI实际标记任务通过，线程`01a2ac33-5832-7450-a8b2-72cfd1636b40`，`.state/windows-vm/bootstrap-standard-env-key-trimmed.log`；临时认证使用DPAPI加密文件与Windows原生helper。Linux专属auth.command不可直接复制；标准env_key测试通过。不是手机DeepSeek/GLM凭据，也不迁移用户聊天。App Tools read仍超时，不能算完整Windows任务通过。
+
+性能独立候选全部撤回：弹层背景层`9144b971` P95 23.989078ms；非阻塞交换`c63a4237` P95 18.614534ms；单层等待`f108a47a` P95 21.505445ms；交互预算`d7b0a8d2` P95 21.963506ms；真实FrameMetrics交互预算`80d9849b` P95 22.750478ms/P99 35.414156ms/长帧2.0408%。各自失败证据在对应`.state/*rejected-*`。恢复NativeVideoSurface与批准哈希一致，新增交互期间实际呈现>=8FPS检查；原渲染器复验`9f5f42c5` P95 22.543220ms仍失败。发布锁保持；未发布候选或声称全部验收完成。
