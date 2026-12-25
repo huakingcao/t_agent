@@ -38,6 +38,7 @@ execFileSync(binary('zipalign'),['-f','-p','4',path.join(ROOT,'android/client/bu
 const signer=['-jar',path.join(sdk,'build-tools','36.1.0','lib','apksigner.jar')];
 execFileSync(java,[...signer,'sign','--ks',keystore,'--ks-key-alias','tars-agent','--ks-pass','file:'+password,'--out',apk,aligned],{stdio:'inherit'});
 execFileSync(java,[...signer,'verify','--verbose',apk],{stdio:'inherit'});
+execFileSync(process.execPath,[path.join(ROOT,'scripts/verify-native-release-jni.mjs'),apk],{stdio:'inherit'});
 await fs.unlink(aligned);
 const manifest=execFileSync(binary('aapt2'),['dump','xmltree',apk,'--file','AndroidManifest.xml'],{encoding:'utf8'});
 if(!manifest.includes('com.tars.agent.mobile.AgentActivity')||/MainActivity|LegacyActivity|MediaSurfacePocActivity|E: profileable|android:debuggable[^\n]*=true/.test(manifest))throw new Error('Signed artifact is not the native production client');
