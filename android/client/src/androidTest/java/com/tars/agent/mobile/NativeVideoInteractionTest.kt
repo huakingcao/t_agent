@@ -104,7 +104,9 @@ class NativeVideoInteractionTest {
         }finally{compose.activityRule.scenario.onActivity{stream.close()};scope.cancel()}
     }
     @Test fun nativeVideoAndSameLeaseCompatibility()=runBlocking {
-        require(InstrumentationRegistry.getArguments().getString("ownedDesktopFixture")==":98")
+        val arguments=InstrumentationRegistry.getArguments()
+        val windows=arguments.getString("ownedWindowsHost")=="tars-agent-acceptance-windows"
+        require(arguments.getString("ownedDesktopFixture")==if(windows)"windows-console" else ":98")
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
         val file=File(context.getExternalFilesDir(null),"product-media-credentials.json")
@@ -112,9 +114,11 @@ class NativeVideoInteractionTest {
         val endpoint=config.getString("endpoint")
         val privateNetwork=InstrumentationRegistry.getArguments().getString("authorizedTemporaryNode")=="tars-agent-acceptance-android"
         val ubuntu=InstrumentationRegistry.getArguments().getString("ownedUbuntuHost")=="tars-agent-acceptance-ubuntu"
-        require(endpoint=="http://127.0.0.1:3106/" || privateNetwork&&(endpoint=="https://tars-system-product-name.tail83106a.ts.net:8443/" || ubuntu&&endpoint=="https://tars-agent-acceptance-ubuntu.tail83106a.ts.net/"))
-        val sourceWidth=if(ubuntu)1920 else 3440
-        val sourceHeight=if(ubuntu)1080 else 1440
+        require(!windows||privateNetwork)
+        require(endpoint=="http://127.0.0.1:3106/"&&!windows || privateNetwork&&(endpoint=="https://tars-system-product-name.tail83106a.ts.net:8443/"&&!windows || ubuntu&&endpoint=="https://tars-agent-acceptance-ubuntu.tail83106a.ts.net/" || windows&&endpoint=="https://tars-agent-acceptance-windows.tail83106a.ts.net/"))
+        val sourceWidth=if(windows)requireNotNull(arguments.getString("ownedSourceWidth")).toInt() else if(ubuntu)1920 else 3440
+        val sourceHeight=if(windows)requireNotNull(arguments.getString("ownedSourceHeight")).toInt() else if(ubuntu)1080 else 1440
+        require(sourceWidth in 800..4096&&sourceHeight in 600..2160)
         if(privateNetwork){
             val network=com.tars.agent.mobile.network.EmbeddedNetwork.get(context);network.initialize().await()
             assertEquals("tars-agent-acceptance-android",network.getDeviceName())
@@ -194,7 +198,11 @@ class NativeVideoInteractionTest {
             val presets=org.json.JSONArray()
             // 16:9 1920x1080 fits the 480px height bound at 852 even pixels;
             // the ultrawide fixture fits the 854px width bound instead.
-            for((quality,width) in listOf(1 to 1920,2 to 1280,3 to if(ubuntu)852 else 854)){
+            fun expectedWidth(maximumWidth:Int,maximumHeight:Int):Int {
+                val fit=minOf(1.0,maximumWidth.toDouble()/sourceWidth,maximumHeight.toDouble()/sourceHeight)
+                return maxOf(2,(sourceWidth*fit).toInt()/2*2)
+            }
+            for((quality,width) in listOf(1 to expectedWidth(1920,1080),2 to expectedWidth(1280,720),3 to expectedWidth(854,480))){
                 compose.activityRule.scenario.onActivity{stream.quality(quality)}
                 try{compose.waitUntil(45000){stream.state.value.nativeVideo&&stream.state.value.videoWidth==width&&stream.state.value.frames>=12}}
                 catch(error:Throwable){throw AssertionError("Manual quality=$quality expectedWidth=$width actual=${stream.state.value}",error)}
@@ -208,7 +216,7 @@ class NativeVideoInteractionTest {
                 presets.put(JSONObject().put("quality",quality).put("width",width).put("decodedFps",rate).put("renderedFps",renderRate))
             }
             File(context.filesDir,"product-native-video-result.json").writeText(JSONObject().put("presets",presets).put("decodedFps",fps).put("changingCompositorPixels",changing)
-                .put("touch",true).put("sameLeaseSwitch",true).put("sourceWidth",sourceWidth).put("sourceHeight",sourceHeight).toString())
+                .put("platform",if(windows)"windows" else if(ubuntu)"ubuntu" else "owned-local").put("touch",true).put("sameLeaseSwitch",true).put("sourceWidth",sourceWidth).put("sourceHeight",sourceHeight).toString())
             println("PRODUCT_NATIVE_VIDEO compositor=true touch=true source=${sourceWidth}x${sourceHeight} sameLeaseSwitch=true")
         }catch(error:Throwable){
             runCatching {

@@ -389,3 +389,51 @@ Windows 官方应用完成初始设置后，最终 ae46108 安装的 App Tools �
 原渲染器同一构建暂停两台自有 VM 后运行 `243f0eaf-556f-4152-8589-81ebba870eea` 仍失败，P95 29.455253ms / P99 60.453395ms / 长帧4.1237%，未进入耐久。宿主 GPU 采样记录含运行时频率变化，仅作诊断，未证明根因。完整失败归档 `.state/baseline-isolated-rejected-243f0eaf/`。独立弹层离屏缓存候选 `e03215d1` P95 35.340268ms / P99 42.282132ms / 长帧7.142857%失败，已撤回，归档 `.state/cached-sheet-rejected-e03215d1/`。
 
 下一独立候选改为 Activity 合成的视频 TextureView，实际呈现计数来自 `onSurfaceTextureUpdated`，而非 EGL 提交数；原动画、编码和全部门槛保持。构建 `.state/texture-actual-presentation-build.log`，尚未验收，不纳入交付。最终签名升级还需包内 installedSequence 与签名序号一致；ae46108 包内序号1不能拿序号2清单升级，不修改归档伪称精确 CI 包。最终产物需重新构建对应序号并实测。发布锁保留。
+
+TextureView 实际功能轮 `649dede1` 在健康画质呈现测得27.8FPS，未达到28FPS，保留原断言失败。仅用于定位的独立性能轮 `fb7bc4f3` P95 26.703102ms / P99 33.493296ms / 长帧1.740812%，交互实际纹理消费23.373FPS；该独立诊断没有通过功能门禁，不能算整项验收。候选已撤回，原源码恢复。下一独立候选使用上游 EglRenderer 自身有界最新帧队列及原生 BufferQueue，取消额外 UI 完成时钟，尚未通过构建/测试，不属于正式实现。
+
+提交 `db22644175d5f38617a5fa88361949f67d045942` 将最终电脑包内安装序号更新为2，14项签名/发布/授权/控制器专项通过并已推送；匹配双平台CI `51757032858`仍执行。该提交不包含实验Android渲染器。Windows项目选择第一轮原生控件操作实际选中Documents，后续已从未提交的项目表单移除，未计作所需目录添加通过；正通过真实原生键盘导航重选专用验收目录。
+
+Windows实际原生目录选择与官方桌面项目创建最终通过，专用目录 `C:\TarsAcceptance\native-task` 与真实项目ID核对。该官方Windows应用实际公开的模型目录是DeepSeek四种，验收CLI先前复制的gpt-6.1-sol默认不在其model/list中被产品正确拒绝；仅调整自有VM的临时CLI默认为该桌面实际deepseek-flash，不用手机Key替代。产品CodexApp.create据真实项目与模型创建线程 `01a2ac54-e0da-7cb2-ac8b-6df23096274f` 成功，证据 `.state/windows-vm/test-create-aligned-task.log`；模型结果尚在回读验收。不是Windows GPT模型已全面验收，临时配置最终需恢复。
+
+Windows新建的真实任务已返回 `WINDOWS_NATIVE_NEW_TASK_OK` 且状态completed，原产品接口回读通过，`.state/windows-vm/read-created-native-task.log`。当前电脑源码db22644的双平台CI `51757032858`均完成成功。
+
+上游有界EGL队列候选 `cef6a10c` 的功能（实际点击、兼容切换、画质）通过，联合交互P95 23.462211ms / P99 29.511420ms / 长帧0.765306%仍失败，实际交互呈现23.433FPS。候选已撤回，`.state/upstream-bounded-rejected-cef6a10c/`保留完整耐久与原始失败；恢复批准渲染器，不能套用其P95例外为该候选放行。当前APK仍为该失败候选，后续必须重建或重新安装匹配基线，不能把源码恢复当作APK恢复。
+
+最终db22644 Linux与Windows归档分别SHA256 `b171dcff51301328ab7107712e30faf9c164197a1125a3cc9561f41fbf0ff4ad` / `a88696620670e729a6fb25fb7a12402b838784469120eb257f9a17dd1ac60ea4`，两包各79源码文件按Git EOL核对，均内置序号2。Ubuntu实际正式发布者签名更新、普通用户服务/GUI/内嵌HTTPS、真实整机重启恢复通过，身份与配置保留；`.state/linux-vm/final-db22644-install-result.json`。第一次被此前序号2的独立测试签名fixture高水位正确拒绝；按原fixture envelope SHA精确确认，保留旧ledger备份后重新建立官方基线测试状态，未修改产品防降级代码。Windows旧测试fixture序号100也已精确识别，其清理仅用于自有验收机，不作为生产升级操作。
+
+新的原生属性动画弹层候选在同一Activity窗口实际视频、弹层、直接触摸、兼容切换、前后台与画质功能通过，`.state/native-property-function-b0a891f4-7919-45d4-b1e2-bd0119dc3eef/`。视频仍使用批准原渲染器；原生弹层候选尚未通过性能及完整布局，未提交，不发布。性能定位开始前暂停两台自有VM。
+
+Windows最终db22644精确签名包的真实SYSTEM任务交接、原用户GUI重启、服务认证、身份/配置保留与临时任务清理全部通过，`.state/windows-vm/final-sequence-system-handoff-clock-fixed.log`。第一次由暂停VM滞后的时钟正确触发发布签名时间窗拒绝，保留失败；仅同步自有VM时钟后用原封不动的同一签名清单复验通过。旧独立测试签名fixture序号100经原envelope SHA精确核对后保留备份、建立干净官方基线，未改产品防降级。
+
+首轮原生属性弹层定位 `ad42c215` P95 35.633629ms / P99 117.713766ms / 长帧13.656388%失败，原始证据包含连续三帧117..121ms。候选改为保留弹层硬件层而不是每次动画申请/释放；构建与安装通过，正在独立性能定位，不记作正式性能/图库通过。渲染器源码仍为批准哈希。
+
+遗留手机官方API密钥问题再次弹出；用户确认此前已经通过。本项以已有真实DeepSeek/GLM专项与清理记录为准，不再请求密钥、不重复调用或使用工作机Key代替。
+
+保留原生硬件层候选 `299143f1` 仍失败，P95 34.659996ms / P99 85.130778ms / 长帧5.701754%。原始分阶段数据定位到首轮弹层的commandIssue 80.6ms，随后延迟传播；上一候选同位置commandIssue106.5ms。当前试验保持弹层可见且平移到窗口之外，避免闭合时销毁缓存，仍由根可访问性与z顺序隔离输入；正在构建，未通过。全部门槛保持。
+
+第三个保留可见弹层候选`42b38f45-efb8-4a24-893e-215eb8b7bf9f`在预热实际触摸闭合后仍暴露“电脑原始输入”，未进入帧耗时采样；定位脚本拒绝了旧runId的指标，不计性能结果。候选已撤回并归档源文件，恢复原PersistentAwrSheet与批准视频渲染器。原GPU模拟器在17:18发生宿主QEMU线程挂起后退出，保留`.state/xlib-initialized-gpu-emulator.log`；按原AVD/37.3.10/:99/host GPU/XInitThreads恢复，首轮未设置SDK环境启动失败记录保留。发现宿主可用内存约6.9GiB且swap满、近期memory PSI存在压力；正关闭自有验收VM释放内存后对恢复基线采样，不改用户程序或性能门槛，不将该环境现象未经对照认定为全部卡顿根因。
+
+恢复基线重建的benchmark APK `3e430fc9492280edfaca9050cc0f82f509b3be8fc6df2353d6a77ac8ec65f06b`、instrumentation `b0f3866c1bafbd090e3a85c607eb39b28f84a36e2f64e131a6200ad3f6ef78dc`与原基线严格一致。关闭两台自有VM后的定位`6a41ea19-b656-47d8-90c1-4abf0ee4c951` P95 16.788962ms / P99 29.177606ms / 长帧0.9487666%，实际交互呈现12.4945FPS；原严格P95断言仍失败，可按同渲染器既有例外单独评估，其余门槛通过。采样期间vmstat无swap-in/out，memory PSI即时值0。仅定位结果，不替代完整功能与十分钟耐久。正在按未改的产品功能与600秒耐久脚本复验，仍保留此前失败和发布锁。
+
+随后的完整测试尚未启动：旧隔离desktop fixture PID 3253144已退出，启动前安全检查ESRCH拒绝，`.state/approved-sheet-memory-isolation-ten-minute.log`保留；不是功能或十分钟结果。正在用标准脚本重建自有:98夹具并继续，用户:1不参与。
+
+重建:98后的完整轮`e2f3fdd2-695a-4132-b7a2-15626970848e`实际功能先通过，但交互P95 19.245309ms / P99 35.043232ms / 长帧1.119403%失败；在指标已确定失败后主动force-stop自有测试目标，十分钟未完成且不计耐久通过，证据`.state/memory-isolated-rejected-e2f3fdd2/`。内存压力排除未消除失败，不能把环境归为唯一根因。下一独立视频合成候选仅在实际UI绘制未完成时，将有界最新帧提交节奏限制到15fps；采集、解码、输入及实时Surface继续，空闲30fps保持。新渲染器不能套用原P95例外，全部原门槛保持，构建中未提交。
+
+UI完成回调触发的15fps候选`6b43034a-a771-40db-8230-c06eadc20b18`仍失败：P95 18.9419ms / P99 33.673022ms / 长帧1.325758%，实际呈现20.2307FPS。保留源文件与全部阶段数据，未通过且未提交。下一候选改为桌面工具/弹层状态变化时显式发送600ms动画优先期限，在该期限内保持最新帧15fps，避免用滞后的GPU完成计数猜测动画开始；其他时候30fps。正常采集/解码/输入与动画不变，新渲染器仍须严格P95，不套旧例外。
+
+显式600ms动画优先候选`99f1bad8-4fe5-41f1-b3c7-693ddc74bf59` P95 24.406908ms / P99 40.602991ms / 长帧2.646503%失败，实际呈现14.941FPS；候选已撤回，三份产品源文件与原基线恢复，归档`.state/performance-only-99f1bad8-4fe5-41f1-b3c7-693ddc74bf59/`。这些定位均不是功能与耐久通过。下一步回到系统时序追踪定位真实调度/GPU等待，不继续依靠频率猜测。安装的APK仍为该失败候选，必须重建安装基线后再验收。
+
+恢复原基线后系统跟踪运行`39bcb762-3646-411e-b4a4-7f33f43d9a56`诊断P95 22.598332ms / P99 36.838189ms / 长帧1.486989%，带跟踪不作为验收。`.state/restored-baseline.perfetto-trace`和基于真实async process_track限定八次交互的`.state/restored-baseline-thread-scheduling.txt`显示：主线程Runnable最长2.48ms、RenderThread Runnable最长2.43ms，绘制平均7.21ms/最长33.72ms，buffer交换最长22.14ms；捕获单次shader_compile25.86ms。该证据将主要成本指向图层绘制/图形队列，而不是CPU线程抢占。下一独立候选合并PersistentAwrSheet动画层与Surface的圆角/阴影层为单个RenderNode，保留28dp圆角、2dp阴影、颜色和原动画。原视频渲染器严格恢复，候选只改弹层，构建中未验收未提交。
+
+单层弹层候选`25a4b66d-c7af-476f-abd0-4747e00478df` P95 22.06179ms仍失败，P99 32.413525ms / 长帧0.919118%通过；保留原始严格失败及源文件，不能据部分指标交付。下一单项对照移除远程桌面弹层随动画变化的GPU阴影遮罩，仍保留原圆角、纸面色、scrim与动效；深色桌面提供轮廓对比。此改动需性能与实际视觉验证，未提前保留为正式实现。
+
+去除动态阴影对照`0c3ba7d5-bdb0-4d8a-aedb-01676b887db8` P95 20.570862ms仍失败，P99 31.587599ms / 长帧0.943396%通过；源文件与原始失败保留。弹层实验均撤回，正式源恢复原基线，当前安装仍是失败候选，正重建匹配基线。转向独立未验收的Windows媒体链路，新增测试明确限制自有Windows console、已授权Android内嵌节点与精确Windows HTTPS地址，尺寸来自实际console并按正式媒体比例计算各预设；不冒用Ubuntu/:98测试标记，不降低断言。自有Windows VM从已保存最终安装磁盘启动，待验证真实开机服务恢复、视频和点击。
+
+Windows冷启动测试初次WinRM尚未就绪返回400；复验服务已恢复，但测试错误地要求登录启动的服务同时拉起--architecture-prototype图形客户端，失败保留。核查任务定义明确只启动工作服务，实际Administrator console已登录；修正服务专项后最终序号2、认证工作服务、登录任务及内嵌网络冷启动全部通过，`.state/windows-vm/final-cold-boot-service-health.log`。实际已授权内嵌Windows节点恢复到原DNS/IP，可信HTTPS原配置changed:false并健康通过，`.state/windows-vm/final-cold-boot-private-https.log`。这不等于图形客户端开机自启动通过。自有WinForms点击目标两次启动失败由测试Add-Type未显式引用Forms程序集引起，已修正测试并继续。
+
+真实Windows媒体轮`fd8f09fe-e8d8-4747-a776-5eb9643a3588`收到实际800x600原生视频，但RFB控制通道出现“桌面连接超时”重连，45秒时帧计数仅25，首个60帧准备条件失败；不计视频/点击通过，全部失败记录保留。检查发现RFB读取会根据开始等待时的paused状态选择35秒poll，原生接收器在等待期间切换为input-only后无法及时重评模式，可能误触超时。修复为每秒重查模式且保留普通通道35秒数据超时、握手超时、原输入通道保活和连接错误保护；尚须真实复验，不提前认定该竞态为本轮唯一根因。
+
+动态RFB等待修复构建通过；延迟握手回归`.state/rfb-deadline-handshake-regression.log`通过，认证前零几何包。真实Windows原生视频/点击复验`3f9f41c9-f38f-427d-b9bf-cafc9f1788ac`通过：Android内嵌已授权VPN→Windows最终序号2安装的可信HTTPS，实际800x600console变化像素、直接触摸改变目标、同lease原生/兼容模式切换、快速切换、前后台恢复、三档按真实尺寸计算画质均通过。证据`.state/windows-native-video-3f9f41c9-f38f-427d-b9bf-cafc9f1788ac/`含精确APK哈希。保留此前超时失败，不将该功能通过称为Windows性能/最终Android签名全项通过。临时凭据文件与模拟器副本由脚本清理，Windows target和临时网络节点仍需最终清理。
+
+RFB竞态修复后的本地性能定位`fe61be7e-7332-41c2-8f00-4a0f764a5113` P95 19.939805ms仍失败，P99 30.899335ms / 长帧0.919118%通过，不能套P95例外。当前工作源中保留已真实Windows验收的RFB修复与Windows测试；原渲染器和原弹层恢复。下一单项候选仅把scrim从每帧drawBehind重绘改为静态黑色RenderNode的ModulateAlpha属性变化，避免全屏蒙层离屏纹理，保留原透明度和180ms动画，不改视频/门槛。

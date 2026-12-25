@@ -211,10 +211,23 @@ internal class RfbDecoder(private val host: HostGateway, private val lease: Stri
         override fun read(): Int { val one = ByteArray(1); return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 255 }
         override fun read(target: ByteArray, offset: Int, length: Int): Int {
             if (length == 0) return 0
+            var waitingSince=android.os.SystemClock.elapsedRealtime()
             while (position == buffer.size) {
                 if (ended.get()) throw EOFException(error ?: "远程连接已关闭")
-                val received=incoming.poll(if(paused&&authenticated)1 else 35, TimeUnit.SECONDS)
-                if(received==null){if(paused&&authenticated){val now=android.os.SystemClock.elapsedRealtime();if(now-geometryAt>=5000){geometryAt=now;requestGeometry()};continue};throw IOException(if(authenticated)"桌面连接超时" else "桌面认证握手超时")}
+                // A video receiver can pause RFB while a read is already waiting.
+                // Recheck mode every second instead of retaining a stale 35s poll.
+                val received=incoming.poll(1, TimeUnit.SECONDS)
+                if(received==null){
+                    val now=android.os.SystemClock.elapsedRealtime()
+                    if(paused&&authenticated){
+                        waitingSince=now
+                        if(now-geometryAt>=5000){geometryAt=now;requestGeometry()}
+                        continue
+                    }
+                    if(now-waitingSince<35_000L)continue
+                    throw IOException(if(authenticated)"桌面连接超时" else "桌面认证握手超时")
+                }
+                waitingSince=android.os.SystemClock.elapsedRealtime()
                 incomingBytes.addAndGet(-received.size.toLong())
                 buffer = received
                 position = 0
