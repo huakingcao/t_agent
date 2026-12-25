@@ -192,9 +192,12 @@ class NativeVideoInteractionTest {
             compose.waitUntil(45000){stream.state.value.nativeVideo&&stream.state.value.frames>=12}
             assertEquals("Resume must reconnect the selected desktop without reopening its chat",lease,stream.state.value.lease)
             val presets=org.json.JSONArray()
-            for((quality,width) in listOf(1 to 1920,2 to 1280,3 to 854)){
+            // 16:9 1920x1080 fits the 480px height bound at 852 even pixels;
+            // the ultrawide fixture fits the 854px width bound instead.
+            for((quality,width) in listOf(1 to 1920,2 to 1280,3 to if(ubuntu)852 else 854)){
                 compose.activityRule.scenario.onActivity{stream.quality(quality)}
-                compose.waitUntil(45000){stream.state.value.nativeVideo&&stream.state.value.videoWidth==width&&stream.state.value.frames>=12}
+                try{compose.waitUntil(45000){stream.state.value.nativeVideo&&stream.state.value.videoWidth==width&&stream.state.value.frames>=12}}
+                catch(error:Throwable){throw AssertionError("Manual quality=$quality expectedWidth=$width actual=${stream.state.value}",error)}
                 assertEquals("Manual quality must preserve the selected lease",lease,stream.state.value.lease)
                 val count=stream.state.value.frames;val rendered=viewport!!.renderedVideoFrames;val began=android.os.SystemClock.elapsedRealtime();delay(5000)
                 val rate=(stream.state.value.frames-count)*1000.0/(android.os.SystemClock.elapsedRealtime()-began)
