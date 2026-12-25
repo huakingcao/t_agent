@@ -201,3 +201,15 @@ Windows 新启动判据下 services-stopped、old-moved、new-moved、committed 
 恢复基准源码后，优化主包及测试包重新构建成功。本次重建 APK 的完整哈希与上轮不同，因此没有复用上轮通过结论；重新安装并完整执行七组核心回归，26 项再次通过，记录 `.state/post-interaction-baseline-core.log` 和对应独立 report。Windows 安装中 exe、app.asar、服务入口、安装/更新/恢复脚本及运行时 manifest 七个关键文件均与下载的精确 CI 产物哈希相同，记录 `exact-5aeb890-installed-hashes.log`。
 
 界面竞态修复提交 `52e4ca25e4f73676ba72f8d57274f6fb9cff0ccc` 的 CI `51681758382` 现已核对 Linux / Windows 均成功。发布锁仍在；当前明确下一步是重新设计并定位持续原生视频下的 UI 合成瓶颈、完成图形更新交接生命周期及真实内嵌网络最终签名验收，不能以本轮通过项替代这些未通过项。
+
+## Windows 与 Android 真实内嵌网络续验
+
+用户确认后，临时 Windows 节点已实际加入私有网络。宿主到该节点的真实连接使用 DERP(hkg)，没有替代成宿主的外部 Serve。首次 HTTPS 连接实际失败；受限 LocalAPI 诊断返回 `no TailscaleVarRoot`。根因为上游仅按原 Tailscale 目录名推导证书根目录，重命名后的产品目录未被识别。现修复此推导，并隔离日志、日志迁移和默认策略目录，避免使用独立 Tailscale 应用的路径。
+
+实际 Windows Go 测试验证默认产品证书根目录、显式目录保留与外来目录不推导。修复后的核心实际完成 DNS 证书申请，真实校验证书的 HTTPS 返回 HTTP/2 200。最终候选核心 SHA256 `b2a3743b138aad4d9436b0888db90d001ace9922b8d397d66647e3520dc1a7c0` 已安装到自有 Windows VM，服务重启后保留原网络身份和证书；重启瞬间一次读取为 NoState，稍后复测为 Running。这个安装包含候选核心及更新后的运行时哈希，不能继续称精确旧 CI 包。
+
+Android `EmbeddedWindowsNetworkTest` 已真实通过：实际 VPN transport、Windows HTTPS 信任校验、应用配对与认证状态、停止隧道后重新启动、Android 地址身份保留及再次认证访问。运行耗时 13.89 秒，日志 `.state/windows-vm/android-windows-network-restart.log`。此项独立验证网络，不代替 Windows 实际 Codex 任务或视频输入验收；原历史测试仍因自有 Windows VM 没有配置桌面 Codex 上下文而失败，不伪造历史或模型结果。
+
+电脑端 HTTPS 启用现在等待真实产品 health 与可信证书就绪，使用核心 IP 路由并保留证书域名/SNI；首次证书等待最多两分钟，失败保留转发配置供重试。当前源码模块在实际 Windows 核心上返回 `httpsReady:true`，记录 `.state/windows-vm/verify-private-ready-candidate-retry.log`。电脑 60 项回归通过，包含真实 TLS 的不可信证书、错误域名、503、超限响应和总超时检查；配置失败重试不覆盖原转发。
+
+本轮仍保留交付锁。下一步取得这些改动的精确源码 CI 产物，继续原生视频严格性能、图形更新生命周期、Windows 原生媒体和实际 Codex 验收；已通过网络专项不代表整项交付。

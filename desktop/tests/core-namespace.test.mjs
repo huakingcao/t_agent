@@ -41,3 +41,25 @@ test('installed Windows network attaches to exact protected pipe without spawnin
   await core.stop();assert.equal(core.supervisor.phase,'running');
  }finally{await fs.rm(root,{recursive:true,force:true})}
 });
+
+test('renamed state root preserves TLS storage and isolates log migration from standalone Tailscale',()=>{
+ const original='case "windows":\n\t\treturn "Tailscale"\nstrings.EqualFold(filepath.Base(dir), "tailscale")';
+ const changed=patchCoreSource('cmd/tailscaled/tailscaled.go',original);
+ assert.ok(changed.includes('strings.EqualFold(filepath.Base(dir), "tarsagent")'));
+ assert.throws(()=>patchCoreSource('cmd/tailscaled/tailscaled.go',original.replace('"tailscale"','"other"')),/mismatch/);
+ assert.equal(patchCoreSource('cmd/tailscaled/syspolicy.go','return filepath.Join(pd, "Tailscale", "syspolicy.json")'),'return filepath.Join(pd, "TarsAgent", "syspolicy.json")');
+ const logs=[
+ '\t\t\tdir := filepath.Join(os.Getenv("ProgramData"), "Tailscale")',
+ '\t\tdir := filepath.Join(os.Getenv("LocalAppData"), "Tailscale")',
+ '\t\td := filepath.Join(cacheDir, "Tailscale")',
+ '\t\t\toldDir := filepath.Join(os.Getenv("LocalAppData"), "Tailscale")',
+ 'os.MkdirTemp("", "tailscaled-log-*")',
+ 'strings.EqualFold(filepath.Base(exe), "tailscaled.exe")'
+ ].join('\n');
+ const isolated=patchCoreSource('logpolicy/logpolicy.go',logs);
+ assert.ok(!isolated.includes('"Tailscale"'));
+ assert.ok(isolated.includes('tars-agent-network.exe'));
+ assert.ok(isolated.includes('oldDir := filepath.Join(os.Getenv("LocalAppData"), "TarsAgent")'));
+ assert.throws(()=>patchCoreSource('logpolicy/logpolicy.go',isolated),/mismatch/);
+ assert.throws(()=>patchCoreSource('logpolicy/logpolicy.go',logs+'\n'+logs),/mismatch/);
+});

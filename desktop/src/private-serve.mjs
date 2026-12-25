@@ -1,3 +1,5 @@
+import https from 'node:https';
+import {isIP} from 'node:net';
 import {isDeepStrictEqual} from 'node:util';
 
 export function privateServeConfig(dnsName,{workstationPort=3188,recoveryPort=3190}={}){
@@ -8,7 +10,7 @@ export function privateServeConfig(dnsName,{workstationPort=3188,recoveryPort=31
 }
 
 /** Configure this namespaced product core only; never enable public Funnel or overwrite other services. */
-export async function enablePrivateServe(core,ports){
+export async function enablePrivateServe(core,ports,{probe=probePrivateHttps,timeoutMs=120000}={}){
  const status=await core.status();if(status.BackendState!=='Running')throw new Error('请先完成本电脑的私有网络登录');
  const dns=String(status.Self?.DNSName||'').replace(/\.$/,'').toLowerCase();
  const desired=privateServeConfig(dns,ports);
@@ -18,5 +20,40 @@ export async function enablePrivateServe(core,ports){
  if(!empty&&!isDeepStrictEqual(config,desired))throw new Error('当前内嵌核心已有其他转发配置，原配置保留；请先检查服务设置');
  if(typeof etag!=='string'||!etag||/[\r\n]/.test(etag))throw new Error('未取得网络配置版本，无法安全更新转发');
  if(empty)await core.request('POST','serve-config',desired,etag);
- return {endpoint:'https://'+dns+'/',privateNetworkOnly:true,changed:empty};
+ const endpoint='https://'+dns+'/';
+ const address=(status.Self?.TailscaleIPs||status.TailscaleIPs||[]).find(value=>isIP(value)===4);
+ if(!address)throw new Error('内嵌网络没有可验证的工作机地址；转发配置已保留，请重试');
+ await probe({endpoint,address,timeoutMs});
+ return {endpoint,privateNetworkOnly:true,changed:empty,httpsReady:true};
+}
+
+/** Verify the certificate hostname and the actual product health, using the trusted core's IP. */
+export async function probePrivateHttps({endpoint,address,timeoutMs=120000}){
+ const url=new URL(endpoint);
+ if(url.protocol!=='https:'||url.pathname!=='/'||url.search||url.hash||url.username||url.password||url.port||
+  !/^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/.test(url.hostname)||isIP(address)!==4||
+  !Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>120000)throw new Error('Invalid private HTTPS readiness target');
+ const deadline=performance.now()+timeoutMs;
+ while(performance.now()<deadline){
+  try{
+   await new Promise((resolve,reject)=>{
+    const request=https.get(new URL('api/health',url),{
+     // Pin routing to the installed core without changing SNI or trust validation.
+     lookup:(_host,options,callback)=>callback(null,options?.all?[{address,family:4}]:address,...options?.all?[]:[4]),
+     signal:AbortSignal.timeout(Math.max(1,Math.min(10000,Math.ceil(deadline-performance.now())))),
+     timeout:Math.max(1,Math.min(10000,Math.ceil(deadline-performance.now())))
+    },response=>{
+     let bytes=0;const chunks=[];
+     response.on('data',chunk=>{bytes+=chunk.length;if(bytes>16384)request.destroy(new Error('Private health response exceeds limit'));else chunks.push(chunk)});
+     response.on('error',reject);
+     response.on('end',()=>{try{const health=JSON.parse(Buffer.concat(chunks).toString());
+      if(response.statusCode!==200||health.ok!==true||typeof health.version!=='string')throw new Error('Product HTTPS health is not ready');resolve();
+     }catch(error){reject(error)}});
+    });
+    request.on('timeout',()=>request.destroy(new Error('Private HTTPS probe timed out')));request.on('error',reject);
+   });return;
+  }catch{}
+  const left=deadline-performance.now();if(left>0)await new Promise(resolve=>setTimeout(resolve,Math.min(1000,left)));
+ }
+ throw new Error('私有 HTTPS 证书或工作服务尚未就绪；转发配置已保留，请稍后重试');
 }

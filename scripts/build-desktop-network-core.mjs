@@ -20,6 +20,11 @@ run('git',['archive','--format=tar','--output',archive,desktopCorePin],{cwd:upst
 await fs.mkdir(stage,{recursive:true});
 run('tar',['-xf',archive,'-C',stage]);
 for(const file of corePatchFiles){const target=path.join(stage,file);await fs.writeFile(target,patchCoreSource(file,await fs.readFile(target,'utf8')))}
+await fs.copyFile(path.join(root,'desktop/core-tests/state_root_windows_test.go'),path.join(stage,'cmd/tailscaled/tars_state_root_windows_test.go'));
+if(process.platform==='win32'){
+ const nativeGo=process.env.TARS_GO||path.join(root,'.state/toolchains/go/bin/go');
+ run(nativeGo,['test','./cmd/tailscaled','-run','^TestTarsAgentStateRoot$','-count=1'],{cwd:stage});
+}
 const bridge=path.join(stage,'cmd/tars-agent-core-bridge');await fs.mkdir(bridge,{recursive:true});await fs.copyFile(path.join(root,'desktop/core-bridge/main.go'),path.join(bridge,'main.go'));
 const go=process.env.TARS_GO||path.join(root,'.state/toolchains/go/bin/go');
 const results=[];
