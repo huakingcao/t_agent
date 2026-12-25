@@ -6,7 +6,7 @@ if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Owned isolat
 const target=JSON.parse(await fs.readFile(path.join(ROOT,'.state/isolated-desktop-target.json')));if(target.display!==':98')throw new Error('Refusing user desktop');process.kill(target.pid,0);
 const state=await fs.mkdtemp(path.join(ROOT,'.state/companion-ui-'));
 const packaged=process.env.TARS_DESKTOP_TEST_PACKAGED==='true';
-const application=await electron.launch({executablePath:path.join(ROOT,packaged?'desktop/dist/linux-unpacked/tars-agent-desktop':'desktop/node_modules/electron/dist/electron'),args:packaged?['--architecture-prototype']:[path.join(ROOT,'desktop'),'--architecture-prototype'],
+const application=await electron.launch({executablePath:path.join(ROOT,packaged?'desktop/dist/linux-unpacked/tars-agent-desktop':'desktop/node_modules/electron/dist/electron'),args:packaged?[]:[path.join(ROOT,'desktop'),'--architecture-prototype'],
  env:{...process.env,DISPLAY:':98',TARS_DESKTOP_TEST_STATE:state,TARS_DESKTOP_TEST_PORT:'3189'}});
 try{
  const page=await application.firstWindow();await page.getByRole('button',{name:'服务与恢复',exact:true}).click();

@@ -13,13 +13,12 @@ import {InstalledWorkstationClient} from './installed-workstation.mjs';
 import {installedRuntime} from './runtime.mjs';
 import {enablePrivateServe} from './private-serve.mjs';
 import {readServiceRegistration} from './service-registration.mjs';
+import {validateDesktopLaunch} from './launch-policy.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const directory=path.dirname(fileURLToPath(import.meta.url));let window,core,host;
-const prototype=process.argv.includes('--architecture-prototype');
 if(process.env.TARS_DESKTOP_TEST_STATE)app.setPath('userData',process.env.TARS_DESKTOP_TEST_STATE);
-if(!prototype)throw new Error('Desktop application is an unfinished architecture experiment. Explicit prototype mode required.');
-if(process.platform==='linux'&&!/^:(9[5-9])$/.test(process.env.DISPLAY||''))throw new Error('Prototype UI must use an isolated test display.');
+validateDesktopLaunch({packaged:app.isPackaged,argv:process.argv,platform:process.platform,display:process.env.DISPLAY});
 const runtimeDirectory=app.isPackaged?path.join(process.resourcesPath,'tars-runtime'):process.env.TARS_DESKTOP_TEST_RUNTIME;
 const runtime=runtimeDirectory?await installedRuntime(runtimeDirectory):null;
 const serviceOwner=app.isPackaged?(process.platform==='win32'?
@@ -29,7 +28,7 @@ function handle(channel,callback){ipcMain.handle(channel,async(event,...args)=>{
   if(!window||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame)throw new Error('Untrusted desktop IPC sender');
   return callback(...args);
 });}
-handle('product:status',async()=>({stage:'architecture-prototype',network:core?.supervisor?.phase||'not-prepared',platform:process.platform,requiresSeparateTailscale:false}));
+handle('product:status',async()=>({stage:app.isPackaged?'installed':'development',network:core?.supervisor?.phase||'not-prepared',platform:process.platform,requiresSeparateTailscale:false}));
 let updater,updaterPromise,updateUnit;
 const activeHandoffFile=()=>path.join(app.getPath('userData'),'updates','active-handoff.json');
 async function updates(){
@@ -121,7 +120,7 @@ handle('host:create-task',value=>workstation().createTask(value));
 handle('host:task-receipt',value=>workstation().receiptTask(value===true));
 handle('network:prepare',async()=>{
   const binary=runtime?.network||process.env.TARS_NETWORK_CORE_BINARY;
-  if(!binary||!path.isAbsolute(binary))throw new Error('Bundled prototype core not built');
+  if(!binary||!path.isAbsolute(binary))throw new Error('Bundled network core is unavailable');
   if(!core){
     let systemService=!!installedService;
     if(process.platform==='win32'&&runtime&&!installedService){

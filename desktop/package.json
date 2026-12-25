@@ -2,7 +2,7 @@
   "name": "tars-agent-desktop",
   "version": "0.4.0",
   "private": true,
-  "description": "Architecture prototype: integrated workstation and private network",
+  "description": "Integrated agent workstation, remote desktop and private network",
   "type": "module",
   "main": "src/main.mjs",
   "scripts": {
