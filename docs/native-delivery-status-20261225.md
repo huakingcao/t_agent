@@ -313,3 +313,17 @@ Windows 内嵌核心仍使用独立 Tailscale 的全局防火墙规则名，已�
 状态栏候选 benchmark/instrumentation/release 构建成功。候选在精确 `6162ed2` Ubuntu 安装上完成 Android 内嵌 VPN → 可信 HTTPS/配对/停止重启及跨机原生媒体、实际触摸改变目标像素、同 lease 兼容/原生切换、前后台恢复及三种画质宽度专项；两项测试均通过。证据 `.state/linux-vm/installed-ubuntu-native-run.log`、`installed-ubuntu-network.log`、`installed-ubuntu-media.log` 与 `installed-ubuntu-native-result.json`。新签名候选私有存放 `.state/desktop-bars-native-signed.apk`，精确 DEX JNI 校验通过；未发布、未复用旧签名包启动结论。状态栏候选完整图库正在重跑。
 
 Windows `6162ed2` 完整 ZIP 已下载，437818091 字节，SHA256 `bb1ffe7ac29d5c168d46df72226be4796cfe9fc3e692ddf598a13cc90ab9dbec`；53 个打包源文件与提交按 Git EOL 规则核对一致，证据 `.state/ci-51731817833/windows/provenance.json`。未将下载/源码匹配视为该包 Windows 实际安装与完整媒体验收。
+
+
+状态栏修正后的完整 8 组×7 状态图库通过，`.state/desktop-bars-full-layout-fixed.log`。第一轮在启动第二台模拟器时因系统旧 ADB 与 SDK ADB 冲突中断，失败记录 `.state/desktop-bars-full-layout.log` 保留；修正测试模拟器启动 PATH 后完整重跑，不复用中断测试结果。签名测试新增显式等待 boot_completed，避免 ADB transport 先就绪但 PackageManager 仍启动中时安装/卸载失败。
+
+当前签名候选 SHA256 `65ced6d3d0d3befc23d8405c4996b8af1491011bc11ebfc9e0ba55022b7004d4`、202127968 字节，首次启动/配置/文件/冷重启无 WebView 检查通过，`.state/desktop-bars-signed-startup-fixed.log` 和 `native-release-startup/result.json`。在 180 ms / 262144 bytes/s 保持完整 TLS 验证的代理上，原生 UI 配对并读取工作机历史，再创建专用标记任务并读取实际模型结果通过，`.state/desktop-bars-signed-online.log`、`desktop-bars-signed-task.log`。原生七组核心共26项再次通过，`.state/desktop-bars-core-regression.log`。精确签名桌面像素、十分钟持续性能仍在续验。
+
+源码 `fafa3aaf465579f9aded37e051545e9e9f9282cf` 已推送 GitHub main，双平台 CI `51734701642` 正在执行。正式交付仍未完成；签名测试等待启动就绪的后续工具改动尚未提交。原已授权 Ubuntu 节点仍用于验收，无需重复授权。
+
+
+签名 `65ced6d3` 的可信 HTTPS8443 隔离远程桌面直接触摸改变实际目标像素、全屏进入/隐藏/键盘/退出通过；日志 `.state/desktop-bars-signed-desktop.log`，实际当次截图时间为2026-12-25 13:56，位于 `.state/native-release-desktop/`。真实多模式嵌套显示器 :96 的分辨率切换、PNG尺寸、旧坐标拒绝、当前坐标点击、确认及未确认回退通过，`.state/desktop-bars-real-display-modes.log`。
+
+签名专项后已恢复自有5558的代理/WebView设置并关闭该测试模拟器；移除仅测试用 HTTPS8443（正式443保留），停止自有媒体夹具、暂停自有Ubuntu VM。当前候选十分钟原生联合性能已启动，日志 `.state/desktop-bars-ten-minute-native.log`；未把进行中的耐久当作通过。fafa3aa 的Linux CI已成功，Windows仍在执行，Linux完整包正在下载。
+
+`installed-ubuntu-native-result.json` 的那次 sourceCommit 是构建前 HEAD 6162ed2，APK包含当时未提交的状态栏候选；安装APK哈希明确保留，不将其伪称旧6162ed2 Android构建。脚本补充记录未提交状态及完整 tracked diff 哈希，便于后续独立核对构建身份。

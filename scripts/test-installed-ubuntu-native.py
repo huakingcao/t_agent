@@ -27,6 +27,8 @@ def execute(args, timeout=30):
 if execute(ssh + ['hostname']).strip() != 'tars-acceptance-linux':
     raise RuntimeError('Wrong Ubuntu VM')
 report = {'sourceCommit': execute(['git', '-C', str(root), 'rev-parse', 'HEAD']).strip(),
+          'trackedDiffSha256': hashlib.sha256(subprocess.check_output(['git', '-C', str(root), 'diff', 'HEAD', '--'])).hexdigest(),
+          'uncommittedChanges': bool(execute(['git', '-C', str(root), 'status', '--porcelain']).strip()),
           'host': 'tars-agent-acceptance-ubuntu', 'device': device, 'builds': {}, 'tests': []}
 for package, artifact in [
     ('com.tars.agentremote', 'android/client/build/outputs/apk/benchmark/client-benchmark.apk'),

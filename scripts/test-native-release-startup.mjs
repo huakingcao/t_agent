@@ -10,6 +10,15 @@ const sdk=process.env.ANDROID_HOME||'/home/tars/Android/Sdk',adb=path.join(sdk,'
 const apk=path.resolve(process.env.TARS_TEST_NATIVE_RELEASE_APK||'.state/native-client-smoke-signed.apk');
 const resultDirectory=path.resolve('.state/native-release-startup');await fs.mkdir(resultDirectory,{recursive:true});
 async function command(args){return (await run(adb,['-s',device,...args],{timeout:45000,maxBuffer:8*1024*1024})).stdout;}
+// ADB transport comes online before PackageManager can safely uninstall/install.
+// Wait for the disposable system to finish booting before altering its packages.
+const bootDeadline=Date.now()+120000;
+let booted=false;
+while(Date.now()<bootDeadline){
+ if((await command(['shell','getprop','sys.boot_completed']).catch(()=>'' )).trim()==='1'){booted=true;break;}
+ await new Promise(resolve=>setTimeout(resolve,1000));
+}
+if(!booted)throw new Error('Disposable release emulator did not finish booting');
 await fs.access(apk);
 const manifest=(await run(path.join(sdk,'build-tools/36.1.0/aapt2'),['dump','xmltree',apk,'--file','AndroidManifest.xml'])).stdout;
 if(!manifest.includes('com.tars.agent.mobile.AgentActivity')||/MainActivity|LegacyActivity|MediaSurfacePocActivity|E: profileable|android:debuggable[^\n]*=true/.test(manifest))throw new Error('A fully optimized native release artifact is required');
