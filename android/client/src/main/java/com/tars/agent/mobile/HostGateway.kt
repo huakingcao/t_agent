@@ -24,9 +24,9 @@ import javax.crypto.spec.GCMParameterSpec
 class HostFailure(val status: Int, val notStarted: Boolean, message: String) : IOException(message)
 
 /** Workstation identity is deliberately independent of the phone model module. */
-class HostGateway(context: Context, private val fixedEndpoint: String? = null) {
+class HostGateway @JvmOverloads constructor(context: Context, private val fixedEndpoint: String? = null, httpClient: OkHttpClient? = null) {
     private val preferences = context.getSharedPreferences("mobile-host-v3", 0)
-    val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
+    val client = httpClient ?: OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).pingInterval(15, TimeUnit.SECONDS).build()
     var endpoint: String
@@ -72,7 +72,19 @@ class HostGateway(context: Context, private val fixedEndpoint: String? = null) {
             (BuildConfig.OWNED_FIXTURES_ENABLED && url.scheme == "http" && url.host == "127.0.0.1")) { "工作机必须使用Tailscale HTTPS地址" }
         endpoint = value.trim().trimEnd('/') + "/"
     }
-    private suspend fun <T> execute(request: Request, read: (Response)->T): T = suspendCancellableCoroutine { continuation ->
+    private suspend fun <T> execute(request: Request, read: (Response)->T): T {
+        // DNS failed before any HTTP request was dispatched. Retry this stage only:
+        // a VPN netmap refresh can briefly precede Android's resolver update.
+        for (attempt in 0..4) {
+            try { return executeOnce(request, read) }
+            catch (error: java.net.UnknownHostException) {
+                if (attempt == 4) throw IOException("无法解析工作机地址，请检查应用内 VPN 和工作机在线状态", error)
+                kotlinx.coroutines.delay(750L shl attempt)
+            }
+        }
+        error("DNS retry exhausted")
+    }
+    private suspend fun <T> executeOnce(request: Request, read: (Response)->T): T = suspendCancellableCoroutine { continuation ->
         val call=client.newCall(request)
         continuation.invokeOnCancellation {call.cancel()}
         call.enqueue(object:Callback {

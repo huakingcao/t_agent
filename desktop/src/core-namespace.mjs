@@ -4,6 +4,35 @@ export const coreNamespace='TarsAgent';
 export const coreGuid='{337ddf92-12b9-46e3-8301-3d55e424bc12}';
 export function patchCoreSource(relative,source){
  const edits={
+  'ipn/localapi/localapi.go':[
+   ['outConn, err := h.b.Dialer().UserDialViaTailscale(r.Context(), network, addr)', `var outConn net.Conn
+	var err error
+	if r.Header.Get("Tars-Self-HTTPS") == "true" {
+		// Product readiness traverses the actual Serve TLS handler in netstack mode.
+		// Only authorized LocalAPI clients and this node's configured HTTPS port qualify.
+		if !h.PermitWrite || network != "tcp" || portStr != "443" {
+			http.Error(w, "self HTTPS denied", http.StatusForbidden)
+			return
+		}
+		ip, parseErr := netip.ParseAddr(hostStr)
+		nm := h.b.NetMapNoPeers()
+		self := false
+		if parseErr == nil && nm != nil {
+			for _, prefix := range nm.GetAddresses().All() { if prefix.Addr() == ip { self = true } }
+		}
+		if !self { http.Error(w, "self HTTPS destination denied", http.StatusForbidden); return }
+		endpoint := netip.AddrPortFrom(ip, 443)
+		handler, _ := h.b.TCPHandlerForDst(endpoint, endpoint)
+		if handler == nil { http.Error(w, "self HTTPS not configured", http.StatusServiceUnavailable); return }
+		var serving net.Conn
+		outConn, serving = net.Pipe()
+		// Serve transfers the accepted connection to HTTP/TLS goroutines before returning.
+		// The bridged peer closes it after TLS completion or cancellation.
+		go func() { _ = handler(serving) }()
+	} else {
+		outConn, err = h.b.Dialer().UserDialViaTailscale(r.Context(), network, addr)
+	}`],
+  ],
   'cmd/tailscaled/tailscaled_windows.go':[
    ['\t"golang.zx2c4.com/wintun"\n',''],
    ['const serviceName = "Tailscale"','const serviceName = "TarsAgentNetwork"'],
@@ -45,4 +74,4 @@ export function patchCoreSource(relative,source){
  for(const [before,after] of edits){if(source.split(before).length!==2)throw new Error(`Pinned-source patch mismatch: ${relative}`);source=source.replace(before,after)}
  return source;
 }
-export const corePatchFiles=['cmd/tailscaled/syspolicy.go','logpolicy/logpolicy.go','cmd/tailscaled/tailscaled_windows.go','cmd/tailscaled/tailscaled.go','net/tstun/tun_windows.go','tsconst/tsconst.go','paths/paths.go','paths/paths_windows.go','util/winutil/winutil_windows.go'];
+export const corePatchFiles=['ipn/localapi/localapi.go','cmd/tailscaled/syspolicy.go','logpolicy/logpolicy.go','cmd/tailscaled/tailscaled_windows.go','cmd/tailscaled/tailscaled.go','net/tstun/tun_windows.go','tsconst/tsconst.go','paths/paths.go','paths/paths_windows.go','util/winutil/winutil_windows.go'];

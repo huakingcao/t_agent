@@ -1,4 +1,6 @@
 import https from 'node:https';
+import http from 'node:http';
+import tls from 'node:tls';
 import {isIP} from 'node:net';
 import {isDeepStrictEqual} from 'node:util';
 
@@ -11,7 +13,13 @@ export function privateServeConfig(dnsName,{workstationPort=3188,recoveryPort=31
 
 /** Configure this namespaced product core only; never enable public Funnel or overwrite other services. */
 export async function enablePrivateServe(core,ports,{probe=probePrivateHttps,timeoutMs=120000}={}){
- const status=await core.status();if(status.BackendState!=='Running')throw new Error('请先完成本电脑的私有网络登录');
+ if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>120000)throw new Error('Invalid private HTTPS readiness timeout');
+ const started=performance.now();let status=await core.status();
+ while(status.BackendState==='Starting'&&performance.now()-started<Math.min(timeoutMs,15000)){
+  await new Promise(resolve=>setTimeout(resolve,Math.min(250,Math.max(1,timeoutMs-(performance.now()-started)))));status=await core.status();
+ }
+ if(status.BackendState==='Starting')throw new Error('内嵌网络正在恢复，请稍后重试；已有登录身份保留');
+ if(status.BackendState!=='Running')throw new Error('请先完成本电脑的私有网络登录');
  const dns=String(status.Self?.DNSName||'').replace(/\.$/,'').toLowerCase();
  const desired=privateServeConfig(dns,ports);
  if(!status.CertDomains?.map(value=>value.toLowerCase()).includes(dns))throw new Error('私有网络尚未启用 HTTPS 证书，请先在网络控制台启用 HTTPS');
@@ -23,22 +31,37 @@ export async function enablePrivateServe(core,ports,{probe=probePrivateHttps,tim
  const endpoint='https://'+dns+'/';
  const address=(status.Self?.TailscaleIPs||status.TailscaleIPs||[]).find(value=>isIP(value)===4);
  if(!address)throw new Error('内嵌网络没有可验证的工作机地址；转发配置已保留，请重试');
- await probe({endpoint,address,timeoutMs});
+ await probe({endpoint,address,timeoutMs,...core.platform==='linux'&&core.systemService?{coreSocket:core.socket}:{}});
  return {endpoint,privateNetworkOnly:true,changed:empty,httpsReady:true};
 }
 
 /** Verify the certificate hostname and the actual product health, using the trusted core's IP. */
-export async function probePrivateHttps({endpoint,address,timeoutMs=120000}){
+export async function probePrivateHttps({endpoint,address,timeoutMs=120000,coreSocket}){
  const url=new URL(endpoint);
+ if(coreSocket!==undefined&&coreSocket!=='/run/tars-agent-network/core.sock')throw new Error('Invalid private HTTPS core socket');
  if(url.protocol!=='https:'||url.pathname!=='/'||url.search||url.hash||url.username||url.password||url.port||
   !/^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net$/.test(url.hostname)||isIP(address)!==4||
   !Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>120000)throw new Error('Invalid private HTTPS readiness target');
  const deadline=performance.now()+timeoutMs;
- while(performance.now()<deadline){
-  try{
-   await new Promise((resolve,reject)=>{
+ const agent=coreSocket?new https.Agent({keepAlive:false}):null;
+ if(agent)agent.createConnection=(options,callback)=>{
+  const remaining=Math.max(1,Math.min(10000,Math.ceil(deadline-performance.now())));
+  const request=http.request({socketPath:coreSocket,path:'/localapi/v0/dial',method:'POST',signal:AbortSignal.timeout(remaining),
+   headers:{Host:'local-tailscaled.sock',Connection:'upgrade',Upgrade:'ts-dial','Dial-Host':address,'Dial-Port':'443','Tars-Self-HTTPS':'true'}});
+  let done=false;const finish=(error,socket)=>{if(done){socket?.destroy();return;}done=true;callback(error,socket)};
+  request.on('upgrade',(response,socket,head)=>{if(response.statusCode!==101){socket.destroy();finish(new Error('Private core dial rejected'));return}
+   if(head.length)socket.unshift(head);const secure=tls.connect({socket,servername:url.hostname});
+   const timer=setTimeout(()=>secure.destroy(new Error('Private TLS handshake timed out')),remaining);
+   secure.once('secureConnect',()=>{clearTimeout(timer);finish(null,secure)});secure.once('error',error=>{clearTimeout(timer);finish(error)});});
+  request.on('response',response=>{response.resume();finish(new Error('Private core dial rejected'))});request.once('error',finish);request.end();
+ };
+ try{
+  while(performance.now()<deadline){
+   try{
+    await new Promise((resolve,reject)=>{
     const request=https.get(new URL('api/health',url),{
      // Pin routing to the installed core without changing SNI or trust validation.
+     ...(agent?{agent}:{}),
      lookup:(_host,options,callback)=>callback(null,options?.all?[{address,family:4}]:address,...options?.all?[]:[4]),
      signal:AbortSignal.timeout(Math.max(1,Math.min(10000,Math.ceil(deadline-performance.now())))),
      timeout:Math.max(1,Math.min(10000,Math.ceil(deadline-performance.now())))
@@ -56,4 +79,5 @@ export async function probePrivateHttps({endpoint,address,timeoutMs=120000}){
   const left=deadline-performance.now();if(left>0)await new Promise(resolve=>setTimeout(resolve,Math.min(1000,left)));
  }
  throw new Error('私有 HTTPS 证书或工作服务尚未就绪；转发配置已保留，请稍后重试');
+ }finally{agent?.destroy()}
 }

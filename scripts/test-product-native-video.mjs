@@ -118,7 +118,7 @@ try {
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-gfx.txt':'product-native-video-gfx.txt'),timing.stdout);
   const frameStats=await readArtifact('product-native-video-framestats.txt');
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-framestats.txt':'product-native-video-framestats.txt'),frameStats.stdout);
-  if(sustained){const endurance=await readArtifact('product-native-sustained.json');if(JSON.parse(endurance.stdout).runId!==runId)throw new Error('Stale endurance evidence rejected');await fs.writeFile(path.join(config.state,'product-native-sustained.json'),endurance.stdout);}
+  if(sustained){const endurance=await readArtifact('product-native-sustained.json').catch(()=>null);if(!endurance||JSON.parse(endurance.stdout).runId!==runId){if(!performance.stdout.includes('OK (1 test)'))throw new Error('Interaction failed before endurance completed; inspect this run performance log');throw new Error('Stale endurance evidence rejected');}await fs.writeFile(path.join(config.state,'product-native-sustained.json'),endurance.stdout);}
   if(!performance.stdout.includes('OK (1 test)')){
    const policy=JSON.parse(await fs.readFile(path.join(ROOT,'config/video-performance-exception.json'),'utf8'));
    const sourceSha256=createHash('sha256').update(await fs.readFile(path.join(ROOT,'android/client/src/main/java/com/tars/agent/mobile/NativeVideoSurface.kt'))).digest('hex');

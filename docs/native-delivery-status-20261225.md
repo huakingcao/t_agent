@@ -255,3 +255,21 @@ Windows 更新交接提交 `d1e8092` 的 Linux / Windows CI `51711728506` 均通
 Windows d1e8092 精确 CI 包核对 48 个源码文件一致，ZIP SHA256 `c20b5595c8331d1b824c87d8b63f5a8d7afdf093787179a6295ef9520d8eb290`、471645250字节；实际安装、认证、配置与身份保持、内嵌 HTTPS readiness通过。未将其当作 Windows 完整任务/媒体/GUI升级验收。官方 Codex MSIX正在下载，后续 Windows工作适当延后。
 
 Ubuntu 自有 VM 验收发现持久化注册文件在 restrictive umask 下成为 root:root/0600，原用户桌面无法读取。写入器现在在发布前显式设置调用方指定模式，秘密状态默认0600保留。实际独立子进程 umask0077回归通过；84项根测试及64项电脑回归通过。候选补入自有VM并使用该写入器重写原注册内容后，实际普通用户安装服务接入、暂停/配置/恢复、重启及配对保持再次通过。该VM包含候选源码，尚不是最终精确CI包；Ubuntu内嵌网络为NeedsLogin，真实公网/媒体验收待临时节点授权。
+
+## Ubuntu 精确包与签名客户端续验
+
+提交 c264d39 的 Linux/Windows CI 51717134649 均成功。Linux 完整归档 SHA256 `566c8db4c5ffefc111d7f597fc70362bdb91a31c94fb4c49c99b7185c859cdae`，53 个源码文件按 Git EOL 规则一致；实际升级后认证就绪、身份保持、注册文件 root/0644，普通用户服务接入和实际 Electron UI 接入通过。证据 `.state/ci-c264d39/linux/provenance.json`、`.state/linux-vm/exact-c264d39-update.log`、`exact-c264d39-installed-ui.log`。
+
+用户当场确认后 Ubuntu 临时节点实际接入。第一次授权恰逢升级核心重启而未落盘，使用同一节点重试后实际 Running、100.81.188.39，宿主实测 DERP(sin) 309/147 ms；重启后身份保持且从 Starting 转为 Running。公网可信 HTTPS 实际 health 返回正常，宿主当前 DNS未接管，验证使用显式 IP 路由并保留域名/SNI。电脑自身 HTTPS 就绪探针未通过：netstack 核心不创建本机内核 Serve listener，直接访问自己的私有地址无法命中服务。候选增加仅 PermitWrite、自己的数值地址、TCP/443、已配置 Serve 的 LocalAPI 内部连接，再执行原 TLS/域名/health 检查；不增加公网暴露、不允许任意目标。Go 真实负向测试及 Node 真实升级通道 TLS（不可信证书、外来域名、503、非升级、超时）通过，实际 VM 候选仍在验收，不能称最终精确包。
+
+签名 release APK SHA256 `33e52d62c80263ceffe67c573e9984c5dbc2c0b58ffba71db56a64566e8dc539`，202127968 字节，启动不依赖 WebView。自有5558通过保持TLS校验的180ms/262144bytes/s代理实际配对并加载开发机历史。实际原生创建页已接收标记任务 `01a2ab63-48da-7451-8960-5be958170686`，后续界面回执检查因自有模拟器内存压力/ADB失败中断，尚不能计入完整任务闭环通过；ASCII测试路径为允许根目录内自有目录的/tmp别名，没有扩大正式服务权限。临时目录与测试任务待最终清理。
+
+## Ubuntu 自身 HTTPS 与 Android DNS 恢复修复
+
+受保护 LocalAPI 自身 HTTPS 通道实际验收已通过。修复 HTTP ServeTLS 将连接交给处理协程后提前关闭管道的问题；仍限制 PermitWrite、自有数值地址、TCP/443、已配置 Serve，并保留完整 TLS 信任和域名校验。实际 VM 返回 `httpsReady:true`，证据 `.state/linux-vm/self-https-lifecycle-fixed.log`；Go 真实负向测试通过，电脑 68 项回归通过，根测试 84 通过、2 跳过。当前 VM 包含候选核心，仍需新提交精确 CI 包替换。
+
+首次 Android 连接暴露私有节点加入后 DNS 更新竞态。HostGateway 仅对请求发出前的 UnknownHostException 作有界重试；不重放已发送请求的模糊失败，保留取消。Java 构造方法兼容已修复，benchmark 与 instrumentation 构建通过，DNS 两项实际 Android 回归通过；实际 Android 内嵌 VPN 到 Ubuntu 可信 HTTPS、配对、停止/重启和身份保持再次通过。证据 `.state/native-dns-recovery-instrumentation.log` 与 `.state/linux-vm/android-ubuntu-dns-fixed.log`。此前签名 APK 不包含此修复，不能作为最终候选。
+
+实际 Ubuntu 媒体验收机补齐 X11 输入/分辨率依赖，使用自有 :98 的 1920×1080 动态目标；跨内嵌 VPN 原生视频、实际像素触摸、同租约兼容切换、前后台与画质的专项正在验收，未提前计为通过。发布锁仍在。手机官方 DeepSeek/GLM 密钥真实调用待用户提供私有凭据文件；协议模拟测试不能代替官方 API 验收。
+
+十分钟耐久第一/二轮在前置交互分别 P50 18/25 ms 失败，未进入耐久，旧耐久记录被runId拒绝；没有复用旧证据。第三轮 `eab8032e-99d9-4f84-9b68-b23c91e119ce` 已进入十分钟采样，交互P50 7ms、gfx P95 19ms/P99 27ms；完整FrameMetrics P95 19.605157ms、P99 39.148929ms、长帧1.5267%，该轮不满足用户仅P95例外，不能作为通过。两台VM暂停、备用模拟器关闭、本任务闲置Gradle daemon停止；原SDK及原AVD身份保持。发布锁继续保留。

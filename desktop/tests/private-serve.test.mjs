@@ -79,3 +79,63 @@ test('real TLS readiness enforces trust, hostname, health, size and total deadli
   }
  }finally{for(const socket of sockets)socket.destroy();await new Promise(resolve=>server.close(resolve));await rm(directory,{recursive:true,force:true})}
 });
+
+test('installed Linux readiness uses only the protected product core socket',async()=>{
+ const dns='owned.tail1234.ts.net';let target;
+ const core={platform:'linux',systemService:true,socket:'/run/tars-agent-network/core.sock',status:async()=>({BackendState:'Running',Self:{DNSName:dns,TailscaleIPs:['100.125.182.65']},CertDomains:[dns]}),request:async()=>({config:privateServeConfig(dns),etag:'"1"'})};
+ await enablePrivateServe(core,undefined,{probe:async value=>{target=value}});
+ assert.equal(target.coreSocket,'/run/tars-agent-network/core.sock');
+ await assert.rejects(probePrivateHttps({...target,coreSocket:'/tmp/foreign.sock'}),/Invalid private HTTPS core socket/);
+});
+
+test('protected self HTTPS dial rejects non-upgrade and bounds an unresponsive core',async t=>{
+ const http=await import('node:http'),{EventEmitter}=await import('node:events');
+ for(const mode of ['rejected','stalled']){
+  let observed;const mock=t.mock.method(http.default,'request',options=>{
+   observed=options;const request=new EventEmitter();request.end=()=>{
+    if(mode==='rejected')queueMicrotask(()=>request.emit('response',{resume(){}}));
+    else options.signal.addEventListener('abort',()=>request.emit('error',new Error('aborted')),{once:true});
+   };return request;
+  });
+  try{
+   const start=performance.now();await assert.rejects(probePrivateHttps({endpoint:'https://owned.tail1234.ts.net/',address:'100.125.182.65',coreSocket:'/run/tars-agent-network/core.sock',timeoutMs:50}),/尚未就绪/);
+   assert.ok(performance.now()-start<1000);assert.equal(observed.socketPath,'/run/tars-agent-network/core.sock');assert.equal(observed.headers['Tars-Self-HTTPS'],'true');assert.equal(observed.headers['Dial-Port'],'443');
+  }finally{mock.mock.restore()}
+ }
+});
+
+test('actual core-upgrade TLS still verifies certificate, hostname and product health',async t=>{
+ const http=await import('node:http'),net=await import('node:net');
+ const directory=await mkdtemp(path.join(tmpdir(),'tars-core-tls-'));
+ const keyFile=path.join(directory,'key.pem'),certFile=path.join(directory,'cert.pem');
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=owned.tail1234.ts.net','-addext','subjectAltName=DNS:owned.tail1234.ts.net','-keyout',keyFile,'-out',certFile],{stdio:'ignore'});
+ const cert=await readFile(certFile),sockets=new Set();let healthy=true,trusted=false;
+ const tlsServer=https.createServer({key:await readFile(keyFile),cert},(_request,response)=>{response.writeHead(healthy?200:503);response.end(JSON.stringify({ok:healthy,version:'owned'}))});
+ const proxy=http.default.createServer();
+ for(const server of [tlsServer,proxy])server.on('connection',socket=>{sockets.add(socket);socket.on('close',()=>sockets.delete(socket))});
+ await new Promise(resolve=>tlsServer.listen(0,'127.0.0.1',resolve));
+ proxy.on('upgrade',(request,socket,head)=>{
+  assert.equal(request.headers['tars-self-https'],'true');assert.equal(request.headers['dial-port'],'443');
+  const target=net.default.connect(tlsServer.address().port,'127.0.0.1');sockets.add(target);target.on('close',()=>sockets.delete(target));
+  target.on('connect',()=>{socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: upgrade\r\nUpgrade: ts-dial\r\n\r\n');if(head.length)target.write(head);socket.pipe(target);target.pipe(socket)});
+  target.on('error',()=>socket.destroy());socket.on('error',()=>target.destroy());socket.on('close',()=>target.destroy());
+ });
+ const unix=path.join(directory,'core.sock');await new Promise(resolve=>proxy.listen(unix,resolve));
+ const request=http.default.request;t.mock.method(http.default,'request',options=>request({...options,socketPath:unix}));
+ const tls=await import('node:tls'),connect=tls.default.connect;
+ t.mock.method(tls.default,'connect',options=>connect({...options,...trusted?{ca:cert}:{}}));
+ const target={endpoint:'https://owned.tail1234.ts.net/',address:'100.125.182.65',coreSocket:'/run/tars-agent-network/core.sock',timeoutMs:300};
+ try{
+  await assert.rejects(probePrivateHttps(target),/尚未就绪/);trusted=true;await probePrivateHttps(target);
+  await assert.rejects(probePrivateHttps({...target,endpoint:'https://foreign.tail1234.ts.net/'}),/尚未就绪/);
+  healthy=false;await assert.rejects(probePrivateHttps(target),/尚未就绪/);
+ }finally{for(const socket of sockets)socket.destroy();await Promise.all([new Promise(resolve=>proxy.close(resolve)),new Promise(resolve=>tlsServer.close(resolve))]);await rm(directory,{recursive:true,force:true})}
+});
+
+test('a restarting authenticated core is awaited without asking for another login',async()=>{
+ const dns='owned.tail1234.ts.net';let attempts=0;
+ const core={status:async()=>++attempts===1?{BackendState:'Starting'}:{BackendState:'Running',Self:{DNSName:dns,TailscaleIPs:['100.125.182.65']},CertDomains:[dns]},request:async()=>({config:privateServeConfig(dns),etag:'"1"'})};
+ assert.equal((await enablePrivateServe(core,undefined,{probe:async()=>{},timeoutMs:1000})).httpsReady,true);
+ const stalled={status:async()=>({BackendState:'Starting'}),request:async()=>assert.fail('must not mutate a starting core')};
+ await assert.rejects(enablePrivateServe(stalled,undefined,{timeoutMs:20}),/正在恢复/);
+});

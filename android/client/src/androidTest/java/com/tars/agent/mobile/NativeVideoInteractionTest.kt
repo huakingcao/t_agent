@@ -111,7 +111,10 @@ class NativeVideoInteractionTest {
         val config=JSONObject(file.readText());file.delete()
         val endpoint=config.getString("endpoint")
         val privateNetwork=InstrumentationRegistry.getArguments().getString("authorizedTemporaryNode")=="tars-agent-acceptance-android"
-        require(endpoint=="http://127.0.0.1:3106/" || privateNetwork&&endpoint=="https://tars-system-product-name.tail83106a.ts.net:8443/")
+        val ubuntu=InstrumentationRegistry.getArguments().getString("ownedUbuntuHost")=="tars-agent-acceptance-ubuntu"
+        require(endpoint=="http://127.0.0.1:3106/" || privateNetwork&&(endpoint=="https://tars-system-product-name.tail83106a.ts.net:8443/" || ubuntu&&endpoint=="https://tars-agent-acceptance-ubuntu.tail83106a.ts.net/"))
+        val sourceWidth=if(ubuntu)1920 else 3440
+        val sourceHeight=if(ubuntu)1080 else 1440
         if(privateNetwork){
             val network=com.tars.agent.mobile.network.EmbeddedNetwork.get(context);network.initialize().await()
             assertEquals("tars-agent-acceptance-android",network.getDeviceName())
@@ -140,8 +143,8 @@ class NativeVideoInteractionTest {
                 }
                 viewport=find(activity.window.decorView);assertTrue(viewport!!.getGlobalVisibleRect(bounds))
             }
-            val scale=minOf(bounds.width()/3440f,bounds.height()/1440f)
-            fun point(x:Int,y:Int)=Point((bounds.left+(bounds.width()-3440*scale)/2+x*scale).toInt(),(bounds.top+(bounds.height()-1440*scale)/2+y*scale).toInt())
+            val scale=minOf(bounds.width()/sourceWidth.toFloat(),bounds.height()/sourceHeight.toFloat())
+            fun point(x:Int,y:Int)=Point((bounds.left+(bounds.width()-sourceWidth*scale)/2+x*scale).toInt(),(bounds.top+(bounds.height()-sourceHeight*scale)/2+y*scale).toInt())
             val startFrames=stream.state.value.frames;val start=android.os.SystemClock.elapsedRealtime()
             val first=instrumentation.uiAutomation.takeScreenshot();delay(10000);val second=instrumentation.uiAutomation.takeScreenshot()
             val fps=(stream.state.value.frames-startFrames)*1000.0/(android.os.SystemClock.elapsedRealtime()-start)
@@ -158,7 +161,7 @@ class NativeVideoInteractionTest {
             assertEquals("Native sheet must stay in the same Activity window",1,android.view.inspector.WindowInspector.getGlobalWindowViews().size)
             compose.onNodeWithText("返回桌面").performClick();compose.waitForIdle();delay(350)
             val lease=stream.state.value.lease
-            assertNotNull(lease);assertEquals(3440,stream.state.value.width);assertEquals(1440,stream.state.value.height)
+            assertNotNull(lease);assertEquals(sourceWidth,stream.state.value.width);assertEquals(sourceHeight,stream.state.value.height)
             val sample=point(450,380)
             val shot=instrumentation.uiAutomation.takeScreenshot()
             val before=shot.getPixel(sample.x,sample.y);shot.recycle()
@@ -202,8 +205,8 @@ class NativeVideoInteractionTest {
                 presets.put(JSONObject().put("quality",quality).put("width",width).put("decodedFps",rate).put("renderedFps",renderRate))
             }
             File(context.filesDir,"product-native-video-result.json").writeText(JSONObject().put("presets",presets).put("decodedFps",fps).put("changingCompositorPixels",changing)
-                .put("touch",true).put("sameLeaseSwitch",true).put("sourceWidth",3440).put("sourceHeight",1440).toString())
-            println("PRODUCT_NATIVE_VIDEO compositor=true touch=true source=3440x1440 sameLeaseSwitch=true")
+                .put("touch",true).put("sameLeaseSwitch",true).put("sourceWidth",sourceWidth).put("sourceHeight",sourceHeight).toString())
+            println("PRODUCT_NATIVE_VIDEO compositor=true touch=true source=${sourceWidth}x${sourceHeight} sameLeaseSwitch=true")
         }catch(error:Throwable){
             runCatching {
                 val failure=instrumentation.uiAutomation.takeScreenshot()
