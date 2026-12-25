@@ -49,6 +49,8 @@ try{
   await fs.writeFile(path.join(directory,'instrumentation.log'),output);
   if(!output.includes('OK (1 test)')){
    if(suite==='desktop'){
+    const originalError=await run(adb,['-s',device,'exec-out',...optimized?['su','0','cat','/data/user/0/com.tars.agentremote/files/desktop-gallery-original-error.txt']:['run-as','com.tars.agentremote','cat','files/desktop-gallery-original-error.txt']],{maxBuffer:1024*1024}).catch(()=>null);
+    if(originalError)await fs.writeFile(path.join(directory,'original-error.txt'),originalError.stdout);
     const failure=await run(adb,['-s',device,'exec-out',...optimized?['su','0','cat','/data/user/0/com.tars.agentremote/files/desktop-gallery-failure.png']:['run-as','com.tars.agentremote','cat','files/desktop-gallery-failure.png']],{encoding:'buffer',maxBuffer:8*1024*1024}).catch(()=>null);
     if(failure)await fs.writeFile(path.join(directory,'failure.png'),failure.stdout);
    }

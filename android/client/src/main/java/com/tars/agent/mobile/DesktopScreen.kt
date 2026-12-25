@@ -82,6 +82,20 @@ import org.json.JSONObject
         if(fullscreen){controller?.systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE;controller?.hide(WindowInsetsCompat.Type.systemBars())}
         onDispose{controller?.show(WindowInsetsCompat.Type.systemBars())}
     }
+    val bars=(context as? Activity)?.let{WindowCompat.getInsetsController(it.window,it.window.decorView)}
+    DisposableEffect(bars){
+        val status=bars?.isAppearanceLightStatusBars
+        val navigation=bars?.isAppearanceLightNavigationBars
+        onDispose{
+            status?.let{bars?.isAppearanceLightStatusBars=it}
+            navigation?.let{bars?.isAppearanceLightNavigationBars=it}
+        }
+    }
+    SideEffect{
+        // The desktop has a dark canvas; sheets have the light product surface.
+        bars?.isAppearanceLightStatusBars=false
+        bars?.isAppearanceLightNavigationBars=panel!=null
+    }
     LaunchedEffect(controls,interaction,panel){if(controls&&panel==null){delay(3000);controls=false}}
     LaunchedEffect(pending){val deadline=pending?.optLong("expiresAt") ?: return@LaunchedEffect
         while(true){remaining=((deadline-System.currentTimeMillis())/1000).toInt().coerceAtLeast(0);if(remaining==0){pending=null;break};delay(250)}}

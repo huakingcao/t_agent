@@ -297,3 +297,19 @@ Windows 内嵌核心仍使用独立 Tailscale 的全局防火墙规则名，已�
 签名 81033093 包完成无 WebView 首次启动、可信 HTTPS 配对与真实任务闭环，但首次进入远程桌面触发 JNI_OnLoad 崩溃：正式 R8 删除了 WebRTC 动态调用的 org.jni_zero.JniZero。benchmark 保留全部类，因此未暴露。现显式保留实际原生入口，新增精确 DEX 类定义/方法校验；旧签名包负向对照准确失败，新签名包通过。修复提交 ebb388d；CI 51731052369 仍在执行。
 
 新签名 APK SHA256 `d3ab68d3c9b24e6e035603061ba6ba9d9c8f204b7a1df6bf416800a076cb6b52`，202127968 字节。实际禁用 WebView 下 WebRTC 初始化、可信 HTTPS8443 隔离桌面、全屏隐藏/直接触摸/键盘弹层/退出通过。首次系统全屏提示需由验收工具关闭；此前点击留白的负向像素复核为0变化，修正到真实目标后29142像素改变。新增可复用 `scripts/test-native-release-desktop.mjs`；证据 `.state/jni-bridge-signed-desktop-reusable.log`、`.state/native-release-desktop/`。新包首次启动/重新配对、当前 benchmark 性能与最终精确包仍待后续检查；手机官方 API 密钥未提供。发布锁保留。
+
+
+## 6162ed2 精确 Ubuntu 包与关闭动画续验
+
+提交 `6162ed2877d5398397081215db21de19787d4446` 的 Linux / Windows CI `51731817833` 均成功。Linux 完整 ZIP SHA256 `38b1834c965af405fbc035c9d7d4012cefc7d2bc50efadfa31011da725d8ce34`；内部 Linux 归档 SHA256 `29f2b4f1934df7a36108156f14b68b4ac25eea7fb318a86b05b3a7d3959261e4`，53 个源码文件按 Git EOL 规则一致。自有 Ubuntu VM 实际升级、认证就绪、配置/配对身份保持、服务暂停/配置/恢复/重启及可信自身 HTTPS 通过。随后实际完整重启，内嵌网络和可信 HTTPS 自动恢复，原配置/身份保持；证据 `.state/linux-vm/exact-6162ed2-network-reboot.log` 与 `embedded-network-reboot-result.json`。Windows 完整包仍在下载，不记作已安装。
+
+前一次关闭系统动画桌面图库崩溃发生在 Compose 销毁 SlotTable 时，可能掩盖原始异常。新增独立原始错误保存，不改产品动画、不绕过断言。重建 benchmark / instrumentation 后关闭动画专项通过；随后完整 8 组×7 状态图库全部通过，记录 `.state/reduced-motion-original-error-run.log`、`jni-bridge-final-desktop-layout-retry.log` 与 `desktop-client-layout/report.json`。保留原始失败，不将复测解释为已定位并修复间歇性框架异常。紧凑/最大字体/Xiaomi 比例/横屏及关闭动画截图已视觉审查。
+
+视觉审查另外发现退出全屏后深色桌面上的系统状态栏使用深色文字，降低可读性。当前候选为桌面设置浅色状态栏图标，导航栏按深色桌面/浅色弹层切换，并在退出桌面后恢复原外观；正在构建与复验。根回归 84 通过、2 跳过；电脑端 69 通过。新增 `test-installed-ubuntu-native.py` 以安装 APK 哈希、可信 HTTPS 和实际内嵌 VPN 验证精确 Ubuntu 安装，尚待当前候选运行。
+
+当前仍未交付，保留 `.state/delivery-hold`；持续视频性能、候选匹配签名包在线验证、官方手机独立 API 凭据验证及最终临时节点/测试聊天清理仍未完成。已向用户请求私有凭据文件路径，未索要聊天明文密钥。
+
+
+状态栏候选 benchmark/instrumentation/release 构建成功。候选在精确 `6162ed2` Ubuntu 安装上完成 Android 内嵌 VPN → 可信 HTTPS/配对/停止重启及跨机原生媒体、实际触摸改变目标像素、同 lease 兼容/原生切换、前后台恢复及三种画质宽度专项；两项测试均通过。证据 `.state/linux-vm/installed-ubuntu-native-run.log`、`installed-ubuntu-network.log`、`installed-ubuntu-media.log` 与 `installed-ubuntu-native-result.json`。新签名候选私有存放 `.state/desktop-bars-native-signed.apk`，精确 DEX JNI 校验通过；未发布、未复用旧签名包启动结论。状态栏候选完整图库正在重跑。
+
+Windows `6162ed2` 完整 ZIP 已下载，437818091 字节，SHA256 `bb1ffe7ac29d5c168d46df72226be4796cfe9fc3e692ddf598a13cc90ab9dbec`；53 个打包源文件与提交按 Git EOL 规则核对一致，证据 `.state/ci-51731817833/windows/provenance.json`。未将下载/源码匹配视为该包 Windows 实际安装与完整媒体验收。

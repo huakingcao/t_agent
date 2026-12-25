@@ -64,6 +64,7 @@ class DesktopVisualGalleryTest {
  @Test fun fullscreenQualityAndKeyboardRemainReachable()=runBlocking{
   require(InstrumentationRegistry.getArguments().getString("ownedDesktopFixture")==":98")
   val context=instrumentation.targetContext
+  val originalError=File(context.filesDir,"desktop-gallery-original-error.txt").also{it.delete()}
   val file=File(context.getExternalFilesDir(null),"desktop-interaction-credentials.json")
   val config=JSONObject(file.readText());file.delete()
   require(config.getString("endpoint")=="http://127.0.0.1:3101/")
@@ -108,6 +109,9 @@ class DesktopVisualGalleryTest {
    tap(button("返回桌面"),true);expand();tap(icon("退出全屏"));shot("windowed")
    assertEquals("Fullscreen and keyboard changed the computer lease",lease,stream.state.value.lease)
   }catch(error:Throwable){
+   // Disposal can itself fail after a composition error. Keep the triggering
+   // stack independently so cleanup cannot hide the first failing interaction.
+   originalError.writeText(error.stackTraceToString())
    val image=instrumentation.uiAutomation.takeScreenshot()
    if(image!=null)try{File(context.filesDir,"desktop-gallery-failure.png").outputStream().use{image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}}finally{image.recycle()}
    throw error
