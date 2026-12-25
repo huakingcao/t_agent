@@ -1,0 +1,48 @@
+// Exact signed native desktop acceptance; prepare fresh startup and isolated HTTPS pairing first.
+import fs from 'node:fs/promises';import {execFile} from 'node:child_process';import {promisify} from 'node:util';import {loadConfig} from '../src/config.mjs';
+if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true'||process.env.TARS_TEST_FRESH_NATIVE_EMULATOR!=='emulator-5558')throw Error('Explicit isolated desktop and disposable emulator required');
+const run=promisify(execFile),adb='/home/tars/Android/Sdk/platform-tools/adb',device='emulator-5558',config=await loadConfig();
+const command=async args=>(await run(adb,['-s',device,...args],{timeout:45000,maxBuffer:8*1024*1024})).stdout;
+if((await command(['emu','avd','name'])).split('\n')[0].trim()!=='TarsAgentReleaseSmoke')throw Error('Owned emulator required');
+const decode=s=>s.replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>');
+async function nodes(){await command(['shell','uiautomator','dump','/sdcard/signed-online.xml']);const xml=await command(['shell','cat','/sdcard/signed-online.xml']);return [...xml.matchAll(/<node\b(?:[^>"']|"[^"]*"|'[^']*')*>/g)].map(m=>Object.fromEntries([...m[0].matchAll(/([\w-]+)="(.*?)"/gs)].map(a=>[a[1],decode(a[2])])))}
+async function find(label,timeout=30000){const deadline=Date.now()+timeout;while(Date.now()<deadline){const rows=await nodes();const hint=rows.find(r=>r.text==='Got it');if(hint){await tap(hint);continue;}const row=rows.find(r=>r.text===label||r['content-desc']===label);if(row)return row;await new Promise(r=>setTimeout(r,250));}throw Error('Missing control '+label)}
+async function tap(row){const b=row.bounds?.match(/\d+/g)?.map(Number);if(!b||b[3]===b[1])throw Error('Unplaced control');await command(['shell','input','tap',String(Math.round((b[0]+b[2])/2)),String(Math.round((b[1]+b[3])/2))]);}
+const click=async label=>tap(await find(label));
+async function field(label,text,clear=false){const rows=await nodes();const labelRow=rows.find(r=>r.text===label);const inputs=rows.filter(r=>r.class==='android.widget.EditText');const input=inputs.find(r=>r.text===label||r['content-desc']===label)||inputs.find(r=>labelRow&&r.bounds===labelRow.bounds)||inputs[0];if(!input)throw Error('Missing editable '+label);await tap(input);if(clear)await command(['shell','input','keycombination','113','29']);await command(['shell','input','text',text.replaceAll(' ','%s')]);await command(['shell','input','keyevent','4']);}
+const output='.state/native-release-desktop';await fs.mkdir(output,{recursive:true});
+
+async function shot(name){const r=await run(adb,['-s',device,'exec-out','screencap','-p'],{encoding:'buffer',maxBuffer:12*1024*1024});await fs.writeFile(output+'/'+name+'.png',r.stdout);}
+
+
+const metadata=JSON.parse(await fs.readFile(config.state+'/isolated-desktop-target.json','utf8'));if(metadata.display!==':98')throw Error('Owned display required');process.kill(metadata.pid,0);
+const serve=JSON.parse((await run('tailscale',['serve','status','--json'])).stdout);
+if(serve.Web?.['tars-system-product-name.tail83106a.ts.net:8443']?.Handlers?.['/']?.Proxy!=='http://127.0.0.1:3106')throw Error('Isolated trusted test gateway required');
+if(!(await command(['shell','pm','list','packages','-d'])).includes('package:com.google.android.webview'))throw Error('Disable the disposable emulator WebView provider for native acceptance');
+// Online pairing is a separate prerequisite; this runner never opens original workstation chats.
+const apk=process.env.TARS_TEST_NATIVE_RELEASE_APK;if(!apk)throw Error('Exact signed release APK required');
+const {createHash}=await import('node:crypto');const expected=createHash('sha256').update(await fs.readFile(apk)).digest('hex');
+const location=(await command(['shell','pm','path','com.tars.agentremote'])).trim();if(!/^package:\/data\/app\/[A-Za-z0-9_~+./=-]+\/base\.apk$/.test(location))throw Error('Unexpected installed APK path');
+if((await command(['shell','sha256sum',location.slice(8)])).split(/\s/)[0]!==expected)throw Error('Installed client differs from the exact signed release');
+await click('桌面');
+await find('展开桌面工具',60000);
+await click('展开桌面工具');await click('全屏操作');await find('展开桌面工具',30000);await shot('signed-fullscreen-before');
+const point=JSON.parse((await run('python3',['-c',`from PIL import Image
+import json
+im=Image.open('.state/native-release-desktop/signed-fullscreen-before.png').convert('RGB');points=[]
+for y in range(0,im.height,2):
+ for x in range(0,im.width,2):
+  r,g,b=im.getpixel((x,y))
+  if max(abs(r-170),abs(g-102),abs(b-34))<18 or max(abs(r-34),abs(g-102),abs(b-170))<18:points.append((x,y))
+if len(points)<1500:raise RuntimeError('No actual isolated target pixels')
+xs,ys=zip(*points);print(json.dumps({'x':(min(xs)+max(xs))//2,'y':max(ys)-20}))
+`])).stdout);
+await command(['shell','input','tap',String(point.x),String(point.y)]);await new Promise(r=>setTimeout(r,1800));await shot('signed-fullscreen-after');
+await run('python3',['-c',`from PIL import Image
+from pathlib import Path
+root=Path('.state/native-release-desktop');a=Image.open(root/'signed-fullscreen-before.png').convert('RGB');b=Image.open(root/'signed-fullscreen-after.png').convert('RGB')
+changes=sum(p!=q for p,q in zip(a.getdata(),b.getdata()))
+if changes<10000:raise RuntimeError('Direct touch did not change the actual remote target')
+print('Actual remote target changed after signed-client touch:',changes)
+`]);
+await click('展开桌面工具');await click('桌面键盘');await find('电脑原始输入');await shot('signed-fullscreen-keyboard');await click('返回桌面');await find('展开桌面工具');await click('展开桌面工具');await click('退出全屏');await find('连接与设置');console.log('Exact signed release direct touch changed the isolated remote target; fullscreen enter/exit passed.');

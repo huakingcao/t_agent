@@ -285,3 +285,15 @@ DNS 修复签名 APK `3a257dc1ed822d75419a6d932da87d34b68cbbbd38475181c4a7cdaf19
 Windows CI 卡在新增 TLS 测试的 Unix socket fixture；改为本机命名管道并显式处理监听错误，Linux 10项专项和68项电脑回归通过。旧 CI 的 Linux成功、Windows未完成，已取消过期运行；新提交需要独立 CI，不把取消视为通过。最终持续视频严格门禁、最终包精确安装/布局、官方手机API及清理仍未完成，发布锁保留。
 
 十分钟耐久第一/二轮在前置交互分别 P50 18/25 ms 失败，未进入耐久，旧耐久记录被runId拒绝；没有复用旧证据。第三轮 `eab8032e-99d9-4f84-9b68-b23c91e119ce` 已进入十分钟采样，交互P50 7ms、gfx P95 19ms/P99 27ms；完整FrameMetrics P95 19.605157ms、P99 39.148929ms、长帧1.5267%，该轮不满足用户仅P95例外，不能作为通过。两台VM暂停、备用模拟器关闭、本任务闲置Gradle daemon停止；原SDK及原AVD身份保持。发布锁继续保留。
+
+## 防火墙隔离及正式压缩包 JNI 修复
+
+Windows 内嵌核心仍使用独立 Tailscale 的全局防火墙规则名，已在固定上游版本中按明确出现次数改为 TarsAgent-In / TarsAgent-Process，新增上游漂移拒绝与实际 Windows 原生子进程参数回归。69 项电脑回归通过；真实自有 VM 在候选核心启动和停止时创建产品规则并保留两条独立 Tailscale 名称的测试规则，随后清理测试规则。证据 `.state/windows-vm/firewall-native-command-test-final.log`、`firewall-isolation-installed-candidate.log`。提交 b747bda 的双平台 CI 51729438734 均成功。完整 Linux 归档 SHA256 `6516c521558d956d0c0ca8de0777912dda7cc2d077a66c67892f64d1d5ed8d40`，53 个源码文件按 Git EOL 规则一致；尚未在 VM 替换此前的精确 a0422dd 基线。
+
+精确 a0422dd 包已在 Ubuntu VM 升级，配对身份保持，普通用户服务暂停/配置/恢复与自身可信 HTTPS通过。完整重启自动恢复内嵌网络并保持配置/身份；实际 Android 内嵌 VPN 视频与触摸复验通过。第一次复验在测试主体返回成功后因宿主模拟器 xcb 多线程断言退出而丢失最终输出，保留失败并重启原 AVD 后复验，不复用旧测试成功输出。证据 `.state/linux-vm/exact-a0422dd-*`。两台自有 VM 完成这轮专项后正常关机，后续精确最终包仍需重启重验。
+
+十分钟视频运行 f3c38f46-ea92-4787-be8d-13fd9eacac17 实际呈现 29.1583 FPS，无五秒停流或原生丢失，峰值143808 KiB；交互 P95 21.319548 ms / P99 29.594681 ms / 长帧0.2551%，P95 超出用户批准的具体例外。真正硬件 Vulkan 对比 1a0144d4-ce7e-4f8b-a2d0-384125ddbdd2 为 P95 20.816631 ms / P99 45.190462 ms / 长帧2.5773%，更差，已恢复原 OpenGL。独立原始证据 `.state/task-receipt-gl-f3c38f46/` 与 `.state/task-receipt-vk-rejected-1a0144d4/`；均不作为通过。
+
+签名 81033093 包完成无 WebView 首次启动、可信 HTTPS 配对与真实任务闭环，但首次进入远程桌面触发 JNI_OnLoad 崩溃：正式 R8 删除了 WebRTC 动态调用的 org.jni_zero.JniZero。benchmark 保留全部类，因此未暴露。现显式保留实际原生入口，新增精确 DEX 类定义/方法校验；旧签名包负向对照准确失败，新签名包通过。修复提交 ebb388d；CI 51731052369 仍在执行。
+
+新签名 APK SHA256 `d3ab68d3c9b24e6e035603061ba6ba9d9c8f204b7a1df6bf416800a076cb6b52`，202127968 字节。实际禁用 WebView 下 WebRTC 初始化、可信 HTTPS8443 隔离桌面、全屏隐藏/直接触摸/键盘弹层/退出通过。首次系统全屏提示需由验收工具关闭；此前点击留白的负向像素复核为0变化，修正到真实目标后29142像素改变。新增可复用 `scripts/test-native-release-desktop.mjs`；证据 `.state/jni-bridge-signed-desktop-reusable.log`、`.state/native-release-desktop/`。新包首次启动/重新配对、当前 benchmark 性能与最终精确包仍待后续检查；手机官方 API 密钥未提供。发布锁保留。
