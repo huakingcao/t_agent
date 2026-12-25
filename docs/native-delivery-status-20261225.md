@@ -381,3 +381,11 @@ Xlib初始化后ART speed对照 `cc7eeb04-58fc-4596-9ddd-9a9c4024c767` 完整126
 Windows官方桌面安装改用官方文档中`ChatGPT-x64.msix`，包身份OpenAI.Codex 26.1218.6710.0，855231348字节，SHA256 `d98ac5f5b85e76103f81706838c31a6efb944c6ae358f1cfad10b2970bbdf912`。签名验证通过，WinRM非交互Add-AppxPackage初次拒绝，真实交互用户任务安装成功。App Tools命名管道实际存在。GPU启动黑屏后使用软件GPU回退实际显示初始问答；尚未完成初始问答/原始桌面历史联动。官方CLI实际标记任务通过，线程`01a2ac33-5832-7450-a8b2-72cfd1636b40`，`.state/windows-vm/bootstrap-standard-env-key-trimmed.log`；临时认证使用DPAPI加密文件与Windows原生helper。Linux专属auth.command不可直接复制；标准env_key测试通过。不是手机DeepSeek/GLM凭据，也不迁移用户聊天。App Tools read仍超时，不能算完整Windows任务通过。
 
 性能独立候选全部撤回：弹层背景层`9144b971` P95 23.989078ms；非阻塞交换`c63a4237` P95 18.614534ms；单层等待`f108a47a` P95 21.505445ms；交互预算`d7b0a8d2` P95 21.963506ms；真实FrameMetrics交互预算`80d9849b` P95 22.750478ms/P99 35.414156ms/长帧2.0408%。各自失败证据在对应`.state/*rejected-*`。恢复NativeVideoSurface与批准哈希一致，新增交互期间实际呈现>=8FPS检查；原渲染器复验`9f5f42c5` P95 22.543220ms仍失败。发布锁保持；未发布候选或声称全部验收完成。
+
+## 官方 Windows 同一会话闭环与性能继续定位
+
+Windows 官方应用完成初始设置后，最终 ae46108 安装的 App Tools 真实读取原 CLI 标记任务通过。原桌面对话实际追加消息并返回 `WINDOWS_ORIGINAL_DESKTOP_ROUNDTRIP_OK`，回读该 turn 状态 completed；证据 `.state/windows-vm/setup-context-post-onboarding.log`、`test-original-send-no-restart.log`。首次复用初始化脚本连续重启触发每小时3次恢复保护，未禁用保护；后续只发送消息而不重复服务重启。此闭环尚不覆盖原桌面项目新建与跨机媒体。
+
+原渲染器同一构建暂停两台自有 VM 后运行 `243f0eaf-556f-4152-8589-81ebba870eea` 仍失败，P95 29.455253ms / P99 60.453395ms / 长帧4.1237%，未进入耐久。宿主 GPU 采样记录含运行时频率变化，仅作诊断，未证明根因。完整失败归档 `.state/baseline-isolated-rejected-243f0eaf/`。独立弹层离屏缓存候选 `e03215d1` P95 35.340268ms / P99 42.282132ms / 长帧7.142857%失败，已撤回，归档 `.state/cached-sheet-rejected-e03215d1/`。
+
+下一独立候选改为 Activity 合成的视频 TextureView，实际呈现计数来自 `onSurfaceTextureUpdated`，而非 EGL 提交数；原动画、编码和全部门槛保持。构建 `.state/texture-actual-presentation-build.log`，尚未验收，不纳入交付。最终签名升级还需包内 installedSequence 与签名序号一致；ae46108 包内序号1不能拿序号2清单升级，不修改归档伪称精确 CI 包。最终产物需重新构建对应序号并实测。发布锁保留。
