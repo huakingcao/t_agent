@@ -12,6 +12,7 @@ android/local.properties
 dist/
 docs/*
 !docs/deployment.md
+!docs/native-client-operations.md
 !docs/windows.md
 !docs/architecture.md
 !docs/acceptance-0.1.5.md
