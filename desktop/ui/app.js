@@ -18,13 +18,13 @@ function render(page){pageCleanup();pageCleanup=()=>{};content.replaceChildren()
   let alive=true,polling=false;
   const prepare=action('选择清单并准备',()=>window.tars.prepareUpdate()),cancel=action('取消准备',()=>window.tars.cancelUpdate()),install=action('安装已验证更新',()=>window.tars.installUpdate());
   details.textContent='正在检查已有更新缓存…';unavailable(cancel,true);unavailable(install,true);
-  const phases={idle:'等待选择发布清单',verifying:'正在验证发布者',downloading:'正在下载并验证归档',prepared:'更新准备就绪',installing:'系统正在更新，请等待完成',failed:'准备失败，可以重试',cancelled:'已取消准备'};
+  const phases={idle:'等待选择发布清单',verifying:'正在验证发布者',downloading:'正在下载并验证归档',prepared:'更新准备就绪',installing:'系统正在更新，请等待完成',completed:'系统更新已完成',failed:'更新未完成，可以重新准备',cancelled:'已取消准备'};
   async function poll(){if(polling||!alive)return;polling=true;try{
    const state=await window.tars.updateStatus();if(!alive)return;
    details.textContent=[phases[state.phase]||state.phase,state.version?'版本：'+state.version:'',state.sourceCommit?'源码：'+state.sourceCommit:'',
     state.total?'下载：'+Math.floor(state.bytes/state.total*100)+'%':'',state.error?'说明：'+state.error:'',state.message||'',state.system?'系统：'+JSON.stringify(state.system):''].filter(Boolean).join('\n');
    unavailable(prepare,['verifying','downloading','installing'].includes(state.phase));unavailable(cancel,!['verifying','downloading'].includes(state.phase));
-   unavailable(install,state.phase!=='prepared'||!state.managed||state.platform!=='linux');
+   unavailable(install,state.phase!=='prepared'||!state.managed||!['linux','win32'].includes(state.platform));
   }catch(error){if(alive)message(error)}finally{polling=false}}
   const buttons=document.createElement('div');buttons.className='actions';buttons.append(prepare,cancel,install);card.append(note,details,buttons);content.append(card);
   const timer=setInterval(poll,300);pageCleanup=()=>{alive=false;clearInterval(timer)};poll();return;

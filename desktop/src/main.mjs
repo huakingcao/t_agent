@@ -2,8 +2,10 @@ import {app,BrowserWindow,ipcMain,shell,dialog} from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import {randomBytes} from 'node:crypto';
 import {UpdateController} from './update-controller.mjs';
 import {linuxUpdateHandoff} from './linux-update-handoff.mjs';
+import {windowsUpdateHandoff,windowsUpdateReceiptPath,parseWindowsUpdateReceipt} from './windows-update-handoff.mjs';
 import {fileURLToPath} from 'node:url';
 import {NetworkCore} from './network.mjs';
 import {WorkstationHost} from './workstation.mjs';
@@ -29,23 +31,52 @@ function handle(channel,callback){ipcMain.handle(channel,async(event,...args)=>{
 });}
 handle('product:status',async()=>({stage:'architecture-prototype',network:core?.supervisor?.phase||'not-prepared',platform:process.platform,requiresSeparateTailscale:false}));
 let updater,updaterPromise,updateUnit;
+const activeHandoffFile=()=>path.join(app.getPath('userData'),'updates','active-handoff.json');
 async function updates(){
  if(!updaterPromise)updaterPromise=(async()=>{
   const policy=JSON.parse(await fs.readFile(path.join(directory,'update-trust.json'),'utf8'));
   updater=new UpdateController({directory:path.join(app.getPath('userData'),'updates'),identity:{trustedKeys:policy.trustedKeys,platform:process.platform,architecture:process.arch,channel:policy.channel,currentSequence:policy.installedSequence}});
-  await updater.restore();return updater;
+  await updater.restore();
+  if(process.platform==='win32'){
+   const file=await fs.open(activeHandoffFile(),'r').catch(error=>{if(error.code!=='ENOENT')throw error;return null});
+   if(file)try{
+    if((await file.stat()).size>4096)throw new Error('Active handoff identity exceeds limit');
+    const value=JSON.parse(await file.readFile('utf8'));
+    if(value.schema!==1||!/^TarsAgentUpdate-[a-f0-9]{24}$/.test(value.task||'')||!Number.isSafeInteger(value.sequence))throw new Error('Invalid active handoff identity');
+    if(value.sequence<=policy.installedSequence)await fs.rm(activeHandoffFile(),{force:true});
+    else if(updater.prepared?.release.sequence===value.sequence){updateUnit=value.task;updater.resumeInstall()}
+    else throw new Error('系统更新交接尚未确认，缓存与签名版本不一致，请先检查电脑服务');
+   }finally{await file.close()}
+  }
+  return updater;
  })().catch(error=>{updaterPromise=null;throw error});
  return updaterPromise;
 }
 handle('update:status',async()=>{
  const manager=await updates();let system=null;
- if(updateUnit){
+ if(updateUnit&&process.platform==='linux'){
   const result=await promisify(execFile)('/usr/bin/systemctl',['show',updateUnit,'--property=ActiveState,SubState,Result,ExecMainStatus'],{timeout:5000}).catch(()=>null);
   if(result)system=Object.fromEntries(result.stdout.trim().split('\n').map(line=>line.split('=',2)));
  }
- return {...manager.status(),platform:process.platform,managed:!!installedService,...system?{system}:{}};
+ if(updateUnit&&process.platform==='win32'){
+  const file=await fs.open(windowsUpdateReceiptPath(process.env.ProgramData,updateUnit),'r').catch(()=>null);
+  if(file)try{
+   if((await file.stat()).size>4096)throw new Error('System update receipt exceeds limit');
+   system=parseWindowsUpdateReceipt(await file.readFile('utf8'),updateUnit);
+  }finally{await file.close()}
+ }
+ if(process.platform==='win32'&&['completed','failed'].includes(system?.phase)){
+  if(manager.status().phase==='prepared')manager.resumeInstall();
+  manager.observeInstallation(system);await fs.rm(activeHandoffFile(),{force:true});updateUnit=null;
+ }
+ const status=manager.status();
+ return {...status,platform:process.platform,managed:!!installedService,...system?{system}:{},
+  ...process.platform==='win32'&&updateUnit?{phase:'installing'}:{},
+  ...['queued','installing'].includes(system?.phase)?{phase:'installing'}:{},
+  ...system?.phase==='failed'?{error:system.message}:{}};
 });
 handle('update:prepare',async()=>{
+ await updates();if(process.platform==='win32'&&updateUnit)throw new Error('已有系统更新交接尚未确认，请先读取更新状态');
  const selected=await dialog.showOpenDialog(window,{title:'选择签名发布清单',properties:['openFile'],filters:[{name:'签名发布清单',extensions:['json']}]});
  if(selected.canceled)return {cancelled:true};
  const file=await fs.open(selected.filePaths[0],'r');let envelope;
@@ -54,8 +85,22 @@ handle('update:prepare',async()=>{
 });
 handle('update:cancel',async()=>(await updates()).cancel());
 handle('update:install',async()=>{
- if(!app.isPackaged||!installedService||process.platform!=='linux')throw new Error('此更新入口需要已托管的 Linux 安装；其他平台尚未接通');
+ if(!app.isPackaged||!installedService||!['linux','win32'].includes(process.platform))throw new Error('此更新入口需要已托管的电脑安装');
+ await updates();if(process.platform==='win32'&&updateUnit)throw new Error('已有系统更新交接尚未确认，请先读取更新状态');
  return (await updates()).install(async prepared=>{
+  if(process.platform==='win32'){
+   const plan=windowsUpdateHandoff({installation:path.dirname(process.execPath),archive:prepared.archive,manifest:prepared.manifest,
+    state:installedService.workstationState,owner:serviceOwner,programFiles:process.env.ProgramFiles,systemRoot:process.env.SystemRoot});
+   const temporary=activeHandoffFile()+'.'+randomBytes(12).toString('hex')+'.tmp';let file;
+   try{file=await fs.open(temporary,'wx',0o600);await file.writeFile(JSON.stringify({schema:1,task:plan.task,sequence:prepared.release.sequence}));await file.sync();await file.close();file=null;await fs.rename(temporary,activeHandoffFile())}
+   finally{await file?.close();await fs.rm(temporary,{force:true})}
+   updateUnit=plan.task;
+   const result=await promisify(execFile)(plan.command,plan.args,{windowsHide:true,timeout:120000,maxBuffer:32768});
+   const acknowledgment=JSON.parse(result.stdout);
+   if(acknowledgment.cancelled===true){await fs.rm(activeHandoffFile(),{force:true});updateUnit=null;throw new Error('已取消系统更新授权，已准备的更新仍保留')}
+   if(acknowledgment.scheduled!==true||acknowledgment.task!==plan.task)throw new Error('系统交接回执尚未确认，请查看更新状态');
+   return;
+  }
   const plan=linuxUpdateHandoff({installation:path.dirname(process.execPath),archive:prepared.archive,manifest:prepared.manifest,
    owner:process.getuid(),ownerHome:os.homedir(),display:process.env.DISPLAY,xauthority:process.env.XAUTHORITY||path.join(os.homedir(),'.Xauthority'),state:installedService.workstationState});
   await promisify(execFile)(plan.command,plan.args,{timeout:120000,maxBuffer:32768});updateUnit=plan.unit;

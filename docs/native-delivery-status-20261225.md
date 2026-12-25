@@ -213,3 +213,17 @@ Android `EmbeddedWindowsNetworkTest` 已真实通过：实际 VPN transport、Wi
 电脑端 HTTPS 启用现在等待真实产品 health 与可信证书就绪，使用核心 IP 路由并保留证书域名/SNI；首次证书等待最多两分钟，失败保留转发配置供重试。当前源码模块在实际 Windows 核心上返回 `httpsReady:true`，记录 `.state/windows-vm/verify-private-ready-candidate-retry.log`。电脑 60 项回归通过，包含真实 TLS 的不可信证书、错误域名、503、超限响应和总超时检查；配置失败重试不覆盖原转发。
 
 本轮仍保留交付锁。下一步取得这些改动的精确源码 CI 产物，继续原生视频严格性能、图形更新生命周期、Windows 原生媒体和实际 Codex 验收；已通过网络专项不代表整项交付。
+
+## 原生遮罩失败实验与 Windows 图形交接续验
+
+网络修复提交 `aaf0b8d4a73c97582f977d5df53b522acab729b2` 的 Linux / Windows CI `51707511243` 均成功，包含 Windows 原生 Go 状态根目录测试。完整 Windows 精确产物正在下载，不将进行中的下载算作实际包验收。
+
+独立原生 Surface 遮罩的透明度、透明像素格式和缓冲区透明绘制三次候选均未通过持续桌面实际像素检查，没有进入性能验收。失败截图显示桌面区域被遮挡；候选已全部撤回，私有归档 `.state/native-scrim-rejected/`。没有用持续解码替代可见画面或降低门槛。验收脚本现在为每次尝试记录独立 runId、源码/安装 APK 身份，并在功能失败时保存当次实际屏幕，提前删除旧失败截图防止误归档。
+
+恢复基准后重新构建/安装，七组 Android 核心共 26 项再次通过，记录 `.state/post-scrim-baseline-core.log`。电脑端当前 64 项回归通过，真实隔离 Electron 服务操作、待处理文件选择和三种宽度布局检查通过，记录 `.state/windows-handoff-desktop-tests.log`、`windows-handoff-companion-ui.log`。
+
+Windows 图形更新新增独立 SYSTEM 任务交接、受保护收据、UI 交接身份持久化与原用户重启。实际 VM 首次暴露短路径规范化差异，后续暴露 PowerShell 5.1 将 .NET File.Replace 的 null 备份路径转换为空路径；已修复。错误签名与四组非法输入实际拒绝，原身份/网络保留、临时任务清理通过，记录 `.state/windows-vm/verify-handoff-final-negative.log`。后续路径/命令长度边界补充仍需对应最终包重验。
+
+合法签名候选更新初次因已暂停 VM 时钟滞后十四分钟被拒绝；仅校准自有 VM，未放松签名时间校验。复测完成真实 SYSTEM 更新、原用户 GUI 重启、配置/身份保留、实际服务认证及两个临时任务清理。日志 `.state/windows-vm/verify-handoff-positive-clock-retry.log`。候选归档为旧 `5aeb890` CI 包加当前核心/辅助源码与独立测试策略，SHA256 `8b6f3497473cfdf41224fa42b954b6e452c3f076b99ff3acb7267a2c6ee44390`，429073174 字节。该结果不是当前 main.mjs 精确包的完整 UAC 图形验收，也不覆盖最新开机触发和状态重开全部场景。
+
+更新后 Windows 网络身份/证书继续保持，实际 HTTPS readiness 通过。Android 内嵌 VPN → Windows HTTPS 配对/停止重启再次通过，13.393 秒，记录 `.state/windows-vm/android-windows-after-signed-handoff.log`。发布锁保留；剩余严格流畅度、最终包跨平台/图形/媒体/实际 Windows Codex 及测试设备清理继续。

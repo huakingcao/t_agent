@@ -89,6 +89,16 @@ export class UpdateController {
   }finally{if(this.abort===controller)this.abort=null;}
  }
  cancel(){if(this.state.phase==='installing')throw new Error('服务切换已经开始，请等待系统恢复完成');this.abort?.abort(new Error('Update preparation cancelled'));return this.status()}
+ resumeInstall(){
+  if(!this.prepared||this.abort||this.state.phase!=='prepared')throw new Error('No verified installation handoff to restore');
+  this.state={...this.state,phase:'installing'};return this.status();
+ }
+ observeInstallation({phase,message=''}){
+  if(!['completed','failed'].includes(phase)||typeof message!=='string')throw new Error('Invalid installation outcome');
+  if(this.state.phase!=='installing')return this.status();
+  this.state={...this.state,phase,...phase==='failed'?{error:message.slice(0,512)}:{message:'系统更新已完成'}};
+  return this.status();
+ }
  async install(handoff){
   if(this.abort||!this.prepared||this.state.phase!=='prepared')throw new Error('No verified update is ready');
   this.state={...this.state,phase:'installing'};

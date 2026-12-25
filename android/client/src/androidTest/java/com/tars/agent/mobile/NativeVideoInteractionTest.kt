@@ -204,6 +204,14 @@ class NativeVideoInteractionTest {
             File(context.filesDir,"product-native-video-result.json").writeText(JSONObject().put("presets",presets).put("decodedFps",fps).put("changingCompositorPixels",changing)
                 .put("touch",true).put("sameLeaseSwitch",true).put("sourceWidth",3440).put("sourceHeight",1440).toString())
             println("PRODUCT_NATIVE_VIDEO compositor=true touch=true source=3440x1440 sameLeaseSwitch=true")
+        }catch(error:Throwable){
+            runCatching {
+                val failure=instrumentation.uiAutomation.takeScreenshot()
+                try{File(context.filesDir,"product-native-functional-failure.png").outputStream().use {
+                    failure.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)
+                }}finally{failure.recycle()}
+            }
+            throw error
         }finally{compose.activityRule.scenario.onActivity{stream.close()};scope.cancel()}
     }
 }

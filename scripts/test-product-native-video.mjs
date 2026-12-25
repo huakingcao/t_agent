@@ -75,6 +75,9 @@ try {
  await fs.unlink(credentials);
  const graphics=(await run(adb,['-s',device,'shell','dumpsys','SurfaceFlinger'])).stdout.split('\n').find(line=>line.startsWith('GLES:'));
  if(process.env.TARS_TEST_MEDIA_FAULT!=='fingerprint'&&(!graphics||/llvmpipe|swiftshader/i.test(graphics)))throw new Error('Native animation gate requires a real hardware GLES renderer');
+ await fs.writeFile(path.join(config.state,'product-native-attempt-'+runId+'.json'),JSON.stringify({runId,buildIdentity,graphicsRenderer:graphics,fault:fault||null})+'\n');
+ await run(adb,['-s',device,'shell',...optimized?['su','0','rm','-f','/data/user/0/com.tars.agentremote/files/product-native-functional-failure.png']:
+  ['run-as','com.tars.agentremote','rm','-f','files/product-native-functional-failure.png']]);
  const result=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98',...privateNetwork?['-e','authorizedTemporaryNode','tars-agent-acceptance-android']:[],'-e','class',qualityOnly?'com.tars.agent.mobile.NativeVideoQualityTest':'com.tars.agent.mobile.NativeVideoInteractionTest#'+(faultMethods[fault]||'nativeVideoAndSameLeaseCompatibility'),
  'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:qualityOnly?260000:180000,maxBuffer:4*1024*1024});
  if(qualityOnly){
@@ -85,7 +88,12 @@ try {
  }
  if(!qualityOnly){
  await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private.log':fault?'product-native-video-'+fault+'.log':'product-native-video.log'),result.stdout+result.stderr);
- if(!result.stdout.includes('OK (1 test)'))throw new Error('Native video interaction failed; inspect private acceptance log');
+ if(!result.stdout.includes('OK (1 test)')){
+  const snapshot=await run(adb,['-s',device,'shell',...optimized?['su','0','cat','/data/user/0/com.tars.agentremote/files/product-native-functional-failure.png']:
+   ['run-as','com.tars.agentremote','cat','files/product-native-functional-failure.png']],{encoding:'buffer',maxBuffer:16*1024*1024}).catch(()=>null);
+  if(snapshot)await fs.writeFile(path.join(config.state,'product-native-functional-failure-'+runId+'.png'),snapshot.stdout);
+  throw new Error('Native video interaction failed; inspect private acceptance log');
+ }
  if(!fault){
   const receipt=await readArtifact('product-native-video-result.json');
   await fs.writeFile(credentials,JSON.stringify({endpoint:privateNetwork?'https://tars-system-product-name.tail83106a.ts.net:8443/':'http://127.0.0.1:3106/',token:config.token}),{mode:0o600});

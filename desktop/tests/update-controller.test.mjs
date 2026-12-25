@@ -60,3 +60,13 @@ test('a missing referenced archive is a recoverable failure rather than a silent
  const restored=new UpdateController({directory:manager.directory,identity:manager.identity,fetcher:manager.fetcher});assert.equal((await restored.restore()).phase,'failed');
  await restored.prepare(envelope);assert.equal(restored.status().phase,'prepared');
 });
+
+test('restored system handoff remains single-flight; failed outcome allows new preparation',async t=>{
+ const manager=await fixture(t,async()=>new Response(data));await manager.prepare(envelope);
+ manager.resumeInstall();await assert.rejects(manager.install(()=>{}),/No verified/);await assert.rejects(manager.prepare(envelope),/already/);
+ manager.observeInstallation({phase:'failed',message:'System rejected this archive'});
+ assert.equal(manager.status().phase,'failed');await manager.prepare(envelope);assert.equal(manager.status().phase,'prepared');
+ await manager.install(async()=>{});manager.observeInstallation({phase:'completed'});assert.equal(manager.status().phase,'completed');
+ await assert.rejects(manager.install(()=>{}),/No verified/);
+ assert.throws(()=>manager.observeInstallation({phase:'arbitrary'}),/Invalid installation/);
+});
