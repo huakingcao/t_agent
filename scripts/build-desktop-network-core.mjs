@@ -22,10 +22,12 @@ run('tar',['-xf',archive,'-C',stage]);
 for(const file of corePatchFiles){const target=path.join(stage,file);await fs.writeFile(target,patchCoreSource(file,await fs.readFile(target,'utf8')))}
 await fs.copyFile(path.join(root,'desktop/core-tests/state_root_windows_test.go'),path.join(stage,'cmd/tailscaled/tars_state_root_windows_test.go'));
 await fs.copyFile(path.join(root,'desktop/core-tests/self_https_test.go'),path.join(stage,'ipn/localapi/tars_self_https_test.go'));
+await fs.copyFile(path.join(root,'desktop/core-tests/firewall_windows_test.go'),path.join(stage,'wgengine/router/osrouter/tars_firewall_windows_test.go'));
 run(process.env.TARS_GO||path.join(root,'.state/toolchains/go/bin/go'),['test','./ipn/localapi','-run','^TestTarsSelfHTTPS','-count=1'],{cwd:stage,env:{...process.env,GOMAXPROCS:'4',GOFLAGS:'-p=4'}});
 if(process.platform==='win32'){
  const nativeGo=process.env.TARS_GO||path.join(root,'.state/toolchains/go/bin/go');
  run(nativeGo,['test','./cmd/tailscaled','-run','^TestTarsAgentStateRoot$','-count=1'],{cwd:stage});
+ run(nativeGo,['test','./wgengine/router/osrouter','-run','^TestTarsFirewallRuleIsolation$','-count=1'],{cwd:stage});
 }
 const bridge=path.join(stage,'cmd/tars-agent-core-bridge');await fs.mkdir(bridge,{recursive:true});await fs.copyFile(path.join(root,'desktop/core-bridge/main.go'),path.join(bridge,'main.go'));
 const go=process.env.TARS_GO||path.join(root,'.state/toolchains/go/bin/go');

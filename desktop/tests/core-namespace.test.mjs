@@ -63,3 +63,15 @@ test('renamed state root preserves TLS storage and isolates log migration from s
  assert.throws(()=>patchCoreSource('logpolicy/logpolicy.go',isolated),/mismatch/);
  assert.throws(()=>patchCoreSource('logpolicy/logpolicy.go',logs+'\n'+logs),/mismatch/);
 });
+
+test('Windows firewall commands isolate every rule name and reject pinned-source drift',()=>{
+ const file='wgengine/router/osrouter/router_windows.go';
+ // Preserve an unrelated provider name to detect accidental broad branding changes.
+ const original='// Tailscale network provider\n'+Array(7).fill('name=Tailscale-In').concat(Array(8).fill('name=Tailscale-Process')).join('\n');
+ const changed=patchCoreSource(file,original);
+ assert.equal(changed.match(/name=TarsAgent-In/g).length,7);
+ assert.equal(changed.match(/name=TarsAgent-Process/g).length,8);
+ assert.ok(changed.includes('// Tailscale network provider'));
+ for(const invalid of [changed,original.replace('name=Tailscale-In','name=Other-In'),original+'\nname=Tailscale-Process'])
+  assert.throws(()=>patchCoreSource(file,invalid),/Pinned-source patch mismatch/);
+});

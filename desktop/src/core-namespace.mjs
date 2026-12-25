@@ -3,6 +3,14 @@ export const desktopCorePin='71dd0c84df5ff1b85cbe07bf5bdcef1a51b48238';
 export const coreNamespace='TarsAgent';
 export const coreGuid='{337ddf92-12b9-46e3-8301-3d55e424bc12}';
 export function patchCoreSource(relative,source){
+ if(relative==='wgengine/router/osrouter/router_windows.go'){
+  // Rule names are global Windows resources. Never remove a standalone VPN's rules.
+  for(const [before,after,count] of [['Tailscale-In','TarsAgent-In',7],['Tailscale-Process','TarsAgent-Process',8]]){
+   if(source.split(before).length!==count+1)throw new Error(`Pinned-source patch mismatch: ${relative}`);
+   source=source.replaceAll(before,after);
+  }
+  return source;
+ }
  const edits={
   'ipn/localapi/localapi.go':[
    ['outConn, err := h.b.Dialer().UserDialViaTailscale(r.Context(), network, addr)', `var outConn net.Conn
@@ -74,4 +82,4 @@ export function patchCoreSource(relative,source){
  for(const [before,after] of edits){if(source.split(before).length!==2)throw new Error(`Pinned-source patch mismatch: ${relative}`);source=source.replace(before,after)}
  return source;
 }
-export const corePatchFiles=['ipn/localapi/localapi.go','cmd/tailscaled/syspolicy.go','logpolicy/logpolicy.go','cmd/tailscaled/tailscaled_windows.go','cmd/tailscaled/tailscaled.go','net/tstun/tun_windows.go','tsconst/tsconst.go','paths/paths.go','paths/paths_windows.go','util/winutil/winutil_windows.go'];
+export const corePatchFiles=['wgengine/router/osrouter/router_windows.go','ipn/localapi/localapi.go','cmd/tailscaled/syspolicy.go','logpolicy/logpolicy.go','cmd/tailscaled/tailscaled_windows.go','cmd/tailscaled/tailscaled.go','net/tstun/tun_windows.go','tsconst/tsconst.go','paths/paths.go','paths/paths_windows.go','util/winutil/winutil_windows.go'];
