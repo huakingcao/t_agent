@@ -24,6 +24,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -321,6 +323,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     val focus=LocalFocusManager.current
     val keyboard=LocalSoftwareKeyboardController.current
     val state by remote.state.collectAsStateWithLifecycle()
+    val acceptedView=remember {BringIntoViewRequester()}
     var directory by rememberSaveable {mutableStateOf(remote.host.draft("directory"))};var prompt by rememberSaveable{mutableStateOf(remote.host.draft("new"))};var model by rememberSaveable{mutableStateOf("")}
     var effort by rememberSaveable {mutableStateOf("")}
     LaunchedEffect(state.createdRequest?.optString("requestId")){
@@ -328,7 +331,6 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         if(prompt==accepted.optString("prompt"))prompt=""
     }
     Text("创建开发机任务",style=MaterialTheme.typography.titleLarge)
-    state.createdThreadId?.let{id->Action("打开已创建任务",Modifier.fillMaxWidth()){onOpen(id)}}
     OutlinedTextField(directory,{directory=it;model="";remote.invalidateModels();remote.host.draft("directory",it)},Modifier.fillMaxWidth(),label={Text("开发机工作目录")},singleLine=true,
         keyboardOptions=KeyboardOptions(imeAction=ImeAction.Done),keyboardActions=KeyboardActions(onDone={focus.clearFocus();keyboard?.hide()}))
     Action("读取当前目录模型",Modifier.fillMaxWidth(),!state.busy){remote.models(directory)}
@@ -340,7 +342,14 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     Action("创建开发机任务",Modifier.fillMaxWidth(),!state.busy && model.isNotEmpty()){remote.create(directory,prompt,model,effort)}
     Action("创建工作目录",Modifier.fillMaxWidth(),!state.busy){remote.createDirectory(directory)}
     Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(12.dp)){Action("查询原回执",Modifier.weight(1f).fillMaxHeight(),!state.busy){remote.receipt(false)};Action("解除失败请求",Modifier.weight(1f).fillMaxHeight(),!state.busy){remote.receipt(true)}}
-    Notice(state.error,state.result)
+    Notice(state.error,state.result.takeIf{state.createdThreadId==null})
+    state.createdThreadId?.let{id->
+        Column(Modifier.fillMaxWidth().bringIntoViewRequester(acceptedView),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Notice(null,state.result)
+            Action("打开已创建任务",Modifier.fillMaxWidth()){onOpen(id)}
+        }
+        LaunchedEffect(id){acceptedView.bringIntoView()}
+    }
 }
 
 @Composable private fun NetworkPanel() {

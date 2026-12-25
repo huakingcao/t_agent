@@ -120,7 +120,8 @@ test('actual core-upgrade TLS still verifies certificate, hostname and product h
   target.on('connect',()=>{socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: upgrade\r\nUpgrade: ts-dial\r\n\r\n');if(head.length)target.write(head);socket.pipe(target);target.pipe(socket)});
   target.on('error',()=>socket.destroy());socket.on('error',()=>target.destroy());socket.on('close',()=>target.destroy());
  });
- const unix=path.join(directory,'core.sock');await new Promise(resolve=>proxy.listen(unix,resolve));
+ const unix=process.platform==='win32'?'\\\\.\\pipe\\'+path.basename(directory)+'-core':path.join(directory,'core.sock');
+ await new Promise((resolve,reject)=>{proxy.once('error',reject);proxy.listen(unix,resolve)});
  const request=http.default.request;t.mock.method(http.default,'request',options=>request({...options,socketPath:unix}));
  const tls=await import('node:tls'),connect=tls.default.connect;
  t.mock.method(tls.default,'connect',options=>connect({...options,...trusted?{ca:cert}:{}}));

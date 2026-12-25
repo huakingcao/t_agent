@@ -44,7 +44,10 @@ class RemoteTaskInteractionTest {
             val stats=host.json("__test/stats") as JSONObject
             assertEquals(1,stats.getInt("creates"));assertEquals("NEW_CLIENT_FIXTURE_TASK",stats.getString("lastPrompt"))
             assertNull(host.pending())
-            compose.onNodeWithText("打开已创建任务").performScrollTo().performTouchInput{click()}
+            // Completion must reveal the actionable receipt without forcing the
+            // user to scroll back through the model/settings form.
+            compose.waitUntil(5000){runCatching{compose.onNodeWithText("打开已创建任务").assertIsDisplayed()}.isSuccess}
+            compose.onNodeWithText("打开已创建任务").performTouchInput{click()}
             compose.waitUntil(10000){compose.onAllNodesWithText("NATIVE_RECORD_OK").fetchSemanticsNodes().size==1}
             compose.onNodeWithText("电脑原始输入框").assertExists()
             println("REMOTE_TASK_INTERACTION structuredHistory=true pagination=true workstationModels=true explicitEffort=true fixtureCreateCount=1; actual Codex task execution not claimed")

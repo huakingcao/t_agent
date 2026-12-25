@@ -272,4 +272,16 @@ Ubuntu 自有 VM 验收发现持久化注册文件在 restrictive umask 下成�
 
 实际 Ubuntu 媒体验收机补齐 X11 输入/分辨率依赖，使用自有 :98 的 1920×1080 动态目标；跨内嵌 VPN 原生视频、实际像素触摸、同租约兼容切换、前后台与画质的专项正在验收，未提前计为通过。发布锁仍在。手机官方 DeepSeek/GLM 密钥真实调用待用户提供私有凭据文件；协议模拟测试不能代替官方 API 验收。
 
+## Ubuntu 跨机媒体、完整重启与签名任务闭环
+
+实际 Android 内嵌 VPN → Ubuntu 内嵌网络原生媒体专项通过，63.915 秒；729 个实际合成像素变化，直接触摸改变隔离目标颜色，同租约兼容/原生切换、快速切换、前后台恢复通过。清晰/均衡/省流实际呈现 29/22.4/11.6 FPS，视频宽度 1920/1280/852。16:9 图像在480像素高度约束及偶数对齐后为852，修正此前错误的854预期；未改变编码或性能阈值。证据 `.state/linux-vm/android-ubuntu-native-media.log` 与 `android-ubuntu-native-media-result.json`。
+
+自有 Ubuntu 完整重启后内嵌网络自动恢复，可信自身 HTTPS 就绪，配置及配对身份哈希保持；证据 `.state/linux-vm/embedded-network-reboot-result.json`。此项使用含候选核心的安装，仍待最终精确 CI 包重验。
+
+DNS 修复签名 APK `3a257dc1ed822d75419a6d932da87d34b68cbbbd38475181c4a7cdaf1996a025`（202127968字节）实际禁用 WebView 的首次启动/重启、可信 HTTPS 配对/历史及原生 UI 创建并读取真实标记任务 `01a2ab85-5d29-7960-9504-eacd9cb85229` 通过。首次 UI 自动化进程因内存被杀，保留失败记录；恢复原已接受任务，没有重发。入口位于长表单顶部导致脚本不能向下滚动找到，恢复向上滚动后任务结果读取得到验证。七组26项核心回归第一轮手机完成状态超时，单独复测与完整复跑通过，失败日志保留。
+
+进一步修复真实操作体验：将成功回执和“打开已创建任务”置于提交区，并自动滚动显示。新的实际触摸回归不调用 performScrollTo 找成功按钮；旧安装负向对照在显示断言处失败，新安装通过桌面及任务两项。证据 `.state/task-receipt-negative-control.log`、`.state/receipt-negative-RemoteTaskInteractionTest.log`、`.state/task-receipt-visible-interactions.log`。benchmark、测试和 release 构建通过，新签名 APK `81033093b79ae24a035a9b692b4aeee398fb5ba9147afef327ad9605f4112bba`（202127968字节）尚待在线重验，不复用上一个签名包结论。
+
+Windows CI 卡在新增 TLS 测试的 Unix socket fixture；改为本机命名管道并显式处理监听错误，Linux 10项专项和68项电脑回归通过。旧 CI 的 Linux成功、Windows未完成，已取消过期运行；新提交需要独立 CI，不把取消视为通过。最终持续视频严格门禁、最终包精确安装/布局、官方手机API及清理仍未完成，发布锁保留。
+
 十分钟耐久第一/二轮在前置交互分别 P50 18/25 ms 失败，未进入耐久，旧耐久记录被runId拒绝；没有复用旧证据。第三轮 `eab8032e-99d9-4f84-9b68-b23c91e119ce` 已进入十分钟采样，交互P50 7ms、gfx P95 19ms/P99 27ms；完整FrameMetrics P95 19.605157ms、P99 39.148929ms、长帧1.5267%，该轮不满足用户仅P95例外，不能作为通过。两台VM暂停、备用模拟器关闭、本任务闲置Gradle daemon停止；原SDK及原AVD身份保持。发布锁继续保留。
