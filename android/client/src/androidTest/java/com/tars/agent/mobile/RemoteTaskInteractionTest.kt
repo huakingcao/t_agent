@@ -34,6 +34,9 @@ class RemoteTaskInteractionTest {
             compose.onNodeWithText("开发机",substring=false).performClick()
             compose.onNodeWithText("新建开发机任务").performScrollTo().performClick()
             compose.onNodeWithText("开发机工作目录").performTextReplacement("/owned-task-fixture")
+            // The previous history request can still be completing when the sheet opens.
+            // Inject the model action only once the actual button accepts touch.
+            compose.waitUntil(5000){runCatching{compose.onNodeWithText("读取当前目录模型").assertIsEnabled()}.isSuccess}
             compose.onNodeWithText("读取当前目录模型").performScrollTo().performClick()
             compose.waitUntil(5000){compose.onAllNodesWithText("native-test").fetchSemanticsNodes().size==1}
             compose.onNodeWithText("native-test").performScrollTo().performClick()

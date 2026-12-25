@@ -38,11 +38,16 @@ class NativePhoneTaskTest {
    compose.onNode(hasText("手机") and hasClickAction()).performClick()
    compose.waitUntil(5000){vm.phone.state.value.profiles.any{it.optString("id")=="deepseek"}}
    compose.onNode(hasText("新建 · deepseek / deepseek-flash") and hasClickAction()).performScrollTo().performClick()
-   compose.waitUntil(5000){vm.phone.state.value.selected!=null}
+   compose.waitUntil(5000){vm.phone.state.value.selected!=null&&!vm.phone.state.value.busy}
    id=vm.phone.state.value.selected!!.getString("id")
    compose.onNodeWithText("手机本地任务输入").performTextReplacement("Write the owned fixture local file")
-   compose.onNodeWithText("发送手机任务").performClick()
-   compose.waitUntil(10000){vm.phone.state.value.approval!=null}
+   compose.onNodeWithText("发送手机任务").assertIsEnabled().performClick()
+   try { compose.waitUntil(10000){vm.phone.state.value.approval!=null} }
+   catch (failure:Throwable) {
+    val state=vm.phone.state.value
+    println("PHONE_APPROVAL_FAILURE busy=${state.busy} phase=${state.selected?.optString("phase")} error=${state.error} taskError=${state.selected?.optString("error")} calls=${calls.get()} running=${engine.runs.containsKey(id)}")
+    throw failure
+   }
    assertFalse(engine.resolve(filename,false).exists())
    compose.onNodeWithText("批准").performClick()
    compose.waitUntil(10000){vm.phone.state.value.selected?.optString("phase")=="completed"}

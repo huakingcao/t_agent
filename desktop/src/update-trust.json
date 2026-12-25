@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "channel": "stable",
-  "installedSequence": 2,
+  "installedSequence": 3,
   "trustedKeys": {
     "tars-release-2026": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAcrBSNETNLd8D9Z0mKokDJoZ3lyobMXateDTKITjwG0A=\n-----END PUBLIC KEY-----\n"
   }

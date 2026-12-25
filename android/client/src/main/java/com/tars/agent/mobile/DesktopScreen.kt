@@ -171,14 +171,16 @@ import org.json.JSONObject
     val ready=visible&&!motion.isRunning
     val progress=motion.animateFloat(transitionSpec={tween(if(targetState)180 else 150)},label="toolbar-slide"){if(it)1f else 0f}
     Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){
-        Surface(Modifier.onSizeChanged{toolbarHeight=it.height}.graphicsLayer{translationY=-toolbarHeight*(1f-progress.value);alpha=progress.value}
-            .then(if(!ready)Modifier.clearAndSetSemantics{} else Modifier).statusBarsPadding().padding(8.dp).fillMaxWidth(),color=Awr.surface,shape=Awr.shape){
-            Row(Modifier.padding(4.dp),horizontalArrangement=Arrangement.SpaceEvenly){
+        Box(Modifier.onSizeChanged{toolbarHeight=it.height}.graphicsLayer{translationY=-toolbarHeight*(1f-progress.value);alpha=progress.value;compositingStrategy=androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha}
+            .then(if(!ready)Modifier.clearAndSetSemantics{} else Modifier).statusBarsPadding().padding(8.dp).fillMaxWidth()){
+            CompositionLocalProvider(LocalContentColor provides Awr.ink){
+            Row(Modifier.fillMaxWidth().background(Awr.surface,Awr.shape).padding(4.dp),horizontalArrangement=Arrangement.SpaceEvenly){
                 IconButton(enabled=ready,onClick=onFullscreen){Icon(if(fullscreen)Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,if(fullscreen)"退出全屏" else "全屏操作")}
                 IconButton(enabled=ready,onClick=onFit){Icon(Icons.Outlined.FitScreen,"适应屏幕")}
                 IconButton(enabled=ready&&inputReady,onClick=onKeyboard){Icon(Icons.Outlined.Keyboard,"桌面键盘")}
                 IconButton(enabled=ready,onClick=onScroll){Icon(Icons.Outlined.SwapVert,if(scroll)"切换直接操作" else "切换滚动模式",tint=if(scroll)Awr.accent else Awr.ink)}
                 IconButton(enabled=ready,onClick=onQuality){Icon(Icons.Outlined.HighQuality,"画质与分辨率")}
+            }
             }
         }
     }

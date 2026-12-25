@@ -34,7 +34,11 @@ class DesktopInteractionTest {
                 var fullscreen by remember{mutableStateOf(true)}
                 DesktopScreen(stream,fullscreen,{fullscreen=it})
             }}}
-            compose.waitUntil(30000){stream.state.value.frames>=2}
+            try { compose.waitUntil(30000){stream.state.value.frames>=2} }
+            catch (failure:Throwable) {
+                println("DESKTOP_INITIAL_FRAME_FAILURE state=${stream.state.value}")
+                throw failure
+            }
             val lease=stream.state.value.lease
             assertNotNull(lease)
             val bounds=Rect()
