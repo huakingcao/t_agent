@@ -82,7 +82,7 @@ import org.json.JSONObject
         if(fullscreen){controller?.systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE;controller?.hide(WindowInsetsCompat.Type.systemBars())}
         onDispose{controller?.show(WindowInsetsCompat.Type.systemBars())}
     }
-    val bars=(context as? Activity)?.let{WindowCompat.getInsetsController(it.window,it.window.decorView)}
+    val bars=remember(context){(context as? Activity)?.let{WindowCompat.getInsetsController(it.window,it.window.decorView)}}
     DisposableEffect(bars){
         val status=bars?.isAppearanceLightStatusBars
         val navigation=bars?.isAppearanceLightNavigationBars
@@ -91,7 +91,7 @@ import org.json.JSONObject
             navigation?.let{bars?.isAppearanceLightNavigationBars=it}
         }
     }
-    SideEffect{
+    LaunchedEffect(bars,panel!=null){
         // The desktop has a dark canvas; sheets have the light product surface.
         bars?.isAppearanceLightStatusBars=false
         bars?.isAppearanceLightNavigationBars=panel!=null

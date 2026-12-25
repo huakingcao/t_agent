@@ -327,3 +327,42 @@ Windows `6162ed2` 完整 ZIP 已下载，437818091 字节，SHA256 `bb1ffe7ac29d
 签名专项后已恢复自有5558的代理/WebView设置并关闭该测试模拟器；移除仅测试用 HTTPS8443（正式443保留），停止自有媒体夹具、暂停自有Ubuntu VM。当前候选十分钟原生联合性能已启动，日志 `.state/desktop-bars-ten-minute-native.log`；未把进行中的耐久当作通过。fafa3aa 的Linux CI已成功，Windows仍在执行，Linux完整包正在下载。
 
 `installed-ubuntu-native-result.json` 的那次 sourceCommit 是构建前 HEAD 6162ed2，APK包含当时未提交的状态栏候选；安装APK哈希明确保留，不将其伪称旧6162ed2 Android构建。脚本补充记录未提交状态及完整 tracked diff 哈希，便于后续独立核对构建身份。
+
+
+## 显示节奏专项及模拟器 Xlib 崩溃
+
+状态栏首个候选运行 `314a7a72-cb75-4e97-9649-d96ed1d46526` 在前置gfx P99 38ms失败，原始完整 FrameMetrics P95 29.202004ms / P99 42.983121ms / 长帧4.0816%。控制器复用候选 `e036722f-6ebf-45e2-8d3b-993a8c134a65` 仍失败，P95 26.258897ms / P99 38.428434ms / 长帧4.8469%；确认交互失败后主动中止耐久，不能算耐久完成。两者私有归档 `.state/desktop-bars-rejected-314a7a72/`、`remembered-bars-rejected-e036722f/`，未发布。
+
+独立候选将 EglThread 的 RenderSynchronizer 从固定30Hz改为工作显示器刷新率（30..144Hz），采集仍<=30fps、队列仍保留最新帧，不复制视频帧。两分钟运行 `089e5f69-bd65-4bb8-af43-c35a23ff522d` P95 18.126446ms / P99 20.358867ms / 长帧0、丢失回调0；126167ms持续实际呈现28.94576FPS，无5秒停流/原生模式丢失，峰值141908KiB。原P95仍失败，新渲染器不套用原用户例外；不是可交付候选。证据 `.state/display-cadence-cold-089e5f69/`。
+
+同一APK的ART speed预编译对照 `095b8336-0980-4069-adb1-452af79edc89` 在功能阶段被宿主模拟器XCB断言退出打断；没有可用交互结果，不能当成产品恢复/性能通过。宿主日志 `.state/jni-bridge-gpu-emulator.log` 明确包含XInitThreads未初始化的多线程提示。新增仅测试宿主使用的Xlib启动初始化辅助，不进入产品/手机；正用原AVD、原37.3.10模拟器、隔离NVIDIA :99恢复，保留原网络身份与APK，不请求用户复测。首次安装verify与cmdline speed编译条件分别记录，不能将后者当成首次使用。
+
+fafa3aa双平台CI `51734701642`、ededffc双平台CI `51735687520` 全部成功。fafa3aa完整Linux ZIP SHA256 `6334aeb3162d762f84f5f3f2177d73b3b16e1df8f98879621324b4c34d45e440`，内部归档SHA256 `33b90d7cb325490c98d6bde5c89d96057b8df37f6b2bad79e58b8260677f93ee`；Windows ZIP SHA256 `482145b2bbdd65d871819ea90088d59669dcccd6bf58c5637526e99087fbb3f3`。两包均53个源码文件匹配，不替代实际安装。显示节奏/控制器复用候选尚未提交，发布锁保留。
+
+
+Xlib初始化后ART speed对照 `cc7eeb04-58fc-4596-9ddd-9a9c4024c767` 完整126003ms实际呈现28.8723FPS、无5秒停流/原生丢失，峰值141336KiB；交互P95 24.134304ms / P99 37.044926ms / 长帧2.4482%，失败。证据 `.state/display-cadence-aot-cc7eeb04/`。Xlib宿主未重复触发该XCB断言，但单轮稳定不构成全面稳定保证。
+
+下一项独立候选基于显示刷新率给UI完成等待最多一个显示帧（4..16ms），仍保留最新帧队列，原视频采集与全部门槛不变。benchmark/instrumentation构建成功，`.state/frame-budget-native-build.log`；两分钟专项 `.state/frame-budget-two-minute-native.log` 正在执行。该候选、控制器复用及Xlib测试辅助均未发布。内嵌节点清理与官方API实测仍待最终验收完成/凭据。
+
+
+一个显示帧等待候选 `ac6e81d9-3dd7-447a-b09a-00162fc3b14f` 完整126144ms呈现28.8242FPS、无5秒停流/原生丢失，峰值143079KiB；交互P95 18.490084ms / P99 22.479784ms / 长帧0.3752%，仍因新渲染器严格P95失败。独立归档 `.state/frame-budget-ac6e81d9/`，不套用旧渲染器用户例外。下一候选去掉EglThread的第二层RenderSynchronizer，仅由有界UI完成队列控制提交，构建 `.state/completion-pacing-native-build.log` 正在进行；未发布。
+
+
+单层UI完成调度候选 `ed618f7a-e77b-41a3-806b-741a93c3f380` P95 16.989027ms / P99 20.870419ms / 长帧0.3738%、无丢失回调；126039ms呈现28.8561FPS、无5秒停流/原生丢失，峰值143259KiB。仍严格P95失败；证据 `.state/completion-pacing-ed618f7a/`。下一项将有界等待预算延长为不超过24ms，benchmark/instrumentation构建成功，尚待性能验证。
+
+用户已提供两套手机独立测试凭据。仅暂存私有`.state`，不进入代码/报告；官方模型目录真实认证均200。DeepSeek返回deepseek-flash及deepseek-v4-pro，已按实际目录改正测试模型名称；GLM目录包含glm-5.4。新增Android真实官方流式回复与本地write_file/read_file工具测试，恢复原加密配置并清理临时任务/文件/凭据，不经过工作机传输。当前官方Android专项正在执行，未提前计通过。
+
+
+官方Android专项完成，18.979秒，两个provider均流式回复、实际Android本地任务完成及write_file/read_file通过：DeepSeek deepseek-flash、GLM glm-5.4。原加密配置恢复、两个临时本地任务/文件及宿主/模拟器凭据文件清理。证据 `.state/official-phone-provider-instrumentation.log`、`official-phone-provider-result.json`，无凭据/请求体。已告知用户可撤销或轮换临时Key；聊天正文副本不由文件清理删除。当前两帧有界等待性能候选专项 `.state/two-frame-completion-two-minute-native.log` 在运行，官方API通过不解除性能/精确签名/最终包等交付锁。
+
+
+两帧预算候选 `2f2b0abd-50f7-4856-bf00-ec03e5771a7a` 交互P95 19.324509ms / P99 36.075511ms / 长帧1.8975%，失败；确认失败后中止耐久，归档`.state/two-frame-rejected-2f2b0abd/`。独立显示节奏/有界等待候选均撤回，恢复`NativeVideoSurface.kt`与用户批准原渲染器源码SHA256严格一致，仅保留控制器复用及状态变化更新。正在重建该完整候选，以同一渲染器现行用户例外及全部其他门禁复验，不给新渲染器扩大授权。
+
+
+原渲染器+控制器复用完整候选 `d1e82473-d20d-4ee4-918a-940adda156c8` P95 18.034909ms，但P99 37.498013ms/长帧1.5267%，仍失败，不能使用P95例外。归档`.state/approved-renderer-bars-rejected-d1e82473/`。新增基于实际Android采样且过滤R8生成名的344条产品Baseline Profile规则，AGP remap的benchmark/instrumentation/release构建通过，`.state/product-baseline-clean-native-build.log`。APK内baseline.prof已包含产品规则，但尚未证明首次安装预编译或性能通过。新装该APK十分钟专项`.state/product-baseline-ten-minute-native.log`已启动，仍保留原渲染器和门槛。
+
+
+产品Baseline完整APK首轮 `c8f9fb43-fda5-47e9-bd7c-8230a430d1e3` 在功能视频健康FPS检查测得27.994401失败，未进入性能/耐久；不四舍五入通过，归档 `.state/baseline-functional-failed-c8f9fb43/`。同一构建复测 `.state/product-baseline-ten-minute-native-retry.log` 已启动，保留该首次失败与当前安装verify编译条件；未调整视频门槛。
+
+
+同一Baseline构建复测 `b0592f16-8469-484e-b06f-f37030f340ac` 功能视频通过并已进入十分钟耐久。交互完整FrameMetrics P95 16.763105ms / P99 16.818492ms / 长帧0 / 丢失回调0，原渲染器源码与批准哈希一致，因此若最终测试只有原P95失败可按既有例外独立处理；耐久仍在执行，不提前算通过。`.state/product-baseline-ten-minute-native-retry.log`，安装哈希见当次attempt。未改写第一轮功能FPS失败。
