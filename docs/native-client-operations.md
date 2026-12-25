@@ -49,3 +49,29 @@ Key 由 Android Keystore 加密保护，不发给工作机。移除配置后不�
 ## 发布与验收边界
 
 签名 APK、源码提交、电脑包、CI 和校验值必须一致。模拟器截图与网络塑形不等于所有实体手机、网络或 Windows 环境通过。Ubuntu 为本轮优先场景；Windows 尚未实测的范围必须在最终报告中单独列明。交付锁存在时，私有候选 APK 不是正式发布版本。
+
+## 电脑包首次安装命令
+
+Ubuntu 下载同版本 `tars-agent-ubuntu-x64.tar.gz`，核对 SHA256 后解压到 `/opt/tars-agent/current`。安装目录及其父目录须由 root 所有且禁止普通用户写入。先在已登录的 Xorg 终端记录 `id -u`、`$HOME`、`$DISPLAY`、`${XAUTHORITY:-$HOME/.Xauthority}`，再以当前用户归属安装服务：
+
+```bash
+sudo env ELECTRON_RUN_AS_NODE=1 /opt/tars-agent/current/tars-agent-desktop \
+  /opt/tars-agent/current/resources/tars-install/linux-services.mjs install \
+  /opt/tars-agent/current "$(id -u)" "$HOME" "$DISPLAY" \
+  "${XAUTHORITY:-$HOME/.Xauthority}" "$HOME/.local/share/tars-agent/workstation"
+/opt/tars-agent/current/tars-agent-desktop
+```
+
+`x11vnc xdotool wmctrl xclip python3-tk` 是 Ubuntu X11 控制所需的系统依赖；网络核心、Python媒体运行时与浏览器已随电脑包提供。界面“服务与恢复”填写本机 Codex 上下文聊天 ID、允许的工作目录和 CLI 路径，保留原 `.codex`；“私有组网”登录并启用手机 HTTPS 入口。首次账号与系统设备授权不能自动代替用户确认。
+
+Windows 将同版本ZIP解压到受保护的 `C:\Program Files\TarsAgent`，在管理员PowerShell运行（普通工作用户身份需按实际填写）：
+
+```powershell
+& 'C:\Program Files\TarsAgent\resources\tars-install\windows-services.ps1' `
+  -Action Install -InstallDirectory 'C:\Program Files\TarsAgent' `
+  -InteractiveUser '电脑名\工作用户名' `
+  -UserStateDirectory 'C:\Users\工作用户名\AppData\Roaming\TarsAgent\workstation'
+& 'C:\Program Files\TarsAgent\tars-agent-desktop.exe'
+```
+
+从应用“应用更新”选择同平台签名清单，可下载校验并由系统完成更新。不要手工覆盖运行中的安装目录。两平台服务注册都绑定原用户，不能把管理员的认证配置覆盖给工作用户。

@@ -13,7 +13,7 @@ function render(page){pageCleanup();pageCleanup=()=>{};content.replaceChildren()
  if(page==='home'){title.textContent='一体化电脑应用';const cards=document.createElement('div');cards.className='cards';for(const [name,text] of [['内嵌私有组网','产品随包管理核心，首次账号登录与系统授权由向导完成。'],['开发机 Agent','保持原Codex任务、模型与skills，兼容适配器连接原始执行域。'],['远程桌面服务','捕获与媒体运行于用户图形会话，网络服务独立托管。']]){const card=document.createElement('section');card.className='card';const heading=document.createElement('h2');heading.textContent=name;const paragraph=document.createElement('p');paragraph.textContent=text;card.append(heading,paragraph);cards.append(card);}content.append(cards);return;}
  if(page==='updates'){
   title.textContent='应用更新';const card=document.createElement('section');card.className='card';
-  const note=document.createElement('p');note.textContent='选择本产品的签名发布清单。准备阶段可取消；开始安装后由系统服务完成切换与故障恢复。当前入口仍在验收，不能作为正式发布版使用。';
+  const note=document.createElement('p');note.textContent='选择本产品的签名发布清单。准备阶段可取消；开始安装后由系统服务完成切换与故障恢复。请使用同一发布渠道提供的签名清单。';
   const details=document.createElement('pre');details.setAttribute('aria-live','polite');
   let alive=true,polling=false;
   const prepare=action('选择清单并准备',()=>window.tars.prepareUpdate()),cancel=action('取消准备',()=>window.tars.cancelUpdate()),install=action('安装已验证更新',()=>window.tars.installUpdate());
@@ -32,7 +32,7 @@ function render(page){pageCleanup();pageCleanup=()=>{};content.replaceChildren()
  if(page==='network'){title.textContent='应用内私有组网';const card=document.createElement('section');card.className='card';const paragraph=document.createElement('p');paragraph.textContent='使用应用内的私有网络连接你的设备。先启动核心并登录，再启用仅限私有网络访问的 HTTPS 入口。';const buttons=document.createElement('div');buttons.className='actions';buttons.append(action('启动包内核心',()=>window.tars.prepareNetwork()),action('读取核心状态',()=>window.tars.networkStatus()),action('登录私有网络',async()=>{const result=await window.tars.loginNetwork();if(result.alreadyConnected)return {message:'私有网络已连接，无需重复登录'};if(!result.loginUrl)throw new Error('登录未生成授权地址，请重试');await window.tars.openAuthentication(result.loginUrl);return {message:'已打开私有网络授权页面，请完成登录'};}),action('启用手机私有 HTTPS 入口',()=>{status.textContent='正在验证私有 HTTPS 和工作服务；首次申请证书可能需要约两分钟…';return window.tars.enablePrivateHttps()}),action('停止包内核心',()=>window.tars.stopNetwork()));card.append(paragraph,buttons);content.append(card);return;}
  title.textContent={tasks:'开发机任务',desktop:'桌面服务',settings:'服务与恢复'}[page];
  const card=document.createElement('section');card.className='card';const buttons=document.createElement('div');buttons.className='actions';
- const paragraph=document.createElement('p');paragraph.textContent='电脑应用管理独立工作服务；任务使用原 Codex 执行与历史。组网安装器和跨平台桌面验收仍未完成。';card.append(paragraph,buttons);content.append(card);
+ const paragraph=document.createElement('p');paragraph.textContent='电脑应用管理独立工作服务；任务使用原 Codex 执行与历史。网络与工作服务独立托管，断线后可查看状态并恢复。';card.append(paragraph,buttons);content.append(card);
  buttons.append(action('启动电脑工作服务',()=>window.tars.startWorkstation()),action('读取工作服务状态',()=>window.tars.workstationStatus()));
  if(page==='settings'||page==='desktop'){
   const fields=document.createElement('div');fields.className='fields';

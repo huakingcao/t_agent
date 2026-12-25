@@ -12,7 +12,7 @@
   "desktopSource": {
     "repository": "https://github.com/tailscale/tailscale.git",
     "observedHead": "71dd0c84df5ff1b85cbe07bf5bdcef1a51b48238",
-    "releasePin": null,
+    "releasePin": "71dd0c84df5ff1b85cbe07bf5bdcef1a51b48238",
     "license": "BSD-3-Clause"
   },
   "architectures": [
