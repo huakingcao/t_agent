@@ -5,7 +5,23 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {writeDurable} from '../src/durable-state.mjs';
+
+test('restrictive service umask preserves readable public registration and private state', {skip:process.platform==='win32'},async()=>{
+ const directory=await fs.mkdtemp(path.join(os.tmpdir(),'tars-durable-permissions-'));
+ const moduleUrl=new URL('../src/durable-state.mjs',import.meta.url).href;
+ try{
+  const source=`import {writeDurable} from ${JSON.stringify(moduleUrl)};
+   process.umask(0o077);
+   await writeDurable(process.argv[1]+'/registration.json','public',{mode:0o644});
+   await writeDurable(process.argv[1]+'/identity','private');`;
+  await promisify(execFile)(process.execPath,['--input-type=module','-e',source,directory]);
+  assert.equal((await fs.stat(path.join(directory,'registration.json'))).mode&0o777,0o644);
+  assert.equal((await fs.stat(path.join(directory,'identity'))).mode&0o777,0o600);
+ }finally{await fs.rm(directory,{recursive:true,force:true})}
+});
 
 test('exclusive task reservations publish one complete winner without replacing it',async()=>{
  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'tars-durable-exclusive-'));

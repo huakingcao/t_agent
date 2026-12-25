@@ -4,6 +4,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {loadConfig,ROOT} from '../src/config.mjs';
+import {acceptsVideoP95Exception} from './video-performance-exception.mjs';
 if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Owned display required');
 const config=await loadConfig(),adb=path.join(process.env.ANDROID_HOME||'/home/tars/Android/Sdk','platform-tools/adb');
 const run=promisify(execFile),device='emulator-5556';
@@ -118,7 +119,16 @@ try {
   const frameStats=await readArtifact('product-native-video-framestats.txt');
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-framestats.txt':'product-native-video-framestats.txt'),frameStats.stdout);
   if(sustained){const endurance=await readArtifact('product-native-sustained.json');if(JSON.parse(endurance.stdout).runId!==runId)throw new Error('Stale endurance evidence rejected');await fs.writeFile(path.join(config.state,'product-native-sustained.json'),endurance.stdout);}
-  if(!performance.stdout.includes('OK (1 test)'))throw new Error('Production frame clock video/animation gate failed; inspect private acceptance log');
+  if(!performance.stdout.includes('OK (1 test)')){
+   const policy=JSON.parse(await fs.readFile(path.join(ROOT,'config/video-performance-exception.json'),'utf8'));
+   const sourceSha256=createHash('sha256').update(await fs.readFile(path.join(ROOT,'android/client/src/main/java/com/tars/agent/mobile/NativeVideoSurface.kt'))).digest('hex');
+   if(!exactFrames||!acceptsVideoP95Exception({policy,sourceSha256,runId,metrics:JSON.parse(exactFrames.stdout),stdout:performance.stdout}))
+    throw new Error('Production frame clock video/animation gate failed; inspect private acceptance log');
+   // Preserve performancePassed:false and attach a separate explicit decision.
+   verified.userAcceptedP95Exception={referenceRunId:policy.referenceRunId,measuredP95Ms:JSON.parse(exactFrames.stdout).p95Ms,sourceSha256};
+   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-result.json':'product-native-video-result.json'),JSON.stringify(verified,null,2)+'\n');
+   console.log('User-approved P95 exception applied to the same renderer; original strict failure remains recorded.');
+  }
   if(qualityGate){
    await fs.writeFile(credentials,JSON.stringify({endpoint:'http://127.0.0.1:3106/',token:config.token}),{mode:0o600});await run(adb,['-s',device,'push',credentials,external]);await fs.unlink(credentials);
    const quality=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98','-e','class','com.tars.agent.mobile.NativeVideoQualityTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:260000,maxBuffer:4*1024*1024});

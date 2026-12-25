@@ -1,0 +1,7 @@
+{
+  "decision": "user-accepted-P95-only",
+  "referenceRunId": "42527283-44a3-4e64-be46-00d029c86f2b",
+  "acceptedP95Ms": 18.753658,
+  "rendererSourceSha256": "08b98698568e87405b61652820de3fdad0ebfdb09a7db0e8590daffed16bfa88",
+  "scope": "Only the accepted renderer implementation, with no worse P95 and all other gates retained. Preserve the original strict failure and report the exception separately."
+}

@@ -11,6 +11,10 @@ export async function writeDurable(file,data,{exclusive=false,mode=0o600}={}){
   let handle;
   try{
     handle=await fs.open(temporary,'wx',mode);
+    // A service's restrictive umask must not turn public installation metadata
+    // into a root-only file. Set the caller's explicit mode before publication;
+    // private state keeps the default 0600.
+    if(process.platform!=='win32')await handle.chmod(mode);
     await handle.writeFile(data);
     await handle.sync();
     await handle.close();handle=null;
