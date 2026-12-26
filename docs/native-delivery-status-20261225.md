@@ -478,3 +478,7 @@ Windows最终序号3实际SYSTEM签名升级完成。外部验收脚本读回执
 ## 2026-12-26 最终清理与发布
 
 用户已确认移除三个临时节点，浏览器实际完成Ubuntu/Windows/Android临时网络身份移除，清单只剩原host与Xiaomi，截图`.state/final-temporary-nodes-removed.png`。全部受测交付门禁与清理完成，发布审批元数据改为release-approved，保留全部历史失败与受测范围。二进制不变，源6ee3422及CI51775801517；main仅追加审批元数据/README/验收文档。内部manifest原acceptance-pending是固定schema身份，加载器要求该值，保留以维持已验收包一致性。正在上传最终产物，只有实际上传确认后才输出交付结果。
+
+### 0.4.0 已正式发布（2026-12-26）
+
+发布链接：https://github.com/huakingcao/t_agent/releases/tag/v0.4.0 。10个远端资产全部uploaded，大小和GitHub返回SHA256逐一与本地一致；APK实际下载HTTP200。tag对应已验收二进制源6ee34226ca5118aa8e0bf6638793534a769cb12c，精确构建CI51775801517双平台成功。main追加审批元数据ddd0768，全部运行代码与构建源一致；本段仅为发布完成记录。三临时节点已移除、14专用测试聊天已删除、原用户数据/服务保留，交付锁已解除。本轮受测0.4.0交付完成，不以此宣称所有环境零缺陷或已超过TeamViewer。
