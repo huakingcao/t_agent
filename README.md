@@ -1,63 +1,37 @@
 # Tars Agent
 
-原生 Android 客户端与 PWA 远程使用开发机上的 Codex。手机与电脑共享同一聊天，任务与工具在电脑执行；支持任务创建、实时消息、文件预览和桌面操作。保留 AWR 浅灰蓝风格及弹入弹出动效。Android 主入口使用原生 View、ListView、Canvas 和 PdfRenderer；PWA 继续独立提供，配对有效期 30 天。
+Tars Agent 0.4.0 提供三个独立模块：操作开发机上的原 Codex 任务与历史、原生远程桌面、使用手机独立 DeepSeek/GLM 配置运行本地 agent。电脑任务在所选电脑执行；本地 agent 在 Android 执行，模型请求发往相应官方 API。保留已有电脑聊天、模型配置和 skills。
 
-[部署与配置](docs/deployment.md) · [Windows 指南](docs/windows.md) · [架构](docs/architecture.md) · [0.2.2 界面验收](docs/acceptance-0.2.2.md) · [下载 APK](https://github.com/huakingcao/t_agent/releases/latest)
+[下载安装包](https://github.com/huakingcao/t_agent/releases/tag/v0.4.0) · [首次安装与使用](docs/native-client-operations.md) · [架构](docs/new-client-architecture.md) · [可行性](docs/new-client-feasibility.md) · [0.4.0验收](docs/acceptance-0.4.0.md)
 
-## 快速部署
+## 安装
 
-新电脑需安装并登录 Codex 桌面应用，安装 Node.js 24、Python 3、Chrome、Tailscale 和 Codex CLI。桌面应用须提供兼容的 App Tools 本地接口，CLI 单独运行不能共享桌面聊天。
+Android 安装签名 APK；Ubuntu/Windows 下载同版本电脑包，按安装指南注册服务，再正常打开 Tars Agent。三端包含独立网络核心，无需另装 Tailscale；首次需要登录同一私有网络、授权新设备和系统 VPN/管理员安装权限。电脑需先安装登录兼容版本的 Codex 桌面与 CLI。Ubuntu 远程操作使用 Xorg，并需 x11vnc、xdotool、wmctrl、xclip、python3-tk。
+
+手机可保存多台电脑并切换。电脑端配置允许的目录和 Codex 上下文，再将 HTTPS 地址与工作台配对密钥填入手机。新电脑使用自己的身份和模型/工具认证，不能仅复制代码就继承其他电脑的登录凭据；旧电脑任务仍保留，可切回查看。
+
+## 功能
+
+- 原任务历史、创建/追加任务、电脑手机共享同一对话、文件预览与工具操作；模型目录读取目标电脑实际配置。
+- 实际原生视频、直接触摸/键鼠、缩放/平移、全屏工具自动隐藏、分辨率确认回滚、自动/手动画质及断线/进程恢复。
+- 手机独立 DeepSeek/GLM 配置、Keystore加密、流式回复、本地文件与Android权限下的工具、审批/取消/中断记录恢复。
+- Ubuntu/Windows 托管工作服务和网络、重启恢复、自愈与签名更新。Android采用原生界面及AWR浅灰蓝圆角弹入弹出动画，发布启动不依赖WebView。
+
+## 构建与验收
 
 ```bash
 git clone https://github.com/huakingcao/t_agent.git
 cd t_agent
 npm ci
-# 在新电脑 Codex 中创建配置用聊天，复制它的 ID；工作目录先加入桌面项目
-node scripts/setup.mjs --context YOUR_DESKTOP_THREAD_ID --root /absolute/workspace
-npm start
-```
-
-Linux 可用 `scripts/deploy-linux.sh` 与 `scripts/start.sh`，Windows 可用 `scripts/deploy-windows.ps1` 与 `scripts/start.ps1`。安装登录启动服务详见指南。新电脑加入手机所在 Tailscale 网络并启用 HTTPS Serve 后，在**同一 Android App 的连接设置中换成新电脑地址**，用新电脑 `.state/access-token` 配对；不用重编 APK。
-
-## 包含的配置
-
-- `config.example.json`：无密钥的工作台模板；setup 根据当前系统生成实际 `config.json`。
-- `config/codex.example.toml`：模型服务与完全访问权限模板；密钥从环境变量读取，需与原 Codex 配置手工合并。
-- Linux systemd / Windows 当前用户交互计划任务、Tailscale Serve 与 Android 构建脚本。
-- 私人技能迁移：`node scripts/portable-profile.mjs export` 和 `import /private/path`，只通过私人通道传输，导出目录不提交 Git。
-- GitHub Actions Linux/Windows 验证，包括 Windows PowerShell、命名管道与 Win32 截图。
-
-原账号、认证、工作台 Cookie、配对密钥、APK 签名私钥和聊天数据库均不随源码上传。新电脑需重新登录模型、飞书、Git/SSH 与 Jenkins。复制代码不会自动迁移旧聊天历史；旧电脑的工作仍保留，可在 App 中切回旧地址。
-
-## 能力与验证边界
-
-Linux 桌面控制当前支持 X11；Windows 使用 PowerShell/.NET/Win32，需当前用户登录。支持虚拟屏幕、窗口切换、鼠标、拖动、Unicode 输入、按键和滚动；锁屏/UAC 与更高权限窗口无法由普通输入接口控制。
-
-模型列表读取新电脑的 Codex 配置；列表可见不等于提供商授权可用。技能知识可迁移，工具登录需重新核验。Android 会话通过原生 RFB/Canvas 操作桌面真实输入区、附件、模型、权限和发送/停止按钮；PWA 使用 noVNC，历史页只读。Linux 需 x11vnc，Windows 需另配仅监听本机的兼容 VNC 服务。App Tools 为安装版本的本地接口，桌面升级后需复验。
-
-本机已验证 Linux + Android 同一聊天收发、执行中追加消息、桌面控制和原生 PDF。Windows Runner 检查不等于真实 Windows Codex + 手机全链路验收，部署时需按指南逐机核验。
-
-```bash
 npm test
-npm run doctor
-node scripts/build-android.mjs
+npm ci --prefix desktop
+npm test --prefix desktop
 ```
 
-构建 APK 需要 JDK 17、Android SDK 37、build-tools 36.1.0；支持 Windows/Linux，签名资料保存在忽略目录 `.state/android-signing`。保留原签名才能给现有 App 覆盖升级。Happy 旧兼容补丁保留，运行时不包含，Windows 默认桌面模式不依赖 Happy。
+Android 构建需 JDK、Android SDK 与网络核心工具链；`node scripts/build-android.mjs`执行资源准备、release构建、lint、签名与精确DEX检查。私钥仅保存在本机私有状态，不包含在源码或包内。跨平台电脑包流程见GitHub Actions；复制仓库不替代完整发布验收。
 
+0.4.0签名APK约193MiB。完整功能/异常回归、224个屏幕/字体组合、实际触摸、无WebView新装、可信HTTPS与十分钟实际视频验收通过；最终Ubuntu/Windows包分别通过真实签名升级、普通启动和整机重启恢复。官方DeepSeek/GLM流式与Android文件读写工具已验证。
 
-## 原生 Android 架构（0.2.1）
+受测环境为Android GPU模拟器、Ubuntu Xorg与Windows Server 2025自有虚拟机；Xiaomi屏幕比例/大字体布局已覆盖，未宣称Xiaomi实体机、Windows10/11实体机或Wayland全链路通过。结果不构成普遍零缺陷或已超越TeamViewer的证明。详见验收报告。
 
-主入口不创建 WebView：工作台、会话搜索、任务/模型选择、连接恢复与文件预览均使用原生组件。ListView 复用会话和文件行，弹窗共享 Activity 的 compositor surface，不创建浮动系统窗口。桌面协议使用经过证书验证的 WSS 与 RFB 3.8，支持 Raw、CopyRect、Hextile 和 Zlib；完整 backing framebuffer 留在原生内存，只复制当前可见矩形到 SurfaceView 的原生 Canvas，并由专用绘制线程提交；工作台弹窗仍共享一个 Activity 窗口。实际大小按 dp 映射，14 px 桌面文字显示为 14 dp；双指缩放、拖动和操作坐标映射回工作机。支持手机端全屏、横竖屏、缩放、操作模式及文字输入；返回键先退出全屏，不重建连接或更改工作机分辨率。
-
-手机不运行模型或本地 agent。配对 Cookie 使用 Android Keystore AES-GCM 保存；每个工作机地址的草稿和待确认请求独立存储。提交断响应后核查相同请求回执，禁止盲重发。文件下载随所属预览关闭取消，PDF 有独立生命周期和 24 MB 页面缓存。系统没有可用 WebView 时仍可原生配对；只有迁移已有混合客户端 Cookie 时尝试读取旧系统 Cookie。
-
-`LegacyActivity` 只位于 debug source set，用于保留 PWA 的回归验收，不在签名 release 客户端中。旧混合客户端将过密画面绘制合并到约 10 FPS，完整保留变化区域及输入；原生客户端不受此兼容限制。完整门槛包括原生进程 force-stop、实际 Canvas 持续更新、原生弹窗和桌面联合负载；原性能门槛保留。详见验收记录。
-
-0.2.1 将超长已有聊天改为有界只读分页，官方接口单条超限时使用原机 rollout 的只读索引；分页游标绑定聊天，损坏和超大记录不会把整段内部工具参数送到手机。网络故障仍保留重试入口，不会重发任务。
-
-发布 APK 至少 50 MiB。四档离线 Noto Sans CJK 字体实际用于正文、辅助说明、按钮和标题，资源固定到上游提交及 SHA256，保留 OFL 许可证；TTC 不压缩，Android 直接映射使用。首次构建会下载并核验约 76 MB 的字体；缓存后可用 `TARS_ANDROID_OFFLINE=1 node scripts/build-android.mjs` 离线构建。字体、签名与生成 APK 都不提交 Git，源码的 manifest 和 staging 脚本可复现资源。包体要求之外仍须通过功能、异常恢复和性能门槛。
-
-0.2.2 修复原生工具栏文字裁切：同组按钮保持等宽、等高，按最长标签调整列数，末行不拉伸。历史页/会话页在大字体下可整体滚动，桌面画面使用安全区域的剩余空间；全屏输入独立滚动，避免键盘遮挡工具栏。新增实际文字边界、相同尺寸、重叠、触控和多屏幕/字体配置的交付门槛；0.2.1 的原视觉检查不足以证明工程级界面验收。
-
-远程桌面默认直接点击/拖拽，支持双指缩放、全屏与原生输入、右键/滚动/快捷键；画质支持自动、清晰、均衡、省流并保存工作机偏好。可选择工作机实际支持的分辨率，20秒未确认自动回退，服务重启恢复未确认设置。真实桌面和布局的验收方法及边界见0.2.2报告。
+PWA与旧版部署脚本仍保留，见[旧版部署说明](docs/deployment.md)。正式0.4.0使用原生客户端与配套电脑包。

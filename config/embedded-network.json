@@ -1,5 +1,5 @@
 {
-  "status": "architecture-prototype-not-deliverable",
+  "status": "release-approved",
   "androidSource": {
     "repository": "https://github.com/tailscale/tailscale-android.git",
     "commit": "e2465cc6d288e5c556feb44a556804799be7849e",
@@ -31,5 +31,16 @@
     ],
     "sha256": "b471b067b7955d00b5e6058791ebbc03087c81e5022d4dea0e87342eaea39599",
     "coreStartupTest": "x86_64 only; no joined network"
+  },
+  "releaseAcceptance": {
+    "version": "0.4.0",
+    "binaryBuildSourceCommit": "6ee34226ca5118aa8e0bf6638793534a769cb12c",
+    "ciRun": 51775801517,
+    "report": "docs/acceptance-0.4.0.md",
+    "testedPlatforms": [
+      "Android GPU emulator",
+      "Ubuntu Xorg VM",
+      "Windows Server 2025 VM"
+    ]
   }
 }

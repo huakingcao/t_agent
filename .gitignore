@@ -57,3 +57,5 @@ __pycache__/
 
 !docs/phone-provider-protocol.md
 !docs/delivery-exit-criteria.md
+
+!docs/acceptance-0.4.0.md

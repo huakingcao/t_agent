@@ -5,5 +5,5 @@
   "binary": "wintun/bin/amd64/wintun.dll",
   "license": "wintun/LICENSE.txt",
   "upstreamPinSource": "tsconst/wintun/wintun.go at desktopCorePin",
-  "status": "system-tunnel-acceptance-pending"
+  "status": "system-tunnel-acceptance-passed"
 }

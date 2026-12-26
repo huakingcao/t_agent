@@ -460,3 +460,21 @@ Node回归84通过、2条件跳过；桌面69通过；媒体quality/frame_source
 精确新签名APK无WebView桌面触摸与全屏/键盘/退出通过，`.state/single-toolbar-final-signed-desktop-no-webview.log`；此前第一次遗漏禁用provider的脚本拒绝单独保留。可信HTTPS首次配对因测试代理未先启动返回网络断流；启动既定蜂窝代理后显式重试通过，原失败保留。
 
 交付审计发现电脑应用仍保留仅允许原型参数/隔离显示器的启动保护，不能用于正常电脑安装。现将已打包应用正常启动与源码实验启动分离；源码实验仍要求显式参数和隔离显示器，自动化仍只操作:98。新增普通Linux :0/:1与Windows启动策略回归，更新已打包UI验收为无原型参数启动。需对应新源码CI与Ubuntu/Windows精确安装再验收，不把策略单测当实际安装通过。
+
+## 最终6ee3422序号3全平台验收完成，等待临时设备清理确认
+
+已再次核对手机官方DeepSeek/GLM通过记录，重复凭据问题撤回。最终CI51775801517双平台成功。原始下载ZIP分别与GitHub artifact digest匹配；最终Ubuntu tar SHA `b8f496af5262f9d329457f2994616c9228c2e11c8fc7f6f8859f8319502d6dae`，WindowsZIP SHA `90be0779c247a26446219bbbe62f4ab288459b6c885bc8d4b70f5010012283ae`。每平台全部80个预期tracked运行源码文件、27个app.asar源码文件与6ee3422匹配。最初私有核对脚本的Python3.8 removeprefix/count假设不适用，改为覆盖全部tracked清单而非猜测文件数；Electron Builder package.json剥离开发元数据按其实际行为核对运行身份。
+
+Ubuntu最终序号3实际签名升级、身份配置保持、普通用户无原型参数GUI启动、内嵌可信HTTPS和实际整机重启自动恢复全部通过，`.state/linux-vm/final-6ee3422-install-result.json`。最终Android到该安装的网络/隧道恢复及媒体触摸通过，`.state/linux-vm/final-sequence3-android-{network,media}.log`，1920×1080，清晰29.2FPS，均衡23.595FPS，省流11.8FPS。结果`.state/linux-vm/final-sequence3-android-media-result.json`在本轮完成后重新提取，未用之前相同路径的旧结果替代。
+
+Windows最终序号3实际SYSTEM签名升级完成。外部验收脚本读回执一度遇临时占用，系统更新继续完成；精确事务ff787eb035034b94b1096741的completed回执、更新内部identity保持、安装序号3、清理状态、原上下文/目录/显示/端口及认证通过。原mtime假设被启动时相同默认值重写推翻，不用mtime推断内容丢失，保留失败。`.state/windows-vm/final-sequence3-completed-verification-retry.log`、`observe-final-sequence3-handoff.log`。最终无原型参数GUI与关闭后服务继续通过，`final-sequence3-normal-ui.log`；真实整机重启后网络/认证服务恢复通过，`final-sequence3-reboot-result.json`。最终Android→Windows媒体运行1328bdda-115b-4743-b54a-c567006bc4af通过，800×600、实际触摸、原生/兼容、快速/前后台及画质，清晰25.6FPS，均衡24.195FPS，省流11FPS。临时WindowsCodex配置/DPAPI辅助文件和视频目标已移除，`final-private-credential-cleanup-retry.log`；首次清理误用ScheduledTask对象作为位置参数被拒，按明确TaskName清理后通过。
+
+所有图库余下regular393/wide480/reduced-motion人工复核完成。通过Codex App工具实际删除14个已核实专用测试对话，`.state/final-authorized-chat-cleanup.json`；原用户对话和归档保留。自有5556模拟器、Ubuntu/Windows VM、五个fixture/代理/传输服务已正常关闭，15985/15986/3097/3098/3099/3101/3106/18089无监听，正式服务和443保持。
+
+候选已放到私有未发布dist/v0.4.0，APK仍SHA30800ab9/202127968字节。`.state/final-delivery-evidence.json`、`final-release-notes.md`、`verify-final-artifacts.mjs`、新增未提交`docs/acceptance-0.4.0.md`已准备。正式发布与release-approved元数据尚未执行；`.state/delivery-hold`保留。
+
+唯一当前等待项：浏览器已打开Ubuntu临时节点的最终Remove machine对话，已向用户异步请求一次性确认移除Ubuntu/Windows/Android三个临时验收节点。浏览器规则要求永久删除当场确认；不能因为历史join后remove授权跳过此项。当前CUA变量`browser` Chrome4，`cleanupTab`1532933356；已markHandoff，截图`.state/temporary-node-removal-confirmation.png`。待用户确认后依次清理三个精确临时节点，保留原host100.100.168.73与Xiaomi100.104.23.72，截图证明只剩两台；完成CUA后下一调用只带completion_summary。随后更新最终文档/发布审批元数据，推送、等待相应CI并发布匹配产物/源码/校验值。无需重复provider密钥、功能、耐久或平台验收。当前没有后台验收或发布进程运行，不声称后台继续执行。
+
+## 2026-12-26 最终清理与发布
+
+用户已确认移除三个临时节点，浏览器实际完成Ubuntu/Windows/Android临时网络身份移除，清单只剩原host与Xiaomi，截图`.state/final-temporary-nodes-removed.png`。全部受测交付门禁与清理完成，发布审批元数据改为release-approved，保留全部历史失败与受测范围。二进制不变，源6ee3422及CI51775801517；main仅追加审批元数据/README/验收文档。内部manifest原acceptance-pending是固定schema身份，加载器要求该值，保留以维持已验收包一致性。正在上传最终产物，只有实际上传确认后才输出交付结果。
