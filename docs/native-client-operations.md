@@ -1,5 +1,7 @@
 # 原生三模块客户端使用与部署
 
+全新电脑的完整步骤见 [Windows / Ubuntu / Android 安装 README](../INSTALLATION_README.md)。Windows 仅远程桌面无需 Codex，也无需填写 Codex 上下文。
+
 本文对应原生 Android 和内嵌网络电脑端；发布状态以同版本验收报告为准。旧版 PWA 部署说明不能替代本流程。
 
 ## 执行位置
@@ -62,7 +64,7 @@ sudo env ELECTRON_RUN_AS_NODE=1 /opt/tars-agent/current/tars-agent-desktop \
 /opt/tars-agent/current/tars-agent-desktop
 ```
 
-`x11vnc xdotool wmctrl xclip python3-tk` 是 Ubuntu X11 控制所需的系统依赖；网络核心、Python媒体运行时与浏览器已随电脑包提供。界面“服务与恢复”填写本机 Codex 上下文聊天 ID、允许的工作目录和 CLI 路径，保留原 `.codex`；“私有组网”登录并启用手机 HTTPS 入口。首次账号与系统设备授权不能自动代替用户确认。
+`x11vnc xdotool wmctrl xclip python3-tk` 是 Ubuntu X11 控制所需的系统依赖；网络核心、Python媒体运行时与浏览器已随电脑包提供。仅启用开发机任务时，在界面“服务与恢复”填写本机 Codex 上下文聊天 ID 和允许的工作目录，保留原 `.codex`；界面没有 CLI 路径输入框，媒体运行时默认使用随包版本；“私有组网”登录并启用手机 HTTPS 入口。首次账号与系统设备授权不能自动代替用户确认。
 
 Windows 将同版本ZIP解压到受保护的 `C:\Program Files\TarsAgent`，在管理员PowerShell运行（普通工作用户身份需按实际填写）：
 
