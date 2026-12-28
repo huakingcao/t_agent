@@ -9,6 +9,17 @@ async function nodes(){await command(['shell','uiautomator','dump','/sdcard/sign
 async function find(label,timeout=30000){const deadline=Date.now()+timeout;while(Date.now()<deadline){const rows=await nodes();const hint=rows.find(r=>r.text==='Got it');if(hint){await tap(hint);continue;}const row=rows.find(r=>r.text===label||r['content-desc']===label);if(row)return row;await new Promise(r=>setTimeout(r,250));}throw Error('Missing control '+label)}
 async function tap(row){const b=row.bounds?.match(/\d+/g)?.map(Number);if(!b||b[3]===b[1])throw Error('Unplaced control');await command(['shell','input','tap',String(Math.round((b[0]+b[2])/2)),String(Math.round((b[1]+b[3])/2))]);}
 const click=async label=>tap(await find(label));
+async function scrollClick(label){
+ const size=(await command(['shell','wm','size'])).match(/(\d+)x(\d+)/);if(!size)throw Error('Missing disposable display size');
+ const width=Number(size[1]),height=Number(size[2]);
+ for(let attempt=0;attempt<10;attempt++){
+  const row=(await nodes()).find(r=>r.text===label||r['content-desc']===label);
+  const bounds=row?.bounds?.match(/\d+/g)?.map(Number);
+  if(bounds&&bounds[3]>bounds[1]&&bounds[1]>=0&&bounds[3]<=height){await tap(row);return;}
+  await command(['shell','input','swipe',String(Math.round(width*.5)),String(Math.round(height*.8)),String(Math.round(width*.5)),String(Math.round(height*.35)),'300']);
+ }
+ throw Error('Unreachable signed release scroll control '+label);
+}
 async function field(label,text,clear=false){const rows=await nodes();const labelRow=rows.find(r=>r.text===label);const inputs=rows.filter(r=>r.class==='android.widget.EditText');const input=inputs.find(r=>r.text===label||r['content-desc']===label)||inputs.find(r=>labelRow&&r.bounds===labelRow.bounds)||inputs[0];if(!input)throw Error('Missing editable '+label);await tap(input);if(clear)await command(['shell','input','keycombination','113','29']);await command(['shell','input','text',text.replaceAll(' ','%s')]);await command(['shell','input','keyevent','4']);}
 const output='.state/native-release-desktop';await fs.mkdir(output,{recursive:true});
 
@@ -25,8 +36,9 @@ const {createHash}=await import('node:crypto');const expected=createHash('sha256
 const location=(await command(['shell','pm','path','com.tars.agentremote'])).trim();if(!/^package:\/data\/app\/[A-Za-z0-9_~+./=-]+\/base\.apk$/.test(location))throw Error('Unexpected installed APK path');
 if((await command(['shell','sha256sum',location.slice(8)])).split(/\s/)[0]!==expected)throw Error('Installed client differs from the exact signed release');
 await click('桌面');
-await find('展开桌面工具',60000);
-await click('展开桌面工具');await click('全屏操作');await find('展开桌面工具',30000);await shot('signed-fullscreen-before');
+console.log('Exact signed installed identity verified; opening owned desktop.');
+await find('远程桌面',60000);
+if(!(await nodes()).some(r=>r['content-desc']==='收起桌面工具'))await click('展开桌面工具');await click('全屏操作');await find('展开桌面工具',30000);await shot('signed-fullscreen-before');
 const point=JSON.parse((await run('python3',['-c',`from PIL import Image
 import json
 im=Image.open('.state/native-release-desktop/signed-fullscreen-before.png').convert('RGB');points=[]
@@ -38,11 +50,15 @@ if len(points)<1500:raise RuntimeError('No actual isolated target pixels')
 xs,ys=zip(*points);print(json.dumps({'x':(min(xs)+max(xs))//2,'y':max(ys)-20}))
 `])).stdout);
 await command(['shell','input','tap',String(point.x),String(point.y)]);await new Promise(r=>setTimeout(r,1800));await shot('signed-fullscreen-after');
-await run('python3',['-c',`from PIL import Image
+const pixelResult=await run('python3',['-c',`from PIL import Image
 from pathlib import Path
 root=Path('.state/native-release-desktop');a=Image.open(root/'signed-fullscreen-before.png').convert('RGB');b=Image.open(root/'signed-fullscreen-after.png').convert('RGB')
 changes=sum(p!=q for p,q in zip(a.getdata(),b.getdata()))
 if changes<10000:raise RuntimeError('Direct touch did not change the actual remote target')
 print('Actual remote target changed after signed-client touch:',changes)
 `]);
-await click('展开桌面工具');await click('桌面键盘');await find('电脑原始输入');await shot('signed-fullscreen-keyboard');await click('返回桌面');await find('展开桌面工具');await click('展开桌面工具');await click('退出全屏');await find('连接与设置');console.log('Exact signed release direct touch changed the isolated remote target; fullscreen enter/exit passed.');
+console.log(pixelResult.stdout.trim());
+await click('展开桌面工具');await click('桌面键盘');await find('电脑原始输入');await shot('signed-fullscreen-keyboard');await scrollClick('返回桌面');await find('展开桌面工具');await click('展开桌面工具');await click('退出全屏');await find('连接与设置');console.log('Exact signed release direct touch changed the isolated remote target; fullscreen enter/exit passed.');
+
+const sourceCommit=(await run('git',['rev-parse','HEAD'])).stdout.trim();
+await fs.writeFile(output+'/result.json',JSON.stringify({apkSha256:expected,sourceCommit,device,desktop:metadata.display,webViewDisabled:true,actualRemoteTargetChanged:true,fullscreenEnterExit:true,scrollableCompleteKeyboard:true,scope:'Exact shrunk signed native client through trusted HTTPS and shaped loopback proxy; embedded VPN and platform cold boot remain separate gates'},null,2)+'\n');
