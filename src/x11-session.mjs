@@ -12,7 +12,7 @@ export function authorityDisplays(data){
 }
 
 /** Discover the live local Xorg identity, including the display manager's greeter. */
-export async function findX11Session({proc='/proc',sockets='/tmp/.X11-unix',uid=null}={}){
+export async function findX11Session({proc='/proc',sockets='/tmp/.X11-unix',uid=null,activeTty='/sys/class/tty/tty0/active'}={}){
  const ids=(await fs.readdir(proc)).filter(id=>/^\d+$/.test(id));
  const sessions=[];
  for(const id of ids){
@@ -26,10 +26,11 @@ export async function findX11Session({proc='/proc',sockets='/tmp/.X11-unix',uid=
    const stat=await fs.stat(authority);
    if(!stat.isFile()||stat.size>1024*1024||(stat.mode&0o022)||![0,owner].includes(stat.uid))continue;
    const displays=explicit?[explicit]:args.includes('-displayfd')?authorityDisplays(await fs.readFile(authority)):[];
-   for(const display of displays){try{const socket=await fs.stat(path.join(sockets,'X'+display.slice(1)));if(socket.isSocket())sessions.push({display,xauthority:authority,uid:owner,pid:Number(id)})}catch(error){if(error.code!=='ENOENT')throw error}}
+   for(const display of displays){try{const socket=await fs.stat(path.join(sockets,'X'+display.slice(1)));if(socket.isSocket())sessions.push({display,xauthority:authority,uid:owner,pid:Number(id),vt:args.find(arg=>/^vt\d+$/.test(arg))?.slice(2)})}catch(error){if(error.code!=='ENOENT')throw error}}
   }catch(error){if(!['ENOENT','EACCES','EPERM','ENOTDIR'].includes(error.code))throw error}
  }
- sessions.sort((a,b)=>a.pid-b.pid);
+ const foreground=await fs.readFile(activeTty,'utf8').then(value=>value.trim().match(/^tty(\d+)$/)?.[1],()=>null);
+ sessions.sort((a,b)=>Number(b.vt===foreground)-Number(a.vt===foreground)||a.pid-b.pid);
  if(!sessions.length)throw new Error('本机登录画面尚未就绪，请稍后重连');
  return sessions[0];
 }

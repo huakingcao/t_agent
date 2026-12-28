@@ -23,7 +23,7 @@ const signing=path.join(ROOT,'.state','android-signing');await fs.mkdir(signing,
 const password=path.join(signing,'password'),keystore=path.join(signing,'release.jks');
 try {await fs.access(password);}catch {await fs.writeFile(password,randomBytes(32).toString('hex'),{mode:0o600,flag:'wx'});}
 try {await fs.access(keystore);}catch {
-  execFileSync('keytool',['-genkeypair','-keystore',keystore,'-storepass:file',password,'-keypass:file',password,'-alias','tars-agent','-keyalg','RSA','-keysize','3072','-validity','10000','-dname','CN=Tars Agent Local, OU=Personal Development, O=Tars, C=CN'],{stdio:'inherit'});
+  execFileSync('keytool',['-genkeypair','-keystore',keystore,'-storepass:file',password,'-keypass:file',password,'-alias','tars-agent','-keyalg','RSA','-keysize','3072','-validity','10000','-dname','CN=HkAagent Local, OU=Personal Development, O=HkAagent, C=CN'],{stdio:'inherit'});
   await fs.chmod(keystore,0o600);
 }
 execFileSync(java,['-classpath',path.join(ROOT,'android','gradle','wrapper','gradle-wrapper.jar'),'org.gradle.wrapper.GradleWrapperMain','-p',path.join(ROOT,'android'),':client:assembleRelease',':client:lintRelease',...process.env.TARS_ANDROID_OFFLINE==='1'?['--offline']:[]],{env:{...process.env,ANDROID_HOME:sdk},stdio:'inherit'});
@@ -32,7 +32,7 @@ if(metadata.applicationId!=='com.tars.agentremote'||metadata.variantName!=='rele
 const version=metadata.elements[0].versionName;
 if(!/^\d+\.\d+\.\d+$/.test(version))throw new Error('Invalid native release version');
 const dist=path.join(ROOT,'dist');await fs.mkdir(dist,{recursive:true});
-const aligned=path.join(dist,'aligned.apk'),apk=path.join(dist,`Tars-Agent-${version}.apk`);
+const aligned=path.join(dist,'aligned.apk'),apk=path.join(dist,`HkAagent-${version}.apk`);
 const binary=name=>path.join(sdk,'build-tools','36.1.0',name+(win?'.exe':''));
 execFileSync(binary('zipalign'),['-f','-p','4',path.join(ROOT,'android/client/build/outputs/apk/release/client-release-unsigned.apk'),aligned],{stdio:'inherit'});
 const signer=['-jar',path.join(sdk,'build-tools','36.1.0','lib','apksigner.jar')];
