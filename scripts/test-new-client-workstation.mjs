@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';import {execFile} from 'node:child_process';import {promisify} from 'node:util';import {loadConfig} from '../src/config.mjs';
 if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Owned emulator required');
+if(process.env.TARS_AUTHORIZED_TEMPORARY_NODE!=='tars-agent-acceptance-android')throw new Error('Real workstation VPN acceptance awaits authorization of the temporary Android node; independent native checks do not grant network access');
 const config=await loadConfig(),run=promisify(execFile),adb='/home/tars/Android/Sdk/platform-tools/adb';
 const file=config.state+'/native-workstation-credentials.json',external='/sdcard/Android/data/com.tars.agentremote/files/native-workstation-credentials.json';
 const existing=JSON.parse(await fs.readFile(config.state+'/new-client-workstation-marker.json')).result.threadId;
