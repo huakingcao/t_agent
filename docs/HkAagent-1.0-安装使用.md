@@ -42,7 +42,7 @@ sudo env ELECTRON_RUN_AS_NODE=1 "$installation/tars-agent-desktop" \
 
 系统服务是 `tars-agent-network.service`、`tars-agent-desktop-gateway.service`；普通用户服务是 `tars-agent-workstation.service`。HkAagent 图形应用在用户登录后自动启动，导入当前实际 `DISPLAY` 和 `XAUTHORITY`，无需重填配对与目录。
 
-在电脑 HkAagent 的“私有组网”启动内嵌核心，登录自己的网络账号，授权本电脑，然后启用私有 HTTPS。记录显示的 `https://…ts.net/` 地址。在“桌面服务”查看配对密钥，可切换明文或复制。手机连接同一私有网络后，添加这台电脑并输入此密钥。
+在电脑 HkAagent 的“私有组网”启动内嵌核心，登录自己的网络账号，授权本电脑，然后启用私有 HTTPS。记录显示的 `https://…ts.net/` 地址。在“桌面服务”点击“显示电脑配对密钥”，再点击“显示/隐藏配对密钥”查看完整文字，或直接点击“复制电脑配对密钥”。手机连接同一私有网络后，添加这台电脑并输入此密钥。
 
 ## Windows：首次安装，仅远程桌面
 
@@ -52,7 +52,7 @@ sudo env ELECTRON_RUN_AS_NODE=1 "$installation/tars-agent-desktop" \
 2. Windows 询问是否允许修改设备时，确认管理员授权；这是注册开机服务所需的一次授权，不收集或保存管理员密码。
 3. 按向导选择“安装”。安装器自动识别当前桌面账号，将完整程序安装到受保护的 Program Files，注册系统服务和该账号的登录任务，创建桌面与开始菜单快捷方式。
 4. 安装完成打开 **HkAagent**。在“私有组网”启动内嵌核心，点击网络登录并在浏览器授权本电脑，启用私有 HTTPS。
-5. 在“桌面服务”显示或复制配对密钥；在 Android 添加这台电脑的名称、HTTPS 地址和配对密钥。
+5. 在“桌面服务”先点击“显示电脑配对密钥”，再点击“显示/隐藏配对密钥”或“复制电脑配对密钥”；在 Android 添加这台电脑的名称、HTTPS 地址和配对密钥。
 6. 重启电脑验证：无需先在电脑登录，手机可以连接登录画面；登录后可操作完整桌面。Windows 仅远程桌面无需安装 Codex 或配置模型 Key。
 
 首次网络授权需要网络服务本身的账号登录，不等于安装器管理员授权。若 Windows 报未识别的应用，核对 GitHub 发布来源和 SHA256；未签名安装器不应被描述为已取得 Windows 发布者信任。公司管理策略阻止运行时需要管理员处理。
