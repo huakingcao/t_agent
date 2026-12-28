@@ -15,7 +15,7 @@ export function linuxServicePlan({installDirectory,userStateDirectory,userId,dis
   'ProtectHome=read-only','ProtectSystem=strict','ReadWritePaths=/var/lib/tars-agent-network /run/tars-agent-network','PrivateTmp=true','NoNewPrivileges=true',
   'CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW','AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW','','[Install]','WantedBy=multi-user.target',''].join('\n');
  const user=['[Unit]','Description=HkAagent workstation user session','After=graphical-session.target','PartOf=graphical-session.target','StartLimitIntervalSec=300','StartLimitBurst=5','','[Service]',...common,
-  'Environment='+quoted('DISPLAY='+display),'Environment='+quoted('XAUTHORITY='+xauthority),
+  'PassEnvironment=DISPLAY XAUTHORITY',
   'ExecStart='+[electron,entry,'workstation',runtime,userStateDirectory].map(quoted).join(' '),
   'NoNewPrivileges=true','','[Install]','WantedBy=graphical-session.target',''].join('\n');
  const gateway=['[Unit]','Description=HkAagent unattended desktop gateway','After=network-online.target display-manager.service','Wants=network-online.target','StartLimitIntervalSec=300','StartLimitBurst=5','','[Service]',...common,'StateDirectory=tars-agent-desktop','StateDirectoryMode=0700','ExecStart='+[electron,path.posix.join(installDirectory,'resources/tars-service/system-desktop.mjs'),'gateway',runtime,'/var/lib/tars-agent-desktop'].map(quoted).join(' '),'ProtectSystem=strict','ProtectHome=read-only','ReadWritePaths=/var/lib/tars-agent-desktop','NoNewPrivileges=true','','[Install]','WantedBy=multi-user.target',''].join('\n');

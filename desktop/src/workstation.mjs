@@ -43,6 +43,11 @@ export class WorkstationHost {
    await this.writeState(file,JSON.stringify(this.config),{exclusive:true});
   }
   this.validateConfig(this.config);
+  // Pairing and project settings persist, but an Xorg login's display identity does not.
+  if(this.platform==='linux'&&/^:\d+$/.test(process.env.DISPLAY||'')){
+   this.config={...this.config,desktopDisplay:process.env.DISPLAY,desktopXauthority:process.env.XAUTHORITY||path.join(os.homedir(),'.Xauthority')};
+   await this.writeState(file,JSON.stringify(this.config));
+  }
   // Installed runtime paths move on upgrade; execution identity, directories and receipts stay in userData.
   if(this.runtimeDefaults.mediaPython){
    if(!path.isAbsolute(this.runtimeDefaults.mediaPython)||!path.isAbsolute(this.runtimeDefaults.mediaDirectory))throw new Error('Invalid bundled media runtime paths');

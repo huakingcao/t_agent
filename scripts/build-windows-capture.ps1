@@ -99,8 +99,8 @@ foreach($name in @('winvnc.exe','setpasswd.exe')){
 Copy-Item (Join-Path $source 'LICENSE') (Join-Path $output 'COPYING')
 Copy-Item $archive (Join-Path $output 'corresponding-source.tar')
 Copy-Item $webArchive (Join-Path $output 'corresponding-source-novnc.tar')
-Set-Content (Join-Path $output 'MODIFICATIONS.txt') 'Build: maintained native MSBuild projects use installed toolset and pinned static vcpkg dependencies; upstream machine-specific pre/post build events removed. Password helper accepts TARS_CAPTURE_INI and --stdin to avoid shared UltraVNC configuration and command-line secrets. Existing upstream authentication algorithms unchanged. Extract corresponding-source-novnc.tar into 3rdparty/noVNC, then apply included source-overrides onto corresponding-source.tar; reproduce with the public build-windows-capture.ps1 script.'
-foreach($relative in @('setpasswd/setpasswd/inifile.cpp','setpasswd/setpasswd/setpasswd.cpp')+$projects){
+Set-Content (Join-Path $output 'MODIFICATIONS.txt') 'Build: maintained native MSBuild projects use installed toolset and pinned static vcpkg dependencies; upstream machine-specific pre/post build events removed. Password helper accepts TARS_CAPTURE_INI and --stdin to avoid shared UltraVNC configuration and command-line secrets. Native system service is named TarsAgentCapture and uses the private ProgramData/TarsAgent/capture configuration; source override includes UltraVNCService.cpp. Existing upstream authentication algorithms unchanged. Extract corresponding-source-novnc.tar into 3rdparty/noVNC, then apply included source-overrides onto corresponding-source.tar; reproduce with the public build-windows-capture.ps1 script.'
+foreach($relative in @('setpasswd/setpasswd/inifile.cpp','setpasswd/setpasswd/setpasswd.cpp','winvnc/winvnc/UltraVNCService.cpp')+$projects){
  $destination=Join-Path $output ('source-overrides/'+$relative)
  New-Item (Split-Path $destination -Parent) -ItemType Directory -Force | Out-Null
  Copy-Item (Join-Path $source $relative) $destination

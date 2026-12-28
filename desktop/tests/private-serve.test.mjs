@@ -1,11 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {privateServeConfig,enablePrivateServe,probePrivateHttps} from '../src/private-serve.mjs';
+import {privateServeConfig,enablePrivateServe,probePrivateHttps,migrateUnattendedServe} from '../src/private-serve.mjs';
 import https from 'node:https';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
+test('boot upgrades only exact legacy product routes and preserves unconfigured and foreign shares',async()=>{
+ const dns='owned.tail1234.ts.net';
+ for(const config of [null,{},privateServeConfig(dns),{...privateServeConfig(dns),AllowFunnel:{[dns+':443']:true}},privateServeConfig(dns,{workstationPort:3191,recoveryPort:3191})]){
+  const writes=[];const core={status:async()=>({BackendState:'Running',Self:{DNSName:dns}}),request:async(method,...args)=>{if(method==='GET')return {config,etag:'"original"'};writes.push(args)}};
+  const expected=JSON.stringify(config)===JSON.stringify(privateServeConfig(dns));const result=await migrateUnattendedServe(core);
+  assert.equal(result.changed,expected);assert.equal(writes.length,expected?1:0);
+  if(expected)assert.deepEqual(writes[0],['serve-config',privateServeConfig(dns,{workstationPort:3191,recoveryPort:3191}),'"original"']);
+ }
+ assert.deepEqual(await migrateUnattendedServe({status:async()=>({BackendState:'Starting'})}),{ready:false,changed:false});
+});
 test('private HTTPS and independent recovery stay on loopback; no public Funnel',async()=>{
  const dns='owned.tail1234.ts.net',calls=[];
  const core={status:async()=>({BackendState:'Running',Self:{TailscaleIPs:['100.125.182.65'],DNSName:dns+'.'},CertDomains:[dns]}),request:async(...args)=>{calls.push(args);if(args[0]==='GET')return {config:null,etag:'"owned-revision"'};return {}}};

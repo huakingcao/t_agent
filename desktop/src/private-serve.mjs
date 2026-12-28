@@ -11,6 +11,18 @@ export function privateServeConfig(dnsName,{workstationPort=3188,recoveryPort=31
  return {TCP:{443:{HTTPS:true}},Web:{[dns+':443']:{Handlers:{'/':{Proxy:'http://127.0.0.1:'+workstationPort},'/control':{Proxy:'http://127.0.0.1:'+recoveryPort}}}}};
 }
 
+/** Boot-time upgrade changes only our exact old routes; it never creates a new share. */
+export async function migrateUnattendedServe(core){
+ const status=await core.status();if(status.BackendState!=='Running')return {ready:false,changed:false};
+ const dns=String(status.Self?.DNSName||'').replace(/\.$/,'').toLowerCase();
+ if(!dns)return {ready:true,changed:false};
+ const previous=privateServeConfig(dns),desired=privateServeConfig(dns,{workstationPort:3191,recoveryPort:3191});
+ const {config,etag}=await core.request('GET','serve-config');
+ if(!isDeepStrictEqual(config,previous))return {ready:true,changed:false};
+ if(typeof etag!=='string'||!etag||/[\r\n]/.test(etag))throw new Error('Invalid private route configuration version');
+ await core.request('POST','serve-config',desired,etag);return {ready:true,changed:true};
+}
+
 /** Configure this namespaced product core only; never enable public Funnel or overwrite other services. */
 export async function enablePrivateServe(core,ports,{probe=probePrivateHttps,timeoutMs=120000}={}){
  if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>120000)throw new Error('Invalid private HTTPS readiness timeout');

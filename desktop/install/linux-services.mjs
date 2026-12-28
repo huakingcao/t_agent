@@ -88,6 +88,7 @@ if(action==='uninstall'){
    await run('runuser',['-u',username,'--',process.execPath,'--input-type=module','-e',script,storeUrl.href,userUnit,plan.workstation.content]);created.push(userUnit);
   }
   await run('systemctl',['daemon-reload']);if(userBus)await userCommand(['daemon-reload']);
+  if(userBus&&await fs.access('/tmp/.X11-unix/X'+display.slice(1)).then(()=>true,()=>false))await userCommand(['set-environment','DISPLAY='+display,'XAUTHORITY='+xauthority]);
   await run('systemctl',['enable','--now',plan.network.name],{timeout:30000});
   if(deferred){
    // A boot recovery may precede the owner's login and D-Bus session. Enable

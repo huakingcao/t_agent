@@ -1,5 +1,6 @@
 import {FramebufferPacer} from './rfb-pacing.mjs';
 import {WindowsCapture} from './windows-capture.mjs';
+import {findX11Session} from './x11-session.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
@@ -29,7 +30,7 @@ export class NativeRemote {
       if(!this.config.vncPassword&&!process.env.TARS_VNC_PASSWORD)throw new Error('Windows 需要配置仅监听本机的 VNC 服务及 vncPassword');
       this.password=this.config.vncPassword||process.env.TARS_VNC_PASSWORD;return;
     }
-    if(this.config.unattendedCapture){this.config.desktopDisplay='WAIT:cmd=FINDDISPLAY';}
+    if(this.config.unattendedCapture){const session=await findX11Session();this.config.desktopDisplay=session.display;this.config.desktopXauthority=session.xauthority;}
     if(!this.config.desktopDisplay)throw new Error('尚未配置图形桌面');
     this.password=randomBytes(6).toString('base64');
     const auth=path.join(this.config.state,'vnc-auth');
@@ -37,7 +38,7 @@ export class NativeRemote {
     // Never expose RFB directly to the tailnet or public network.
     // Small changes must not trigger idle naps or load-based extra sleeps.
     // Keep normal polling bounded at 20 ms and retain the idle screen-blank throttle.
-    const child=spawn('x11vnc',['-display',this.config.desktopDisplay,'-auth',this.config.unattendedCapture?'guess':this.config.desktopXauthority||process.env.XAUTHORITY||path.join(process.env.HOME,'.Xauthority'),...this.config.unattendedCapture?['-env','FD_XDM=1','-reopen']:[],'-forever','-shared','-localhost','-rfbport',String(this.port),'-rfbauth',auth,'-quiet','-wait','20','-defer','20','-nonap','-nowait_bog'],{stdio:'ignore'});
+    const child=spawn('x11vnc',['-display',this.config.desktopDisplay,'-auth',this.config.desktopXauthority||process.env.XAUTHORITY||path.join(process.env.HOME,'.Xauthority'),'-forever','-shared','-localhost','-rfbport',String(this.port),'-rfbauth',auth,'-quiet','-wait','20','-defer','20','-nonap','-nowait_bog'],{stdio:this.config.unattendedCapture?['ignore','ignore','inherit']:'ignore'});
     this.child=child;let failure=null;child.on('error',e=>failure=e);child.on('exit',()=>{failure=new Error('本机 VNC 服务已停止');this.ready=null;this.invalidate();});
     for(let n=0;n<60;n++){if(failure)throw failure;try{await new Promise((resolve,reject)=>{const socket=net.connect(this.port,'127.0.0.1');socket.once('connect',()=>{socket.destroy();resolve();});socket.once('error',reject);});return;}catch{await new Promise(r=>setTimeout(r,100));}}
     child.kill();throw new Error('本机 VNC 服务启动超时');

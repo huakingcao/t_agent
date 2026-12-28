@@ -27,6 +27,14 @@ const runtime=runtimeDirectory?await installedRuntime(runtimeDirectory):null;
 const serviceOwner=app.isPackaged?(process.platform==='win32'?
  (await promisify(execFile)('whoami.exe',['/user','/fo','csv','/nh'],{windowsHide:true,timeout:5000})).stdout.match(/S-1-5-[\d-]+/)?.[0]:String(process.getuid())):null;
 const installedService=app.isPackaged?await readServiceRegistration(process.resourcesPath,{platform:process.platform,owner:serviceOwner}):null;
+// A graphical login may use a new display number or a new authority file.
+// Publish the current user's actual session to the independently managed user service.
+if(installedService&&process.platform==='linux'){
+ const display=process.env.DISPLAY,authority=process.env.XAUTHORITY||path.join(os.homedir(),'.Xauthority');
+ if(!/^:\d+$/.test(display||'')||!path.isAbsolute(authority)||/[\r\n\0]/.test(authority))throw new Error('Invalid graphical session environment');
+ await promisify(execFile)('systemctl',['--user','set-environment','DISPLAY='+display,'XAUTHORITY='+authority],{timeout:10000});
+ await promisify(execFile)('systemctl',['--user','restart','tars-agent-workstation.service'],{timeout:30000});
+}
 function handle(channel,callback){ipcMain.handle(channel,async(event,...args)=>{
   if(!window||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame)throw new Error('Untrusted desktop IPC sender');
   return callback(...args);
