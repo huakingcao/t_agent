@@ -1,4 +1,6 @@
 ; Service setup is part of installation, never a user terminal command.
+!include LogicLib.nsh
+!include FileFunc.nsh
 ; Electron also hosts services. Avoid Builder's process-name-only termination;
 ; customUnInstall stops owned services and closes only the installed UI path.
 !macro customCheckAppRunning
