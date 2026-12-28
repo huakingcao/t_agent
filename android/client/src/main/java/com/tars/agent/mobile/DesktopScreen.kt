@@ -122,7 +122,9 @@ import org.json.JSONObject
         AwrSheet(panel!=null,{panel=null},retainContent=true){
             val activePanel=panel ?: retainedPanel
             key(activePanel){
-            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            val panelScroll=rememberScrollState()
+            LaunchedEffect(panel){if(panel!=null)panelScroll.scrollTo(0)}
+            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(panelScroll).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 if(activePanel=="keyboard"){
                     Text("电脑原始输入",style=MaterialTheme.typography.titleLarge)
                     Text("文字发送到当前桌面的焦点。任务输入请先确认电脑原始输入框。")

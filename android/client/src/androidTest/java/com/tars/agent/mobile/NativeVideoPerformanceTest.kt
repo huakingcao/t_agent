@@ -79,11 +79,27 @@ class NativeVideoPerformanceTest {
                 try{assertTrue(instrumentation.uiAutomation.injectInputEvent(event,true))}finally{event.recycle()}
             }
         }
+        suspend fun scrollTo(name:String){
+            repeat(8){
+                if(bounds(name)!=null)return
+                val size=context.resources.displayMetrics
+                val x=size.widthPixels*.65f;val start=size.heightPixels*.82f;val end=size.heightPixels*.36f
+                val began=android.os.SystemClock.uptimeMillis()
+                for(step in 0..12){val action=if(step==0)MotionEvent.ACTION_DOWN else if(step==12)MotionEvent.ACTION_UP else MotionEvent.ACTION_MOVE
+                    val event=MotionEvent.obtain(began,android.os.SystemClock.uptimeMillis(),action,x,start+(end-start)*step/12,0)
+                    event.source=android.view.InputDevice.SOURCE_TOUCHSCREEN
+                    try{assertTrue(instrumentation.uiAutomation.injectInputEvent(event,true))}finally{event.recycle()}
+                    delay(20)
+                }
+                delay(200)
+            }
+            visible(name)
+        }
         fun shell(command:String)=instrumentation.uiAutomation.executeShellCommand(command).use{
             android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText()}
         suspend fun cycle(){tap("展开桌面工具");visible("桌面键盘");delay(220);tap("桌面键盘");visible("电脑原始输入");delay(400)
             assertEquals(1,android.view.inspector.WindowInspector.getGlobalWindowViews().size)
-            tap("返回桌面");gone("电脑原始输入");delay(220)
+            scrollTo("返回桌面");tap("返回桌面");gone("电脑原始输入");delay(220)
         }
         try {
             scenario.onActivity{it.setContent{AgentTheme{DesktopScreen(stream,true,{})}}}

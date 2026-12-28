@@ -30,6 +30,30 @@ $captureServiceName='TarsAgentCapture'
 $gatewayBinary=Join-Path $installation 'resources/tars-service/tars-system-desktop.exe'
 $captureBinary=Join-Path $runtime 'capture/winvnc.exe'
 $systemState=Join-Path $env:ProgramData 'TarsAgent/desktop'
+function Set-HkAagentSecureAttention([switch]$Restore){
+ # Windows allows software Ctrl+Alt+Delete only through its service SAS policy.
+ # Preserve the previous value and restore it only if it still equals ours.
+ $policy='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+ $file=Join-Path $systemState 'secure-attention-policy.json'
+ $current=(Get-ItemProperty $policy -Name SoftwareSASGeneration -ErrorAction SilentlyContinue).SoftwareSASGeneration
+ if($Restore){
+  if(-not(Test-Path -LiteralPath $file)){return}
+  $record=Get-Content -LiteralPath $file -Raw|ConvertFrom-Json
+  if($record.schema -ne 1 -or $record.applied -notin @(1,3) -or $record.original -notin @($null,0,2)){throw 'Invalid secure attention restoration record'}
+  if($current -ne $record.applied){return}
+  if($null -eq $record.original){Remove-ItemProperty $policy -Name SoftwareSASGeneration}
+  else{Set-ItemProperty $policy -Name SoftwareSASGeneration -Value ([int]$record.original) -Type DWord}
+  Remove-Item -LiteralPath $file;return
+ }
+ if($null -ne $current -and $current -notin @(0,1,2,3)){throw 'Unsupported Windows secure attention policy'}
+ if($current -in @(1,3)){return}
+ if(Test-Path -LiteralPath $file){throw 'Previous secure attention policy restoration is pending'}
+ $applied=if($current -eq 2){3}else{1}
+ $record=@{schema=1;original=$current;applied=$applied}|ConvertTo-Json -Compress
+ $handle=[IO.File]::Open($file,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+ try{$bytes=[Text.Encoding]::UTF8.GetBytes($record);$handle.Write($bytes,0,$bytes.Length);$handle.Flush($true)}finally{$handle.Dispose()}
+ New-ItemProperty $policy -Name SoftwareSASGeneration -Value $applied -PropertyType DWord -Force|Out-Null
+}
 $gatewayService=Get-CimInstance Win32_Service -Filter "Name='$gatewayServiceName'"
 $captureService=Get-CimInstance Win32_Service -Filter "Name='$captureServiceName'"
 foreach($pair in @(@($gatewayService,$gatewayBinary),@($captureService,$captureBinary))){
@@ -99,6 +123,7 @@ if($Action -eq 'Restart'){
  if($task){StopWorkstationTask;Start-ScheduledTask $taskName};return
 }
 if($Action -eq 'Uninstall'){
+ Set-HkAagentSecureAttention -Restore
  foreach($name in @($gatewayServiceName,$captureServiceName)){if(Get-Service $name -ErrorAction SilentlyContinue){Stop-Service $name -Force;Checked 'sc.exe' @('delete',$name)}}
  if($desktopTask){Unregister-ScheduledTask $desktopTaskName -Confirm:$false}
  StopWorkstationTask
@@ -190,6 +215,7 @@ try{
  if(-not(Test-Path $gatewayBinary -PathType Leaf)){throw 'System desktop service wrapper missing'}
  New-Item -ItemType Directory -Force $systemState | Out-Null
  Checked 'icacls.exe' @($systemState,'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F')
+ Set-HkAagentSecureAttention
  $previousRunAsNode=$env:ELECTRON_RUN_AS_NODE
  try{
   $env:ELECTRON_RUN_AS_NODE='1'
