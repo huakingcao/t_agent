@@ -1,5 +1,5 @@
 {
-  "name": "happy-local-core",
+  "name": "hkaagent",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -13,5 +13,6 @@
     "@novnc/novnc": "1.7.0",
     "playwright": "1.58.2",
     "ws": "8.23.4"
-  }
+  },
+  "description": "HkAagent: mobile agent and unattended remote desktop"
 }

@@ -81,9 +81,9 @@ export async function createApp(config) {
       if(url.pathname==='/api/health'&&req.method==='GET')return send(res,200,{ok:true,version:APP_VERSION});
       if(url.pathname==='/downloads/Tars-Agent.apk'&&req.method==='GET') {
         if(await fs.access(path.join(config.state,'delivery-hold')).then(()=>true,()=>false))return send(res,503,{error:'当前安装包仍在补充验收，暂不提供下载'});
-        const apk=await fs.readFile(path.join(ROOT,'dist',`Tars-Agent-${APP_VERSION}.apk`));
+        const apk=await fs.readFile(path.join(ROOT,'dist',`HkAagent-${APP_VERSION}.apk`));
         res.setHeader('Content-Type','application/vnd.android.package-archive');
-        res.setHeader('Content-Disposition',`attachment; filename="Tars-Agent-${APP_VERSION}.apk"`);
+        res.setHeader('Content-Disposition',`attachment; filename="HkAagent-${APP_VERSION}.apk"`);
         res.setHeader('Content-Length',apk.length);return res.end(apk);
       }
       if(url.pathname==='/api/login'&&req.method==='POST') {

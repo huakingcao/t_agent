@@ -1,4 +1,4 @@
-# Tars Agent：Android + Windows / Ubuntu 安装与使用
+# HkAagent：Android + Windows / Ubuntu 安装与使用
 
 本指南对应 [0.4.0 正式发布](https://github.com/huakingcao/t_agent/releases/tag/v0.4.0)，从全新电脑开始部署。Windows 按**仅远程桌面，无需安装 Codex**使用；Ubuntu 可同时提供远程桌面和原 Codex 开发机任务。Android 可保存多台电脑并随时切换。
 
@@ -145,9 +145,9 @@ sudo env ELECTRON_RUN_AS_NODE=1 /opt/tars-agent/current/tars-agent-desktop \
 
 **仅远程桌面可跳过本节。** 如要操作原 Codex 任务，需要安装并登录兼容的 Codex 桌面，添加自己的项目、保留一个本机聊天，并使本机 Codex App Tools 接口可用。官方安装入口见 [Codex 桌面文档](https://developers.openai.com/codex/app/) 和 [Codex CLI 文档](https://developers.openai.com/codex/cli/)。本产品不安装或迁移 Codex 账号；只有 CLI 不足以连接原桌面聊天。
 
-在该 Codex 聊天中询问“请告诉我当前对话的 thread ID，用于本机 Tars Agent 配置”，保留这个上下文聊天。该 ID 不是 GitHub Token、Happy 账号或模型 Key。
+在该 Codex 聊天中询问“请告诉我当前对话的 thread ID，用于本机 HkAagent 配置”，保留这个上下文聊天。该 ID 不是 GitHub Token、Happy 账号或模型 Key。
 
-Tars Agent →“服务与恢复”：
+HkAagent →“服务与恢复”：
 
 1. 停止电脑工作服务。
 2. 填写已存在的“电脑工作目录”（并已添加到 Codex 项目）。
@@ -176,7 +176,7 @@ Tars Agent →“服务与恢复”：
 ## 5. Android 安装、组网、配对
 
 1. 用手机浏览器从正式发布页下载 APK，按系统提示允许该安装来源并安装。下载与安装不能只依据包大小判断是否成功。
-2. 打开 Tars Agent →右上角设置→“连接与设置”。
+2. 打开 HkAagent →右上角设置→“连接与设置”。
 3. “启动内嵌网络核心”→“登录私有网络账号”→“打开账号授权页面”，登录与电脑相同的私有网络并完成设备授权。
 4. “连接应用内 VPN”，接受 Android 系统 VPN 提示。Android 同时只允许一个普通 VPN；若独立 Tailscale 或其他 VPN 正在连接，先断开，再使用本 App 的 VPN。
 5. 填写第 4 节得到的“开发机 HTTPS 地址”，点击“保存工作机地址”。

@@ -1,8 +1,8 @@
 {
-  "name": "tars-agent-desktop",
+  "name": "hkaagent-desktop",
   "version": "1.0.0",
   "private": true,
-  "description": "Integrated agent workstation, remote desktop and private network",
+  "description": "HkAagent: mobile agent and unattended remote desktop",
   "type": "module",
   "main": "src/main.mjs",
   "scripts": {
@@ -17,7 +17,7 @@
   "build": {
     "afterPack": "build/after-pack.cjs",
     "appId": "com.tars.agent.desktop",
-    "productName": "Tars Agent",
+    "productName": "HkAagent",
     "executableName": "tars-agent-desktop",
     "asar": true,
     "files": [
@@ -39,7 +39,11 @@
         {
           "from": "install",
           "to": "tars-install",
-          "filter": ["**/*", "!**/__pycache__/**", "!test_*.py"]
+          "filter": [
+            "**/*",
+            "!**/__pycache__/**",
+            "!test_*.py"
+          ]
         }
       ]
     },
@@ -57,7 +61,11 @@
         {
           "from": "install",
           "to": "tars-install",
-          "filter": ["**/*", "!**/__pycache__/**", "!test_*.py"]
+          "filter": [
+            "**/*",
+            "!**/__pycache__/**",
+            "!test_*.py"
+          ]
         }
       ]
     }

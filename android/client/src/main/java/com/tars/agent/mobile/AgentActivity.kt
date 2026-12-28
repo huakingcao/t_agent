@@ -121,7 +121,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     Box(Modifier.fillMaxSize()) {
     Scaffold(modifier=if(sheet!=null)Modifier.clearAndSetSemantics{} else Modifier,containerColor=Awr.background, topBar={
         if(screen!="desktop"||!desktopFullscreen){
-        TopAppBar(title={ Text(when(screen){"phone"->"手机 Agent";"phone-chat"->"手机本地任务";"remote"->"开发机 Agent";"history"->"开发机历史";"desktop"->"远程桌面";else->"Tars Agent"}) },
+        TopAppBar(title={ Text(when(screen){"phone"->"手机 Agent";"phone-chat"->"手机本地任务";"remote"->"开发机 Agent";"history"->"开发机历史";"desktop"->"远程桌面";else->"HkAagent"}) },
             actions={ IconButton(onClick={sheet="devices"}) { Icon(Icons.Outlined.Computer,"选择工作电脑") };IconButton(onClick={sheet="settings"}) { Icon(Icons.Outlined.Settings,"连接与设置") } },
             colors=TopAppBarDefaults.topAppBarColors(containerColor=Awr.background))
         }

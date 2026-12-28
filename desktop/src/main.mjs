@@ -17,6 +17,9 @@ import {validateDesktopLaunch} from './launch-policy.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const directory=path.dirname(fileURLToPath(import.meta.url));let window,core,host;
+app.setName('HkAagent');
+// Keep the previous desktop profile after the product display-name upgrade.
+app.setPath('userData',path.join(app.getPath('appData'),'Tars Agent'));
 if(process.env.TARS_DESKTOP_TEST_STATE)app.setPath('userData',process.env.TARS_DESKTOP_TEST_STATE);
 validateDesktopLaunch({packaged:app.isPackaged,argv:process.argv,platform:process.platform,display:process.env.DISPLAY});
 const runtimeDirectory=app.isPackaged?path.join(process.resourcesPath,'tars-runtime'):process.env.TARS_DESKTOP_TEST_RUNTIME;
