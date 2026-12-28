@@ -4,7 +4,11 @@ import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {findX11Session} from '../src/x11-session.mjs';
+import {findX11Session,authorityDisplays} from '../src/x11-session.mjs';
+test('GDM displayfd uses the display number in its bounded Xauthority record',()=>{
+ const fields=['hostname','0','MIT-MAGIC-COOKIE-1',Buffer.alloc(16)];const parts=[Buffer.from([0,0])];for(const field of fields){const data=Buffer.from(field),size=Buffer.alloc(2);size.writeUInt16BE(data.length);parts.push(size,data)}
+ const data=Buffer.concat(parts);assert.deepEqual(authorityDisplays(data),[':0']);assert.deepEqual(authorityDisplays(data.subarray(0,5)),[]);
+});
 
 test('live Xorg discovery ignores stale sockets and other processes and uses actual greeter authority',{skip:process.platform!=='linux'},async()=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'hkaagent-xorg-')),proc=path.join(root,'proc'),sockets=path.join(root,'sockets');
