@@ -41,3 +41,16 @@ jobs:
           name: windows-graphical-installer-acceptance
           path: desktop/dist/*-Setup.exe
           retention-days: 7
+      - name: Package matching updater including graphical uninstaller
+        shell: pwsh
+        run: |
+          $hkaSetupFiles=@(Get-ChildItem desktop/dist/*-Setup.exe)
+          if($hkaSetupFiles.Count -ne 1){throw 'Expected one exact Setup'}
+          $hkaUpdateZip=Join-Path $hkaSetupFiles[0].DirectoryName (($hkaSetupFiles[0].BaseName -replace '-Setup$','-update')+'.zip')
+          node scripts/package-windows-update.mjs $hkaSetupFiles[0].FullName $hkaUpdateZip
+          if($LASTEXITCODE){throw 'Complete Windows update packaging failed'}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-update-from-accepted-installer
+          path: desktop/dist/*-update.zip
+          retention-days: 7

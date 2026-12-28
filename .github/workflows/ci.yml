@@ -98,6 +98,22 @@ jobs:
           name: windows-graphical-installer-acceptance
           path: desktop/dist/*-Setup.exe
           retention-days: 3
+      - name: Package Windows update with the matching graphical uninstaller
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $hkaSetupFiles=@(Get-ChildItem desktop/dist/*-Setup.exe)
+          if($hkaSetupFiles.Count -ne 1){throw 'Expected one exact Setup'}
+          $hkaUpdateZip=Join-Path $hkaSetupFiles[0].DirectoryName (($hkaSetupFiles[0].BaseName -replace '-Setup$','-update')+'.zip')
+          node scripts/package-windows-update.mjs $hkaSetupFiles[0].FullName $hkaUpdateZip
+          if($LASTEXITCODE){throw 'Complete Windows update packaging failed'}
+      - name: Preserve complete Windows update package
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-update-from-accepted-installer
+          path: desktop/dist/*-update.zip
+          retention-days: 3
       - name: Verify Linux service unit grammar
         if: runner.os == 'Linux'
         run: node scripts/test-desktop-service-plan.mjs
