@@ -59,7 +59,13 @@ $lockChord=@'
     if (keysym == XK_Super_L) hkaLogoLeft = down;
     if (keysym == XK_Super_R) hkaLogoRight = down;
     if ((keysym == 'l' || keysym == 'L') && (hkaLogoLeft || hkaLogoRight)) {
-      if (down) LockWorkStation();
+      if (down) {
+        // Mark the logo key as a used chord so its later release does not
+        // open the Start menu after the user unlocks the computer.
+        doKeyboardEvent('L', 0);
+        doKeyboardEvent('L', KEYEVENTF_KEYUP);
+        LockWorkStation();
+      }
       return;
     }
 '@
