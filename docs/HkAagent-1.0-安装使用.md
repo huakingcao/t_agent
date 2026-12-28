@@ -23,10 +23,10 @@ sudo apt-get update
 sudo apt-get install -y ca-certificates curl tar x11vnc xdotool wmctrl xclip python3-tk
 ```
 
-下载正式发布页中的 Ubuntu 完整归档和 `SHA256SUMS`，核对哈希。解压位置保留内部升级兼容路径 `/opt/tars-agent/`，桌面显示名称为 HkAagent。下面的下载文件路径替换为实际文件；不要覆盖正在运行的旧安装，应使用应用内签名升级入口。
+下载正式发布页中的 Ubuntu 完整归档和 `SHA256SUMS.txt`，核对哈希。解压位置保留内部升级兼容路径 `/opt/tars-agent/`，桌面显示名称为 HkAagent。下面的下载文件路径替换为实际文件；不要覆盖正在运行的旧安装，应使用应用内签名升级入口。
 
 ```bash
-archive="$HOME/Downloads/HkAagent-ubuntu-x64.tar.gz"
+archive="$HOME/Downloads/HkAagent-1.0.0-ubuntu-x64.tar.gz"
 installation=/opt/tars-agent/HkAagent
 sudo mkdir -p "$installation"
 sudo tar -xzf "$archive" -C "$installation"
@@ -75,9 +75,9 @@ sudo env ELECTRON_RUN_AS_NODE=1 "$installation/tars-agent-desktop" \
 
 ## Android：首次连接与多电脑切换
 
-1. 安装正式签名 `HkAagent-1.0.0.apk`；已有版本直接升级，保留原应用身份与数据。
-2. 打开私有网络设置，登录同一网络并允许 Android VPN；无需另装 Tailscale。
-3. 在工作台选择“管理电脑”，添加电脑名称、私有 HTTPS 地址和电脑显示的配对密钥。
+1. 安装正式签名 `HkAagent-1.0.0-android.apk`；已有版本直接升级，保留原应用身份与数据。
+2. 点击右上角“连接与设置”，选择“登录私有网络账号”，然后“连接应用内VPN”并允许 Android VPN；无需另装 Tailscale。
+3. 在工作台选择“选择或添加电脑”，添加电脑名称、私有 HTTPS 地址和电脑显示的配对密钥。
 4. 工作台列出所有已保存电脑，点击任意电脑切换。添加第二台电脑不会覆盖第一台，退出、强制结束 App 或手机重启后记录保留。
 5. 选择这台电脑的“桌面”，直接点击电脑目标窗口或输入位置。打开“键盘”输入文字，点击“填入电脑当前焦点”；文字作用于当前窗口，包括编辑器、浏览器、终端。先选 Ctrl / Shift / Alt / Win，再点字母或功能键发送组合；常用快捷键包含 Win+L 锁屏；Ubuntu GNOME 中 Win 键对应 Super，默认 Super+L 锁屏，若你改过系统快捷键则发送你配置的组合。锁屏后在远程画面选择账号、点击密码框，使用“填入电脑当前焦点”输入密码并发送回车即可解锁。无需从 Codex 对话进入，历史页面“打开电脑桌面”同样打开整台电脑，不会替你激活 Codex。
 
