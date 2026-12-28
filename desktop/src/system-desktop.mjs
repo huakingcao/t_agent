@@ -4,6 +4,9 @@ import {pathToFileURL} from 'node:url';
 import {randomBytes} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
+import net from 'node:net';
+import {NetworkCore} from './network.mjs';
+import {migrateUnattendedServe} from './private-serve.mjs';
 import {installedRuntime} from './runtime.mjs';
 const [role,runtimeDirectory,state,ownerState]=process.argv.slice(2);
 if(!['provision','gateway'].includes(role)||!path.isAbsolute(state||'')||!['win32','linux'].includes(process.platform)||process.platform==='linux'&&process.getuid()!==0)throw new Error('System desktop role requires a privileged installation');
@@ -43,11 +46,16 @@ if(role==='provision'){
  let remote;const desktop={call:async(action,{text})=>{if(!['type','paste'].includes(action))throw new Error('System desktop only accepts leased input');const target=remote.lease;await sendRfbText({port:5905,password:remote.password,text,current:()=>remote.lease===target})}};
  remote=new NativeRemote(config,{read(){throw new Error('User tasks unavailable in system service')}},desktop);
  const {ServiceManager}=await import(pathToFileURL(path.join(runtime.root,'src/service-control.mjs')));
- const recovery=new ServiceManager(state,{probe:async()=>({ok:true,systemDesktop:true}),restart:async()=>{
+ const captureReady=()=>new Promise(resolve=>{const socket=net.connect(5905,'127.0.0.1');let done=false;const finish=ok=>{if(done)return;done=true;socket.destroy();resolve(ok)};socket.setTimeout(1500,()=>finish(false));socket.once('connect',()=>finish(true));socket.once('error',()=>finish(false))});
+ const recovery=new ServiceManager(state,{probe:async()=>({ok:process.platform==='linux'&&!remote.child||await captureReady(),systemDesktop:true}),restart:async()=>{
   remote.invalidate();remote.child?.kill();remote.ready=null;
   if(process.platform==='win32')await promisify(execFile)('powershell.exe',['-NoProfile','-NonInteractive','-Command',"Restart-Service -Name TarsAgentCapture -ErrorAction Stop"],{windowsHide:true,timeout:30000});
  }});await recovery.init();
+ let recovering=false;const watchdog=setInterval(async()=>{if(recovering)return;recovering=true;try{await recovery.tick()}catch{console.error('System desktop recovery check failed')}finally{recovering=false}},5000);watchdog.unref();
  const app=await createUnattendedGateway({token,state,remote,recovery});await new Promise((resolve,reject)=>{app.server.once('error',reject);app.server.listen(3191,'127.0.0.1',resolve)});
- let stopping=false;const stop=async()=>{if(stopping)return;stopping=true;await app.close();process.exit(0)};process.once('SIGTERM',stop);process.once('SIGINT',stop);
+ const network=new NetworkCore({binary:runtime.network,stateDirectory:state,systemService:true,...process.platform==='linux'?{socketPath:'/run/tars-agent-network/core.sock'}:{}});
+ let migrating=false;const migrate=async()=>{if(migrating)return;migrating=true;try{await migrateUnattendedServe(network)}catch{console.error('Existing private route migration pending')}finally{migrating=false}};
+ const routeWatchdog=setInterval(migrate,30000);routeWatchdog.unref();void migrate();
+ let stopping=false;const stop=async()=>{if(stopping)return;stopping=true;clearInterval(watchdog);clearInterval(routeWatchdog);await app.close();process.exit(0)};process.once('SIGTERM',stop);process.once('SIGINT',stop);
  console.log('System desktop gateway listening on product loopback port.');
 }

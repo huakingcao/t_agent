@@ -222,7 +222,9 @@ try{
   Checked $electron @((Join-Path $installation 'resources/tars-service/system-desktop.mjs'),'provision',$runtime,$systemState,$UserStateDirectory)
  }finally{$env:ELECTRON_RUN_AS_NODE=$previousRunAsNode}
  if(-not $captureService){New-Service -Name $captureServiceName -BinaryPathName ('"'+$captureBinary+'" -service') -StartupType Automatic | Out-Null;$captureCreated=$true}
- if(-not $gatewayService){New-Service -Name $gatewayServiceName -BinaryPathName ('"'+$gatewayBinary+'"') -StartupType Automatic -DependsOn $serviceName,$captureServiceName | Out-Null;$gatewayCreated=$true}
+ if(-not $gatewayService){New-Service -Name $gatewayServiceName -BinaryPathName ('"'+$gatewayBinary+'"') -StartupType Automatic -DependsOn $serviceName | Out-Null;$gatewayCreated=$true}
+ # Recovery must restart capture without stopping its own authenticated gateway.
+ Checked 'sc.exe' @('config',$gatewayServiceName,'depend=',$serviceName)
  foreach($name in @($gatewayServiceName,$captureServiceName)){
   Checked 'sc.exe' @('failure',$name,'reset=','3600','actions=','restart/5000/restart/15000/restart/30000')
   Start-Service $name
