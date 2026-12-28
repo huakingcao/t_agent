@@ -14,7 +14,7 @@ async function api(url,options={}) {
   if(!response.ok)throw new ApiError(response.status===401?'配对已过期或尚未配对，请重新连接开发机':data.error||'请求失败',response.status,data.taskNotStarted===true);return data;
 }
 function toast(text){const el=$('#toast');el.textContent=text;el.hidden=false;clearTimeout(state.toastTimer);state.toastTimer=setTimeout(()=>el.hidden=true,5500);}
-async function openSheet(title,html,anchor,kicker='HAPPY LOCAL',chatIntent=null) {
+async function openSheet(title,html,anchor,kicker='HkAagent',chatIntent=null) {
   if(chatIntent!==null&&chatIntent!==state.chatIntent)return null;
   if(chatIntent===null)state.chatIntent++;
   state.activeChat=null;

@@ -26,12 +26,12 @@ class EmbeddedVpnService : android.net.VpnService(), libtailscale.IPNService {
         val manager=getSystemService(android.app.NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("private-network","开发机私有网络",NotificationManager.IMPORTANCE_LOW))
         startForeground(420,Notification.Builder(this,"private-network").setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("Tars Agent 私有工作网络").setContentText("开发机任务与桌面通过加密私有网络连接").setOngoing(true).build())
+            .setContentTitle("HkAagent 私有工作网络").setContentText("开发机任务与桌面通过加密私有网络连接").setOngoing(true).build())
         if(startup==null)startup=network.requestVpn(this) {closed.get()}
         return START_STICKY
     }
     override fun newBuilder(): libtailscale.VPNServiceBuilder {
-        val builder=Builder().setSession("Tars Agent Private Network").setBlocking(true)
+        val builder=Builder().setSession("HkAagent Private Network").setBlocking(true)
         return object:libtailscale.VPNServiceBuilder {
             override fun setMTU(value: Int){builder.setMtu(value)}
             override fun addDNSServer(value: String){builder.addDnsServer(value)}

@@ -166,7 +166,7 @@ public final class MainActivity extends Activity {
     topBar = bar;
     bar.setGravity(Gravity.CENTER_VERTICAL);
     bar.setPadding(ui.dp(12), ui.dp(4), ui.dp(8), ui.dp(4));
-    bar.addView(ui.title("Tars Agent"), new LinearLayout.LayoutParams(0, -2, 1));
+    bar.addView(ui.title("HkAagent"), new LinearLayout.LayoutParams(0, -2, 1));
     bar.addView(ui.button("刷新", this::refresh));
     bar.addView(ui.button("设置", this::settings));
     root.addView(bar);

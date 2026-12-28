@@ -187,10 +187,10 @@ class EmbeddedNetwork private constructor(private val context: Context) : AppCon
         }
     }
     override fun getStateStoreKeysJSON() = JSONArray(preferences.all.keys.filter { it.startsWith("statestore-") }.map { it.removePrefix("statestore-") }).toString()
-    override fun getDeviceName() = preferences.getString("device-name",null) ?: "Tars-Agent-${Build.MODEL}"
+    override fun getDeviceName() = preferences.getString("device-name",null) ?: "HkAagent-${Build.MODEL}"
     override fun getOSVersion() = Build.VERSION.RELEASE
     override fun getSDKInt() = Build.VERSION.SDK_INT.toLong()
-    override fun getInstallSource() = "Tars Agent integrated client"
+    override fun getInstallSource() = "HkAagent integrated client"
     override fun shouldUseGoogleDNSFallback() = false
     override fun isChromeOS() = false
     override fun isClientLoggingEnabled() = false

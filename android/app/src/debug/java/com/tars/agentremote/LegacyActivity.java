@@ -93,7 +93,7 @@ public class LegacyActivity extends Activity {
             return insets;
         });
         LinearLayout toolbar = new LinearLayout(this); toolbar.setGravity(Gravity.CENTER_VERTICAL); toolbar.setPadding(dp(12), dp(6), dp(8), dp(6));
-        TextView title = text("Tars Agent", 19); title.setTypeface(null, android.graphics.Typeface.BOLD);
+        TextView title = text("HkAagent", 19); title.setTypeface(null, android.graphics.Typeface.BOLD);
         toolbar.addView(title, new LinearLayout.LayoutParams(0, dp(48), 1));
         Button reload = button("↻", "刷新当前页面"); reload.setTextSize(21);reload.setOnClickListener(v -> {if(active!=null)active.reload();else showRendererFailure();}); toolbar.addView(reload,new LinearLayout.LayoutParams(dp(56),dp(56)));
         Button settings = button("⚙", "连接设置"); settings.setTextSize(21);settings.setOnClickListener(v -> settings()); toolbar.addView(settings,new LinearLayout.LayoutParams(dp(56),dp(56)));
@@ -260,7 +260,7 @@ public class LegacyActivity extends Activity {
     private void dismiss(Dialog dialog,View panel){if(Boolean.TRUE.equals(panel.getTag()))return;panel.setTag(Boolean.TRUE);animate(panel,false);panel.animate().setListener(new AnimatorListenerAdapter(){@Override public void onAnimationEnd(Animator animation){dialog.dismiss();dialogs.remove(dialog);}});}
     private boolean jsDialog(WebView view,String url,String message,String initial,JsResult result,Boolean cancellable){
         if(!trusted(Uri.parse(url))){result.cancel();return true;}
-        LinearLayout panel=panel();panel.addView(text("Tars Agent",20));TextView body=text(message,16);body.setPadding(0,dp(16),0,dp(16));panel.addView(body);
+        LinearLayout panel=panel();panel.addView(text("HkAagent",20));TextView body=text(message,16);body.setPadding(0,dp(16),0,dp(16));panel.addView(body);
         EditText input=initial!=null?field():null;if(input!=null){input.setText(initial);panel.addView(input,new LinearLayout.LayoutParams(-1,dp(60)));}
         Dialog dialog=sheet(panel);boolean[] settled={false};LinearLayout actions=new LinearLayout(this);
         if(cancellable!=null){Button cancel=button("取消","取消");cancel.setOnClickListener(v->{settled[0]=true;result.cancel();dismiss(dialog,panel);});actions.addView(cancel,new LinearLayout.LayoutParams(0,dp(56),1));}

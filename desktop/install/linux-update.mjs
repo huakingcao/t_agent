@@ -135,7 +135,7 @@ async function initialize(profile){
  const serviceDirectory=path.basename(here)==='install'?path.join(here,'../src'):path.join(here,'../tars-service');
  for(const name of ['linux-service-plan.mjs','runtime.mjs','linux-user-activation.mjs'])await writeJournal(path.join(GUARD,'src',name),await fs.readFile(path.join(serviceDirectory,name)));
  await writeJournal(path.join(GUARD,'recover.sh'),bootstrap(profile));
- const unit=['[Unit]','Description=Tars Agent interrupted update recovery','After=network-online.target systemd-user-sessions.service','Wants=network-online.target',
+ const unit=['[Unit]','Description=HkAagent interrupted update recovery','After=network-online.target systemd-user-sessions.service','Wants=network-online.target',
   'StartLimitIntervalSec=300','StartLimitBurst=4','','[Service]','Type=oneshot','UMask=0077',
   'ExecStart=/usr/bin/flock --nonblock --conflict-exit-code 75 '+GUARD+'/update.lock /bin/sh '+GUARD+'/recover.sh',
   'SuccessExitStatus=75','Restart=on-failure','RestartSec=30','TimeoutStartSec=180','','[Install]','WantedBy=multi-user.target',''].join('\n');
@@ -143,7 +143,7 @@ async function initialize(profile){
   const previous=await fs.readFile(UNIT,'utf8');
   if(previous!==unit)throw new Error('Existing recovery service belongs to another product');
  }
- const timer=['[Unit]','Description=Tars Agent update process recovery watchdog','','[Timer]','OnActiveSec=30','OnUnitInactiveSec=30','AccuracySec=1',
+ const timer=['[Unit]','Description=HkAagent update process recovery watchdog','','[Timer]','OnActiveSec=30','OnUnitInactiveSec=30','AccuracySec=1',
   'Unit='+UNIT_NAME,'','[Install]','WantedBy=timers.target',''].join('\n');
  if(await exists(TIMER)&&await fs.readFile(TIMER,'utf8')!==timer)throw new Error('Existing recovery timer belongs to another product');
  await writeJournal(UNIT,unit);await writeJournal(TIMER,timer);
