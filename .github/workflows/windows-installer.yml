@@ -1,0 +1,42 @@
+name: Windows graphical installer with verified unchanged runtime
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify reused runtime has identical production sources
+        shell: pwsh
+        run: |
+          $changed=git diff --name-only eb3349d729bf3d60bf7e286e9afc3289ff394dab HEAD -- src media public config desktop/src
+          if($LASTEXITCODE -or $changed){throw 'Runtime production sources changed; use the full CI instead'}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Download exact successful runtime artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-desktop-packaged-acceptance
+          run-id: 52304170727
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: verified-runtime
+      - name: Overlay current installer scripts without replacing verified runtime
+        shell: pwsh
+        run: |
+          Copy-Item desktop/install/*.ps1 verified-runtime/resources/tars-install -Force
+          npm ci --prefix desktop
+          if($LASTEXITCODE){throw 'Dependency installation failed'}
+      - name: Build graphical installer from verified runtime
+        run: npx --prefix desktop electron-builder --projectDir desktop --win nsis --x64 --prepackaged verified-runtime --publish never
+      - name: Preserve installer for actual Windows acceptance
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-graphical-installer-acceptance
+          path: desktop/dist/*-Setup.exe
+          retention-days: 7
