@@ -22,11 +22,17 @@ class NativeVideoQualityTest {
   require(config.getString("endpoint")=="http://127.0.0.1:3106/")
   val host=HostGateway(context,config.getString("endpoint"));host.pair(config.getString("token"))
   val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main);val stream=DesktopStream(host,scope,context)
+  val preferences=context.getSharedPreferences("desktop-preferences-v1",0)
+  val qualityKey="quality:${host.endpoint}";val nativeKey="native:${host.endpoint}"
+  val originalQuality=preferences.all[qualityKey];val originalNative=preferences.all[nativeKey]
   val scenario=ActivityScenario.launch(AgentActivity::class.java);var chain=false;var hooked=false;val shaped=mutableListOf<String>()
   val result=JSONObject();val start=android.os.SystemClock.elapsedRealtime()
   suspend fun statistics()=host.json("api/remote/media/stats?lease=${q(stream.state.value.lease ?: "")}")
   suspend fun width(condition:(Int)->Boolean,timeout:Long)=withTimeout(timeout){while(!stream.state.value.nativeVideo||!condition(stream.state.value.videoWidth))delay(100);stream.state.value.videoWidth}
   try{
+   // This case exercises automatic RTCP adaptation. A previously saved manual
+   // preset must remain valid product behavior, not change this test's mode.
+   stream.quality(0);stream.nativeMode(true)
    scenario.onActivity{it.setContent{AgentTheme{DesktopScreen(stream,true,{})}}}
    val initial=width({it>=1280},45000);val lease=stream.state.value.lease
    result.put("initialWidth",initial)
@@ -56,6 +62,10 @@ class NativeVideoQualityTest {
    if(chain){shell("su 0 iptables -w 5 -F TARS_NATIVE_QUALITY");shell("su 0 iptables -w 5 -X TARS_NATIVE_QUALITY")}
    for(iface in shaped)shell("su 0 tc qdisc del dev $iface root handle 7a1a:")
    scenario.onActivity{stream.close()};scenario.close();scope.cancel()
+   preferences.edit().apply {
+    if(originalQuality is Int)putInt(qualityKey,originalQuality)else remove(qualityKey)
+    if(originalNative is Boolean)putBoolean(nativeKey,originalNative)else remove(nativeKey)
+   }.commit()
   }
  }
 }
