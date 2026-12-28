@@ -116,8 +116,8 @@ class NativeVideoInteractionTest {
         val ubuntu=InstrumentationRegistry.getArguments().getString("ownedUbuntuHost")=="tars-agent-acceptance-ubuntu"
         require(!windows||privateNetwork)
         require(endpoint=="http://127.0.0.1:3106/"&&!windows || privateNetwork&&(endpoint=="https://tars-system-product-name.tail83106a.ts.net:8443/"&&!windows || ubuntu&&endpoint=="https://tars-agent-acceptance-ubuntu.tail83106a.ts.net/" || windows&&endpoint=="https://tars-agent-acceptance-windows.tail83106a.ts.net/"))
-        val sourceWidth=if(windows)requireNotNull(arguments.getString("ownedSourceWidth")).toInt() else if(ubuntu)1920 else 3440
-        val sourceHeight=if(windows)requireNotNull(arguments.getString("ownedSourceHeight")).toInt() else if(ubuntu)1080 else 1440
+        val sourceWidth=if(windows)requireNotNull(arguments.getString("ownedSourceWidth")).toInt() else if(ubuntu)arguments.getString("ownedSourceWidth")?.toInt()?:1920 else 3440
+        val sourceHeight=if(windows)requireNotNull(arguments.getString("ownedSourceHeight")).toInt() else if(ubuntu)arguments.getString("ownedSourceHeight")?.toInt()?:1080 else 1440
         require(sourceWidth in 800..4096&&sourceHeight in 600..2160)
         if(privateNetwork){
             val network=com.tars.agent.mobile.network.EmbeddedNetwork.get(context);network.initialize().await()
@@ -138,6 +138,8 @@ class NativeVideoInteractionTest {
             catch(error:Throwable){val failed=stream.state.value
                 throw AssertionError("Native video not ready: phase=${failed.phase}, dimensions=${failed.width}x${failed.height}, frames=${failed.frames}, video=${failed.nativeVideo}, mediaError=${failed.mediaError}, error=${failed.error}, lastDisconnect=${failed.lastDisconnect}",error)
             }
+            assertEquals("Verify owned source geometry before mapping compositor pixels",sourceWidth,stream.state.value.width)
+            assertEquals("Verify owned source geometry before mapping compositor pixels",sourceHeight,stream.state.value.height)
             val bounds=Rect()
             compose.activityRule.scenario.onActivity{activity->
                 fun find(view:android.view.View):DesktopViewport? {

@@ -24,5 +24,9 @@ class EmbeddedNetworkAuthPocTest {
   require(parsed.scheme=="https"&&parsed.host in listOf("login.tailscale.com","console.tailscale.com")) {"Unexpected authentication origin"}
   java.io.File(context.getExternalFilesDir(null),"embedded-auth-poc.json").writeText(JSONObject().put("url",url).put("node","tars-agent-acceptance-android").toString())
   println("EMBEDDED_AUTH_POC officialLoginPrepared=true; auth URL kept in private runtime file")
+  if(arguments.getString("keepLoginAlive")=="true"){
+   kotlinx.coroutines.withTimeout(600000){while(network.status().optString("BackendState")!="Running")kotlinx.coroutines.delay(250)}
+   assertNotNull("Approved node membership persisted before the acceptance process exits",network.status().optJSONObject("CurrentTailnet"))
+  }
  }
 }

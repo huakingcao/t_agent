@@ -29,7 +29,10 @@ class EmbeddedUbuntuNetworkTest {
         val scenario=ActivityScenario.launch<AgentActivity>(Intent(context,AgentActivity::class.java))
         val service=Intent(context,EmbeddedVpnService::class.java)
         val host=HostGateway(context,config.getString("endpoint"))
-        suspend fun ready(){withTimeout(60000){while(!network.state.value.vpnActive||!network.state.value.serviceReady||network.status().optString("BackendState")!="Running")delay(100)}}
+        suspend fun ready(){try{withTimeout(60000){while(!network.state.value.vpnActive||!network.state.value.serviceReady||network.status().optString("BackendState")!="Running")delay(100)}}catch(error:TimeoutCancellationException){
+            val current=network.state.value
+            throw AssertionError("Ubuntu VPN readiness: active=${current.vpnActive} service=${current.serviceReady} phase=${current.phase} backend=${current.status?.optString("BackendState")} error=${current.error}",error)
+        }}
         try {
             context.startForegroundService(service);ready()
             val manager=context.getSystemService(ConnectivityManager::class.java)
