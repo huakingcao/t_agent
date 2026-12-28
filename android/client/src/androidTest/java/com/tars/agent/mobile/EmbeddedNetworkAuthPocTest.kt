@@ -16,7 +16,7 @@ class EmbeddedNetworkAuthPocTest {
   network.deviceName("tars-agent-acceptance-android")
   network.login().join()
   val deadline=System.nanoTime()+30_000_000_000L
-  while(network.state.value.loginUrl.isNullOrEmpty()&&System.nanoTime()<deadline)Thread.sleep(50)
+  while(network.state.value.loginUrl.isNullOrEmpty()&&System.nanoTime()<deadline){network.status();Thread.sleep(50)}
   val url=network.state.value.loginUrl
   assertNotNull("Official core must return an interactive login URL",url)
   val parsed=java.net.URI(url!!)

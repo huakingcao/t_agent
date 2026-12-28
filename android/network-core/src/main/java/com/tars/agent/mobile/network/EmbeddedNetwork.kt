@@ -22,6 +22,10 @@ data class NetworkState(val phase: String = "未启动内嵌网络", val loginUr
     val vpnActive: Boolean = false, val error: String? = null, val status: JSONObject? = null, val serviceReady: Boolean = false,
     val loginInProgress: Boolean = false)
 
+/** A cached tailnet survives revoked/expired node credentials and is not proof of authentication. */
+fun needsNetworkLogin(status: JSONObject): Boolean = status.optJSONObject("CurrentTailnet")==null ||
+    status.optString("BackendState") in listOf("NeedsLogin","NeedsMachineAuth") || status.optString("AuthURL").isNotBlank()
+
 fun reduceNetworkNotification(state: NetworkState, notify: JSONObject): NetworkState {
     val url = if(notify.has("BrowseToURL")) (notify.opt("BrowseToURL") as? String)?.takeIf {it.isNotBlank()} else state.loginUrl
     val valid = url?.let {runCatching {java.net.URI(it)}.getOrNull()?.let {uri->
@@ -115,17 +119,21 @@ class EmbeddedNetwork private constructor(private val context: Context) : AppCon
         check(preferences.edit().putString("device-name",value).commit()) {"设备名称保存失败"}
     }
     suspend fun requestLogin() {
-        ready(); call("POST", "login-interactive", null)
-        mutable.update { it.copy(phase = "等待账号登录…", error = null) }
+        ready(); mutable.update { it.copy(loginUrl=null,phase = "等待账号登录…", error = null) }
+        call("POST", "login-interactive", null);refreshNow()
     }
     fun login() = scope.launch { requestLogin() }
     fun loginProgress(value: Boolean) { mutable.update {it.copy(loginInProgress=value)} }
     suspend fun wantRunning(value: Boolean) { ready(); call("PATCH", "prefs", JSONObject().put("WantRunningSet", true).put("WantRunning", value)) }
     private fun refreshNow(): JSONObject {
         val result = call("GET", "status", null)
-        val authenticated=result.optJSONObject("CurrentTailnet") != null
-        mutable.update { it.copy(status = result, phase = result.optString("BackendState", "内嵌核心已启动"),
-            loginUrl=if(authenticated)null else it.loginUrl) }
+        val authenticated=!needsNetworkLogin(result)
+        mutable.update {
+            val url=result.optString("AuthURL")
+            val next=if(url.isNotBlank())reduceNetworkNotification(it,JSONObject().put("BrowseToURL",url)) else it
+            next.copy(status = result, phase = result.optString("BackendState", "内嵌核心已启动"),
+                loginUrl=if(authenticated)null else next.loginUrl)
+        }
         return result
     }
     fun vpn(active: Boolean) { mutable.update { it.copy(vpnActive = active, phase = if(active)"内嵌VPN已连接" else "内嵌VPN已断开") } }

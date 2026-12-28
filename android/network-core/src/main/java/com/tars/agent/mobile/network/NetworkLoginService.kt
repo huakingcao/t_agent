@@ -23,10 +23,10 @@ class NetworkLoginService:Service(){
             network.loginProgress(true)
             try {
                 // Reopening settings must not force an already paired node to reauthenticate.
-                if(network.status().optJSONObject("CurrentTailnet")==null) network.requestLogin()
+                if(needsNetworkLogin(network.status())) network.requestLogin()
                 val deadline=System.nanoTime()+600_000_000_000L
                 while(isActive&&System.nanoTime()<deadline){
-                    if(network.status().optJSONObject("CurrentTailnet")!=null)return@launch
+                    if(!needsNetworkLogin(network.status()))return@launch
                     delay(500)
                 }
                 network.failure("账号登录等待超时，可重新发起登录；手机本地任务仍可使用")
