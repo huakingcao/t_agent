@@ -9,7 +9,14 @@ const packaged=process.env.TARS_DESKTOP_TEST_PACKAGED==='true';
 const application=await electron.launch({executablePath:path.join(ROOT,packaged?'desktop/dist/linux-unpacked/tars-agent-desktop':'desktop/node_modules/electron/dist/electron'),args:packaged?[]:[path.join(ROOT,'desktop'),'--architecture-prototype'],
  env:{...process.env,DISPLAY:':98',TARS_DESKTOP_TEST_STATE:state,TARS_DESKTOP_TEST_PORT:'3189'}});
 try{
- const page=await application.firstWindow();await page.getByRole('button',{name:'服务与恢复',exact:true}).click();
+ const page=await application.firstWindow();
+ const fonts=await page.evaluate(async()=>{
+  await document.fonts.load('16px HkAagentCJK','工作台私有组网');
+  await document.fonts.load('700 16px HkAagentCJK','电脑服务');
+  return [...document.fonts].filter(f=>f.family==='HkAagentCJK').map(f=>f.status);
+ });
+ if(fonts.length!==2||fonts.some(status=>status!=='loaded'))throw new Error('Bundled desktop Chinese typography unavailable');
+ await page.getByRole('button',{name:'服务与恢复',exact:true}).click();
  await page.getByRole('button',{name:'读取工作服务状态',exact:true}).click();await page.getByRole('status').filter({hasText:'not-prepared'}).waitFor();
  await page.getByLabel('电脑工作目录',{exact:true}).fill(state);
  await page.getByRole('button',{name:'保存工作服务配置',exact:true}).click();await page.getByRole('status').filter({hasText:'directories'}).waitFor();

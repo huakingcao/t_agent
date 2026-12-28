@@ -33,6 +33,7 @@ docs/*
 
 android/app/src/main/assets/workbench/
 android/app/src/main/assets/fonts/
+desktop/ui/fonts/
 
 tests/fixtures/generated-*.pdf
 
