@@ -23,7 +23,7 @@ export class WindowsDesktopTools extends DesktopTools {
   async displayModes(){return this.worker('displayModes');}
   async setDisplayMode(output,mode){const data=await this.displayModes();if(!data.outputs.some(o=>o.id===output&&o.modes.some(m=>m.id===mode)))throw new Error('显示模式已不可用');return this.worker('setDisplayMode',{output,mode});}
   async geometry(){return this.worker('geometry');}
-  async status(){try{return {configured:true,available:true,...await this.geometry()};}catch(e){return {configured:true,available:false,error:'Windows 交互桌面不可用：'+e.message};}}
+  async status(){try{return {configured:true,...await this.worker('desktopStatus')};}catch(e){return {configured:true,available:false,error:'Windows 交互桌面不可用：'+e.message};}}
   async execute(action,args={}){
     const dimensions=await this.geometry();validateWindowsInput(action,args,dimensions);
     if(action==='focus'){const windows=await this.worker('windows');if(!windows.some(w=>w.id===args.window))throw new Error('窗口不存在，请重新列出窗口');}

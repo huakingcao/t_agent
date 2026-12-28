@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -103,9 +105,11 @@ import org.json.JSONObject
         while(true){remaining=((deadline-System.currentTimeMillis())/1000).toInt().coerceAtLeast(0);if(remaining==0){pending=null;break};delay(250)}}
     val focusManager=LocalFocusManager.current
     val keyboardController=LocalSoftwareKeyboardController.current
+    val landscape=LocalConfiguration.current.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    var keyboardFocused by remember{mutableStateOf(false)}
     BackHandler(panel!=null||fullscreen){
         val imeVisible=(context as? Activity)?.window?.decorView?.let{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(WindowInsetsCompat.Type.ime())}==true
-        if(panel=="keyboard"&&imeVisible){keyboardController?.hide();focusManager.clearFocus()}
+        if(panel=="keyboard"&&(imeVisible||keyboardFocused)){keyboardController?.hide();focusManager.clearFocus()}
         else if(panel!=null){panel=null;controls=false}else onFullscreen(false)
     }
     Box(Modifier.fillMaxSize().background(Color(0xFF141B26)).onSizeChanged{viewportSize=it;handleShift=androidx.compose.ui.geometry.Offset.Zero}){
@@ -131,18 +135,26 @@ import org.json.JSONObject
             val activePanel=panel ?: retainedPanel
             key(activePanel){
             val keyboardEditor=remember{movableContentOf<Modifier,Int>{modifier,lines->
-                OutlinedTextField(keyboardText,{keyboardText=it},modifier,label={Text("输入电脑文字")},maxLines=lines)
+                OutlinedTextField(keyboardText,{keyboardText=it},modifier.onFocusChanged{keyboardFocused=it.isFocused},label={Text("输入电脑文字")},maxLines=lines)
             }}
             val panelScroll=rememberScrollState()
             LaunchedEffect(panel){if(panel!=null)panelScroll.scrollTo(0)}
             BoxWithConstraints(Modifier.fillMaxWidth().imePadding()){
             // Landscape IMEs can leave less than 100 dp. Keep editing, sending
             // and dismissal in one row instead of squeezing the footer glyphs.
-            if(activePanel=="keyboard"&&maxHeight<180.dp){
-                Row(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
+            if(activePanel=="keyboard"&&landscape){
+                Column(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
                     keyboardEditor(Modifier.weight(1f),1)
-                    Action("填入电脑当前焦点",Modifier.width(180.dp),keyboardText.isNotBlank()&&stream.inputReady){stream.paste(keyboardText)}
-                    Action("收起面板",Modifier.width(120.dp)){panel=null;controls=false}
+                    Action("填入电脑当前焦点",Modifier.width(220.dp),keyboardText.isNotBlank()&&stream.inputReady){stream.paste(keyboardText)}
+                    Action("收起面板",Modifier.width(140.dp)){panel=null;controls=false}
+                }
+                if(maxHeight>=180.dp)Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(panelScroll),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                    Text("电脑原始输入",style=MaterialTheme.typography.titleLarge)
+                    Text("先在远程画面点击目标输入位置，文字和按键将发送到电脑当前焦点。")
+                    RemoteKeyboard(stream.inputReady){code,modifiers->stream.chord(modifiers,code)}
+                    Notice(state.error)
+                }
                 }
             }else{
             Column(Modifier.fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){

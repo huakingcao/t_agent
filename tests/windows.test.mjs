@@ -24,6 +24,14 @@ test('desktop input detects virtual-screen origin changes before sending',async(
  desktop.frames.set('valid',{createdAt:Date.now(),width:100,height:100,originX:0,originY:0});
  await assert.rejects(desktop.input('valid','click',{x:1,y:1}),/变化/);
 });
+test('locked Windows geometry does not make the user capture available',async()=>{
+ const desktop=new WindowsDesktopTools({});
+ desktop.geometry=async()=>({width:800,height:600});
+ desktop.worker=async action=>{assert.equal(action,'desktopStatus');return {available:false,width:800,height:600};};
+ assert.equal((await desktop.status()).available,false);
+ desktop.worker=async()=>({available:true,width:800,height:600});
+ assert.equal((await desktop.status()).available,true);
+});
 test('Windows worker captures interactive desktop without changing input', {skip:process.platform!=='win32'},async()=>{
  const desktop=new WindowsDesktopTools({});const geometry=await desktop.geometry();assert.ok(geometry.width>0&&geometry.height>0);
  const shot=await desktop.execute('screenshot');assert.equal(shot.mime,'image/png');assert.equal(shot.image.subarray(1,4).toString(),'PNG');

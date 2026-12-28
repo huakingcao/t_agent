@@ -2,7 +2,7 @@ param([Parameter(Mandatory=$true)][string]$RequestBase64)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $request=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($RequestBase64)) | ConvertFrom-Json
-if ($request.action -notin @('displayModes','setDisplayMode','geometry','screenshot','windows','click','drag','type','key','scroll','focus')) { throw 'Unsupported desktop action' }
+if ($request.action -notin @('desktopStatus','displayModes','setDisplayMode','geometry','screenshot','windows','click','drag','type','key','scroll','focus')) { throw 'Unsupported desktop action' }
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type -TypeDefinition @'
 using System;
@@ -10,6 +10,11 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 public class TarsNative {
+ [DllImport("user32.dll",SetLastError=true)] static extern IntPtr OpenInputDesktop(uint flags,bool inherit,uint access);
+ [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern bool GetUserObjectInformation(IntPtr handle,int index,StringBuilder value,uint length,out uint needed);
+ public static bool InteractiveDesktopAvailable(){var desktop=OpenInputDesktop(0,false,1);if(desktop==IntPtr.Zero)return false;
+ try{var name=new StringBuilder(256);uint needed;return GetUserObjectInformation(desktop,2,name,512,out needed)&&String.Equals(name.ToString(),"Default",StringComparison.OrdinalIgnoreCase);}finally{CloseDesktop(desktop);}}
  [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] public struct DEVMODE {
  [MarshalAs(UnmanagedType.ByValTStr,SizeConst=32)] public string device;public ushort spec,driver,size,extra;public uint fields;public int x,y;public uint orientation,fixedOutput;public short color,duplex,yres,tt,collate;
  [MarshalAs(UnmanagedType.ByValTStr,SizeConst=32)] public string form;public ushort logPixels;public uint bits,width,height,flags,frequency,icmMethod,icmIntent,media,dither,reserved1,reserved2,panningWidth,panningHeight;
@@ -58,6 +63,7 @@ function Move-Pointer($x,$y) {
 function Mouse-Event([uint32]$flag,[int]$data=0){[TarsNative]::mouse_event($flag,0,0,$data,[UIntPtr]::Zero)}
 $result=@{ok=$true}
 switch ($request.action) {
+ 'desktopStatus' {$result=@{available=[TarsNative]::InteractiveDesktopAvailable();width=$b.Width;height=$b.Height;originX=$b.X;originY=$b.Y}}
  'displayModes' {$o=[TarsNative]::DisplayModes();$result=@{outputs=@($o);supported=($o.modes.Length -gt 1)}}
  'setDisplayMode' {[TarsNative]::SetDisplayMode([string]$a.output,[string]$a.mode)}
  'geometry' {$result=@{width=$b.Width;height=$b.Height;originX=$b.X;originY=$b.Y}}

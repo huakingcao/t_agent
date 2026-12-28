@@ -21,6 +21,7 @@ class DesktopVisualGalleryTest {
  @get:Rule val compose=createAndroidComposeRule<AgentActivity>()
  private val instrumentation get()=InstrumentationRegistry.getInstrumentation()
  private fun shot(name:String){
+  println("Owned desktop gallery screenshot: $name")
   compose.mainClock.advanceTimeBy(600);compose.waitForIdle()
   compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult),true).fetchSemanticsNodes().forEach{node->
    val layouts=mutableListOf<TextLayoutResult>()
@@ -39,6 +40,7 @@ class DesktopVisualGalleryTest {
   try{File(compose.activity.filesDir,"desktop-gallery-$name.png").outputStream().use{image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}}finally{image.recycle()}
  }
  private fun tap(matcher:SemanticsMatcher,scroll:Boolean=false){
+  println("Owned desktop gallery tap: $matcher; scroll=$scroll")
   val node=compose.onNode(matcher)
   if(scroll)node.performScrollTo()
   compose.mainClock.advanceTimeBy(600);compose.waitForIdle()
