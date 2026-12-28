@@ -32,7 +32,7 @@ FunctionEnd
 !endif
 
 !macro customInit
-  ShowInstDetails show
+  SetDetailsView show
   ; Old ZIP installations have SCM identity but no Builder uninstall registry.
   ; Keep their protected location so the checked service owner stays unchanged.
   ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\TarsAgentNetwork" "ImagePath"
