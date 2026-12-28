@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -99,7 +101,13 @@ import org.json.JSONObject
     LaunchedEffect(fullscreen,controls,interaction,panel){if(fullscreen&&controls&&panel==null){delay(5000);controls=false}}
     LaunchedEffect(pending){val deadline=pending?.optLong("expiresAt") ?: return@LaunchedEffect
         while(true){remaining=((deadline-System.currentTimeMillis())/1000).toInt().coerceAtLeast(0);if(remaining==0){pending=null;break};delay(250)}}
-    BackHandler(panel!=null||fullscreen){if(panel!=null){panel=null;controls=false}else onFullscreen(false)}
+    val focusManager=LocalFocusManager.current
+    val keyboardController=LocalSoftwareKeyboardController.current
+    BackHandler(panel!=null||fullscreen){
+        val imeVisible=(context as? Activity)?.window?.decorView?.let{androidx.core.view.ViewCompat.getRootWindowInsets(it)?.isVisible(WindowInsetsCompat.Type.ime())}==true
+        if(panel=="keyboard"&&imeVisible){keyboardController?.hide();focusManager.clearFocus()}
+        else if(panel!=null){panel=null;controls=false}else onFullscreen(false)
+    }
     Box(Modifier.fillMaxSize().background(Color(0xFF141B26)).onSizeChanged{viewportSize=it;handleShift=androidx.compose.ui.geometry.Offset.Zero}){
         AndroidView(factory={DesktopViewport(it).also{view->viewport=view;view.bind(stream)
             view.onInteraction={if(controls){controls=false;interaction++}}}},
@@ -122,6 +130,9 @@ import org.json.JSONObject
         AwrSheet(panel!=null,{panel=null;controls=false},retainContent=true){
             val activePanel=panel ?: retainedPanel
             key(activePanel){
+            val keyboardEditor=remember{movableContentOf<Modifier,Int>{modifier,lines->
+                OutlinedTextField(keyboardText,{keyboardText=it},modifier,label={Text("输入电脑文字")},maxLines=lines)
+            }}
             val panelScroll=rememberScrollState()
             LaunchedEffect(panel){if(panel!=null)panelScroll.scrollTo(0)}
             BoxWithConstraints(Modifier.fillMaxWidth().imePadding()){
@@ -129,7 +140,7 @@ import org.json.JSONObject
             // and dismissal in one row instead of squeezing the footer glyphs.
             if(activePanel=="keyboard"&&maxHeight<180.dp){
                 Row(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
-                    OutlinedTextField(keyboardText,{keyboardText=it},Modifier.weight(1f),label={Text("输入电脑文字")},maxLines=1)
+                    keyboardEditor(Modifier.weight(1f),1)
                     Action("填入电脑当前焦点",Modifier.width(180.dp),keyboardText.isNotBlank()&&stream.inputReady){stream.paste(keyboardText)}
                     Action("收起面板",Modifier.width(120.dp)){panel=null;controls=false}
                 }
@@ -139,7 +150,7 @@ import org.json.JSONObject
                 if(activePanel=="keyboard"){
                     Text("电脑原始输入",style=MaterialTheme.typography.titleLarge)
                     Text("先在远程画面点击目标输入位置，文字和按键将发送到电脑当前焦点。")
-                    OutlinedTextField(keyboardText,{keyboardText=it},Modifier.fillMaxWidth(),label={Text("输入电脑文字")},maxLines=5)
+                    keyboardEditor(Modifier.fillMaxWidth(),5)
                     Action("填入电脑当前焦点",Modifier.fillMaxWidth(),keyboardText.isNotBlank()&&stream.inputReady){stream.paste(keyboardText)}
                     RemoteKeyboard(stream.inputReady){code,modifiers->stream.chord(modifiers,code)}
                     Notice(state.error)
