@@ -1,6 +1,14 @@
 ; Service setup is part of installation, never a user terminal command.
 !include LogicLib.nsh
 !include FileFunc.nsh
+!include x64.nsh
+!macro HkSelectNativePowerShell
+  ${If} ${RunningX64}
+    StrCpy $2 "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  ${Else}
+    StrCpy $2 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+  ${EndIf}
+!macroend
 ; Electron also hosts services. Avoid Builder's process-name-only termination;
 ; customUnInstall stops owned services and closes only the installed UI path.
 !macro customCheckAppRunning
@@ -23,7 +31,8 @@ Function HkPrepareInstallation
   ${If} ${FileExists} "$INSTDIR\resources\tars-install\windows-services.ps1"
     InitPluginsDir
     File /oname=$PLUGINSDIR\hkaagent-setup.ps1 "${BUILD_RESOURCES_DIR}\..\install\windows-setup.ps1"
-    nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\hkaagent-setup.ps1" -Action Uninstall -InstallDirectory "$INSTDIR"'
+    !insertmacro HkSelectNativePowerShell
+    nsExec::ExecToStack '"$2" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\hkaagent-setup.ps1" -Action Uninstall -InstallDirectory "$INSTDIR"'
     Pop $0
     Pop $1
     DetailPrint "$1"
@@ -63,7 +72,8 @@ FunctionEnd
 !macroend
 !macro customInstall
   DetailPrint "HkAagent: registering automatic desktop and network services..."
-  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\tars-install\windows-setup.ps1" -Action Install -InstallDirectory "$INSTDIR"'
+  !insertmacro HkSelectNativePowerShell
+  nsExec::ExecToStack '"$2" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\tars-install\windows-setup.ps1" -Action Install -InstallDirectory "$INSTDIR"'
   Pop $0
   Pop $1
   DetailPrint "$1"
@@ -75,7 +85,8 @@ FunctionEnd
 
 !macro customUnInstall
   ${If} ${FileExists} "$INSTDIR\resources\tars-install\windows-setup.ps1"
-    nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\tars-install\windows-setup.ps1" -Action Uninstall -InstallDirectory "$INSTDIR"'
+    !insertmacro HkSelectNativePowerShell
+    nsExec::ExecToStack '"$2" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\tars-install\windows-setup.ps1" -Action Uninstall -InstallDirectory "$INSTDIR"'
     Pop $0
     Pop $1
     DetailPrint "$1"
