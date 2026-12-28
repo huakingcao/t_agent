@@ -25,7 +25,7 @@ for(const [id,file] of [
 }
 const suites=[
  'DesktopGeometryTest','RemoteKeyboardTest','MultipleWorkstationsPocTest','RemoteStateIsolationTest',
- 'WorkstationAddressInteractionTest','PhoneFilesInteractionTest',
+ 'WorkstationAddressInteractionTest','DesktopOnlyPairingTest','PhoneFilesInteractionTest',
  'local.LocalAgentPocTest','local.NativePhoneTaskTest'
 ];
 const directory=path.join(root,'.state/native-client-core',randomUUID());await fs.mkdir(directory,{recursive:true});

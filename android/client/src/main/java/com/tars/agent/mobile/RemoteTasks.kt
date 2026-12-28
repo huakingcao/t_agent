@@ -43,7 +43,9 @@ class RemoteTasks(val host: HostGateway, private val scope: CoroutineScope) {
         try {
             val status = host.json("api/status") as JSONObject
             mutable.update { it.copy(online = true, result = if (status.optJSONObject("codexApp")?.optBoolean("connected") == true) "开发机在线" else "工作台在线，Codex未连接") }
-            listNow();connectionFailures=0
+            if(status.optJSONObject("codexApp")?.optBoolean("connected")==true)listNow()
+            else mutable.update {it.copy(threads=emptyList(),history=null)}
+            connectionFailures=0
         }catch(error:CancellationException){throw error}
         catch(error:Exception){
             mutable.update{it.copy(online=false,result=null)}
@@ -54,7 +56,13 @@ class RemoteTasks(val host: HostGateway, private val scope: CoroutineScope) {
             throw error
         }
     }
-    fun pair(token: String) = action { host.pair(token); listNow(); mutable.update { it.copy(online = true, result = "开发机已配对") } }
+    fun pair(token: String) = action {
+        host.pair(token)
+        val status=host.json("api/status") as JSONObject
+        if(status.optJSONObject("codexApp")?.optBoolean("connected")==true)listNow()
+        else mutable.update {it.copy(threads=emptyList(),history=null)}
+        mutable.update { it.copy(online = true, result = "开发机已配对") }
+    }
     private suspend fun listNow() {
         val result = host.json("api/codex/threads") as JSONObject
         val rows = listOf("pinnedThreads", "threads").flatMap { result.optJSONArray(it).objects() }
