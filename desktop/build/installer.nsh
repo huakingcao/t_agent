@@ -23,10 +23,12 @@ Function HkPrepareInstallation
   ${If} ${FileExists} "$INSTDIR\resources\tars-install\windows-services.ps1"
     InitPluginsDir
     File /oname=$PLUGINSDIR\hkaagent-setup.ps1 "${BUILD_RESOURCES_DIR}\..\install\windows-setup.ps1"
-    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\hkaagent-setup.ps1" -Action Uninstall -InstallDirectory "$INSTDIR"'
+    nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\hkaagent-setup.ps1" -Action Uninstall -InstallDirectory "$INSTDIR"'
     Pop $0
+    Pop $1
+    DetailPrint "$1"
     ${If} $0 != 0
-      MessageBox MB_ICONSTOP|MB_OK "无法安全停止原安装，升级未开始。请查看安装详情后重试。"
+      MessageBox MB_ICONSTOP|MB_OK "无法安全停止原安装，升级未开始。$\r$\n$\r$\n$1"
       Abort "Unable to prepare the existing HkAagent installation ($0)"
     ${EndIf}
   ${EndIf}
@@ -35,6 +37,10 @@ FunctionEnd
 
 !macro customInit
   SetDetailsView show
+  ReadRegStr $0 HKLM "SOFTWARE\HkAagent" "InstallLocation"
+  ${If} $0 != ""
+    StrCpy $INSTDIR $0
+  ${EndIf}
   ; Old ZIP installations have SCM identity but no Builder uninstall registry.
   ; Keep their protected location so the checked service owner stays unchanged.
   ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Services\TarsAgentNetwork" "ImagePath"
@@ -57,20 +63,24 @@ FunctionEnd
 !macroend
 !macro customInstall
   DetailPrint "HkAagent: registering automatic desktop and network services..."
-  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\tars-install\windows-setup.ps1" -Action Install -InstallDirectory "$INSTDIR"'
+  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\tars-install\windows-setup.ps1" -Action Install -InstallDirectory "$INSTDIR"'
   Pop $0
+  Pop $1
+  DetailPrint "$1"
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP|MB_OK "HkAagent 服务安装未完成。请展开安装详情查看原因，修复后重新运行安装程序。原配对与用户数据保留。"
+    MessageBox MB_ICONSTOP|MB_OK "HkAagent 服务安装未完成。原配对与用户数据保留，请修复后重试。$\r$\n$\r$\n$1"
     Abort "HkAagent service installation failed ($0)"
   ${EndIf}
 !macroend
 
 !macro customUnInstall
   ${If} ${FileExists} "$INSTDIR\resources\tars-install\windows-setup.ps1"
-    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\tars-install\windows-setup.ps1" -Action Uninstall -InstallDirectory "$INSTDIR"'
+    nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\tars-install\windows-setup.ps1" -Action Uninstall -InstallDirectory "$INSTDIR"'
     Pop $0
+    Pop $1
+    DetailPrint "$1"
     ${If} $0 != 0
-      MessageBox MB_ICONSTOP|MB_OK "HkAagent 服务未能安全停止，卸载已中止。请查看详情并重试；配对数据保留。"
+      MessageBox MB_ICONSTOP|MB_OK "HkAagent 服务未能安全停止，卸载已中止；配对数据保留。$\r$\n$\r$\n$1"
       Abort "HkAagent service removal failed ($0)"
     ${EndIf}
   ${EndIf}

@@ -36,6 +36,10 @@ try {
   & "$env:SystemRoot\System32\icacls.exe" $stateRoot '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'|Out-Null
   if($LASTEXITCODE -ne 0){throw 'Unable to protect installer identity'}
   [IO.File]::WriteAllText($ownerFile,($record|ConvertTo-Json -Compress),(New-Object Text.UTF8Encoding($false)))
+  $protectedRoot=[IO.Path]::GetFullPath([Environment]::GetFolderPath('ProgramFiles')).TrimEnd('\')+'\'
+  if(-not $installation.StartsWith($protectedRoot,[StringComparison]::OrdinalIgnoreCase)){throw 'System installation must remain inside protected Program Files'}
+  New-Item -Path 'HKLM:\SOFTWARE\HkAagent' -Force|Out-Null
+  New-ItemProperty -Path 'HKLM:\SOFTWARE\HkAagent' -Name InstallLocation -Value $installation -PropertyType String -Force|Out-Null
  }
  $arguments=@{Action=$Action;InstallDirectory=$installation}
  if($Action -eq 'Install'){
@@ -50,7 +54,12 @@ try {
    $current=Get-CimInstance Win32_Process -Filter ("ProcessId="+$process.ProcessId)
    if($current -and $current.CreationDate -eq $process.CreationDate -and $current.ExecutablePath -eq $executable){
     $result=Invoke-CimMethod -InputObject $current -MethodName Terminate
-    if($result.ReturnValue -ne 0){throw 'Unable to close the installed HkAagent application'}
+    if($result.ReturnValue -ne 0){
+     $remaining=Get-CimInstance Win32_Process -Filter ("ProcessId="+$current.ProcessId)
+     if($remaining -and $remaining.CreationDate -eq $current.CreationDate -and $remaining.ExecutablePath -eq $executable){
+      throw ('Unable to close the installed HkAagent application (process '+$current.ProcessId+', Windows code '+$result.ReturnValue+')')
+     }
+    }
    }
   }
  }
