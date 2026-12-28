@@ -64,3 +64,9 @@ Ubuntu 首轮实际视频在像素变化断言失败，真实 XWD/Xrandr 证明�
 2026-12-28 本轮续验：当前 Android 横屏固定编辑行因 Compose DSL 隐式 maxHeight 接收者导致编译失败，已在 BoxWithConstraints 保存约束再引用；debug/debugTest/release/lint 与 benchmark/benchmarkTest 重建通过。图库对固定编辑行仍无条件 performScrollTo 的测试准备错误已修正，仅存在滚动祖先时滚动，原文字边界、触摸完整性、系统/IME遮挡和单窗口断言保留。当前优化构建8配置×7桌面界面全部通过（APK d44d4aad718fb6e2f1894d898edc6824ab4f3e72e2af049f033d3ecdcbd0a39d；测试APK 939c6907a2a642edf562cf8b2a769d275c646f83c122662f4f682d7f563c2feb）。完整功能/性能及新签名仍待匹配复验。
 
 Ubuntu GNOME Xorg 的真正锁屏专项先失败：自有VM缺少gjs，org.gnome.ScreenSaver代理无法启动；补齐桌面依赖后真实Super+L锁屏通过。远程解锁初次失败因VM仍是旧完整包的剪贴板paste路径；覆盖当前native-remote输入代码、重启该VM用户服务后，真实密码解锁及锁屏→解锁→终端输入执行均通过，结果精确HK_UBUNTU_POST_UNLOCK_OK。证据私有ubuntu-current-super-lock.log、ubuntu-current-lock-then-unlock.log、ubuntu-post-unlock-input.log。上述覆盖包仅用于诊断，最终完整精确CI包仍需复验；不以Windows锁屏替代Ubuntu，不以回执替代系统锁屏状态。当前Windows556a7b4源码构建CI52259975337成功、native文件与归档清单已核对并覆盖自有VM，服务/锁屏解锁专项继续，尚不认定通过。交付锁保留。
+
+87cce5e 精确源码的双平台CI52261584782全部成功，完整Linux/Windows原始GitHub归档分别SHA256 fbbf1e37a5361c4e9ad9db8f24425e1de900556de4349ccc81c03349a1e7b01d / b9ebcc995b6afb68f7890c40736f8830e7011ac63ee0bfa3088b54b59d111dcd，均与GitHub digest核对。Ubuntu最终完整安装、原用户/系统配对与浏览器记录保留、整机重启GDM登录前Android像素输入、真正远程登录、用户桌面Android输入、Super+L锁屏、远程密码解锁和解锁后终端命令执行全部通过（私有ubuntu-final-87c-*日志）。Windows普通WinRM管理员的defer安装被SYSTEM身份限制正确拒绝；按原产品规定改用专用SYSTEM验收任务后，完整包安装、原身份保留和三个服务运行通过，临时安装任务已删除；实际冷启动与后续网络/桌面复验仍在执行。
+
+当前签名包无WebView新装、0.4.0真实升级数据保留、可信HTTPS直接触摸及全屏/键盘通过；桌面点击实际改变29160像素。服务端94项通过/2平台跳过、电脑79项通过，当前Android功能/恢复/8×21入口图库及8×7桌面图库通过。完整原生套件在媒体夹具端口与独立签名测试夹具重建身份冲突处未进入媒体，保留失败；清理夹具后的四项媒体异常和UDP画质恢复独立通过，不能把整份失败套件报告写成成功。
+
+持续视频仍阻断：e76297e8 的精确P95 21.237344ms/P99 29.160433ms/长帧0.245098%失败，采样同时自有VM关机；稳定环境复验8bc75451仍失败，精确P95 34.633139ms/P99 40.18096ms/长帧6.419753%，不能归为关机的唯一影响。独立遮罩ModulateAlpha图层候选0cdec2ff P95 28.373032ms/P99 37.137636ms/长帧1.960784%也失败，候选已撤回归档；批准渲染器与原遮罩恢复，benchmark/benchmarkTest重建、安装并精确恢复原d44d4aad/939c6907哈希。十分钟与原性能门禁仍未通过，不发布，不解除delivery-hold。后续还需性能修复、最终VPN/媒体回归、专用任务和三个节点清理与匹配产物发布。
