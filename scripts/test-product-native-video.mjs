@@ -9,6 +9,22 @@ import {observePerformanceEnvironment} from './performance-environment.mjs';
 if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Owned display required');
 const config=await loadConfig(),adb=path.join(process.env.ANDROID_HOME||'/home/tars/Android/Sdk','platform-tools/adb');
 const run=promisify(execFile),device='emulator-5556';
+let hostPresentationEnvironment=null;
+if(process.env.TARS_TEST_EMULATOR_PID){
+ const pid=process.env.TARS_TEST_EMULATOR_PID;
+ if(!/^[1-9][0-9]*$/.test(pid))throw new Error('Invalid owned emulator PID');
+ if(!(await fs.readFile('/proc/'+pid+'/comm','utf8')).startsWith('qemu-system'))throw new Error('Expected the owned QEMU emulator');
+ const args=(await fs.readFile('/proc/'+pid+'/cmdline','utf8')).split('\0');
+ if(!args.includes('Pixel_3a_API_36_extension_level_17_x86_64')||!args.includes('5556')||!args.includes('-no-window'))throw new Error('Refusing another desktop or emulator');
+ const env=(await fs.readFile('/proc/'+pid+'/environ','utf8')).split('\0');
+ hostPresentationEnvironment={pid:Number(pid)};
+ for(const key of ['DISPLAY','__GL_MaxFramesAllowed'])hostPresentationEnvironment[key]=env.find(s=>s.startsWith(key+'='))?.slice(key.length+1)||null;
+}
+// Only a fixed public graphics-property whitelist; never dump all device state.
+const presentationEnvironment={};
+for(const property of ['debug.sf.vsync_reactor_ignore_present_fences','ro.boot.qemu.vsync','debug.hwui.renderer']){
+ presentationEnvironment[property]=(await run(adb,['-s',device,'shell','getprop',property])).stdout.trim()||null;
+}
 const optimized=process.env.TARS_TEST_OPTIMIZED_NATIVE==='true';
 const fault=process.env.TARS_TEST_MEDIA_FAULT;
 const faultMethods={fingerprint:'wrongFingerprintFallsBackWithoutNativePixels',renderer:'failedRendererFallsBackWithPixelsAndInput','stalled-renderer':'stalledRendererFallsBackWithPixelsAndInput','terminated-renderer':'terminatedRendererFallsBackWithPixelsAndInput'};
@@ -78,7 +94,7 @@ try {
  await fs.unlink(credentials);
  const graphics=(await run(adb,['-s',device,'shell','dumpsys','SurfaceFlinger'])).stdout.split('\n').find(line=>line.startsWith('GLES:'));
  if(process.env.TARS_TEST_MEDIA_FAULT!=='fingerprint'&&(!graphics||/llvmpipe|swiftshader/i.test(graphics)))throw new Error('Native animation gate requires a real hardware GLES renderer');
- await fs.writeFile(path.join(config.state,'product-native-attempt-'+runId+'.json'),JSON.stringify({runId,buildIdentity,graphicsRenderer:graphics,fault:fault||null})+'\n');
+ await fs.writeFile(path.join(config.state,'product-native-attempt-'+runId+'.json'),JSON.stringify({runId,buildIdentity,presentationEnvironment,hostPresentationEnvironment,graphicsRenderer:graphics,fault:fault||null})+'\n');
  await run(adb,['-s',device,'shell',...optimized?['su','0','rm','-f','/data/user/0/com.tars.agentremote/files/product-native-functional-failure.png']:
   ['run-as','com.tars.agentremote','rm','-f','files/product-native-functional-failure.png']]);
  const result=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98',...privateNetwork?['-e','authorizedTemporaryNode','tars-agent-acceptance-android']:[],'-e','class',qualityOnly?'com.tars.agent.mobile.NativeVideoQualityTest':'com.tars.agent.mobile.NativeVideoInteractionTest#'+(faultMethods[fault]||'nativeVideoAndSameLeaseCompatibility'),
@@ -116,7 +132,7 @@ try {
 
   const metrics=await readArtifact('product-native-video-performance.json').catch(()=>{throw new Error('Production interaction gate failed before metrics; inspect performance log')});
   if(JSON.parse(metrics.stdout).runId!==runId)throw new Error('Stale performance evidence rejected');
-  const verified={runId,buildIdentity,buildMode:optimized?'non-debuggable optimized acceptance':'debug',performancePassed:performance.stdout.includes('OK (1 test)'),functional:JSON.parse(receipt.stdout),performance:JSON.parse(metrics.stdout),graphicsRenderer:graphics};
+  const verified={runId,buildIdentity,presentationEnvironment,hostPresentationEnvironment,buildMode:optimized?'non-debuggable optimized acceptance':'debug',performancePassed:performance.stdout.includes('OK (1 test)'),functional:JSON.parse(receipt.stdout),performance:JSON.parse(metrics.stdout),graphicsRenderer:graphics};
   const timing=await readArtifact('product-native-video-gfx.txt');
   verified.graphicsPipeline=timing.stdout.split('\n').find(line=>line.startsWith('Pipeline='))||null;
   verified.hwuiRendererOverride=(await run(adb,['-s',device,'shell','getprop','debug.hwui.renderer'])).stdout.trim()||null;

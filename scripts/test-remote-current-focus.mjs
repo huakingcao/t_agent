@@ -62,7 +62,8 @@ try{
   await until(async()=>JSON.parse(await fs.readFile(output,'utf8')).text==='','Reset owned editor');
   const adb='/home/tars/Android/Sdk/platform-tools/adb',device='emulator-5556';
   const android=args=>run(adb,['-s',device,...args],{timeout:240000,maxBuffer:5*1024*1024});
-  for(const apk of ['android/client/build/outputs/apk/debug/client-debug.apk','android/client/build/outputs/apk/androidTest/debug/client-debug-androidTest.apk'])await android(['install','-r',apk]);
+  const variant=process.env.TARS_TEST_OPTIMIZED_NATIVE==='true'?'benchmark':'debug';
+  for(const apk of [`android/client/build/outputs/apk/${variant}/client-${variant}.apk`,`android/client/build/outputs/apk/androidTest/${variant}/client-${variant}-androidTest.apk`])await android(['install','-r',apk]);
   await android(['reverse','tcp:3107','tcp:'+app.server.address().port]);
   const credentials=path.join(state,'android-credentials.json');await fs.writeFile(credentials,JSON.stringify({endpoint:'http://127.0.0.1:3107/',token:config.token}),{mode:0o600});
   const directory='/sdcard/Android/data/com.tars.agentremote/files';await android(['shell','mkdir','-p',directory]);await android(['push',credentials,directory+'/current-focus-credentials.json']);await fs.unlink(credentials);

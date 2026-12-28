@@ -54,6 +54,7 @@ class RemoteCurrentFocusTest {
             compose.onNodeWithContentDescription("展开桌面工具").performTouchInput{click()}
             compose.waitUntil(3000){runCatching{compose.onNodeWithContentDescription("桌面键盘").assertIsEnabled()}.isSuccess}
             compose.onNodeWithContentDescription("桌面键盘").performTouchInput{click()}
+            if(compose.onAllNodesWithText("文字输入").fetchSemanticsNodes().isNotEmpty())compose.onNodeWithText("文字输入").performTouchInput{click()}
             compose.onNodeWithText("输入电脑文字").performTextReplacement("Android 当前焦点 123\nSecond line")
             compose.onNodeWithText("填入电脑当前焦点").performScrollTo().performTouchInput{click()}
             delay(1000)

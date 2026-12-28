@@ -31,17 +31,17 @@ class RemoteKeyboardTest {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())){RemoteKeyboard(true){code,mods->events.add(code to mods)}}
         }}}
         fun tap(text:String){compose.onNodeWithText(text).performScrollTo().performTouchInput{click()}}
-        tap("Win");tap("R")
+        tap("Win");tap("字母");tap("R")
         assertEquals(114 to listOf(0xffeb),events.last())
-        tap("锁屏 Win+L")
+        tap("快捷");tap("锁屏 Win+L")
         assertEquals(108 to listOf(0xffeb),events.last())
-        tap("Ctrl");tap("Shift");tap("Esc")
+        tap("Ctrl");tap("Shift");tap("基础");tap("Esc")
         assertEquals(0xff1b to listOf(0xffe3,0xffe1),events.last())
-        tap("Fn / F1–F12 功能键");tap("F12")
+        tap("F1–F12");tap("F12")
         assertEquals(0xffc9 to emptyList<Int>(),events.last())
-        tap("删除");tap("退格");tap("空格")
+        tap("基础");tap("删除");tap("退格");tap("空格")
         assertEquals(listOf(0xffff,0xff08,0x20),events.takeLast(3).map{it.first})
-        tap("Ctrl");tap("取消组合键");tap("A")
+        tap("Ctrl");tap("字母");tap("取消组合键");tap("A")
         assertEquals(97 to emptyList<Int>(),events.last())
     }
     @Test fun everyDesktopKeyHasUsableGlyphBoundsAndProducesItsOwnCode() {
@@ -66,10 +66,12 @@ class RemoteKeyboardTest {
             button.performTouchInput{click()};assertEquals(label,expected to modifiers,events.last())
         }
         keys.forEach{(label,code)->tap(label,code,uniform=true)}
+        compose.onNodeWithText("字母").performScrollTo().performTouchInput{click()}
         ('A'..'Z').forEach{tap(it.toString(),it.lowercaseChar().code)}
         ('0'..'9').forEach{tap(it.toString(),it.code)}
-        compose.onNodeWithText("Fn / F1–F12 功能键").performScrollTo().performTouchInput{click()}
+        compose.onNodeWithText("F1–F12").performScrollTo().performTouchInput{click()}
         (1..12).forEach{tap("F$it",0xffbd+it)}
+        compose.onNodeWithText("快捷").performScrollTo().performTouchInput{click()}
         listOf(Triple("开始菜单 Win",emptyList(),0xffeb),Triple("安全界面 Ctrl+Alt+Del",listOf(0xffe3,0xffe9),0xffff),
             Triple("复制 Ctrl+C",listOf(0xffe3),99),Triple("粘贴 Ctrl+V",listOf(0xffe3),118),Triple("全选 Ctrl+A",listOf(0xffe3),97),
             Triple("撤销 Ctrl+Z",listOf(0xffe3),122),Triple("运行 Win+R",listOf(0xffeb),114),Triple("显示桌面 Win+D",listOf(0xffeb),100),

@@ -104,6 +104,14 @@ class DesktopVisualGalleryTest {
    shot("display-modes")
    tap(button("收起面板"));expand()
    tap(icon("桌面键盘"));compose.onNodeWithText("电脑原始输入").assertIsDisplayed();shot("keyboard")
+   for((bank,key,name) in listOf(Triple("字母","A","keyboard-letters"),Triple("F1–F12","F12","keyboard-functions"),Triple("快捷","锁屏 Win+L","keyboard-shortcuts"))){
+    tap(button(bank),true)
+    compose.onNode(button(key)).assertExists().assertIsEnabled()
+    shot(name)
+    assertEquals("Keyboard bank changed the computer lease",lease,stream.state.value.lease)
+   }
+   tap(button("基础"),true)
+   if(compose.onAllNodes(button("文字输入")).fetchSemanticsNodes().isNotEmpty())tap(button("文字输入"),true)
    tap(hasText("输入电脑文字"),true);
    compose.waitUntil(5000){compose.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime())==true}
    compose.onNodeWithText("输入电脑文字").performTextReplacement("OWNED_UNSENT_KEYBOARD_DRAFT")

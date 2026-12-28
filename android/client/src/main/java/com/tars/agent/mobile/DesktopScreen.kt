@@ -56,6 +56,7 @@ import org.json.JSONObject
     var panel by rememberSaveable{mutableStateOf<String?>(null)}
     var retainedPanel by remember{mutableStateOf<String?>(null)}
     var keyboardText by rememberSaveable{mutableStateOf("")}
+    var keyboardMode by rememberSaveable{mutableStateOf("keys")}
     fun openPanel(value:String){retainedPanel=value;panel=value}
     var controls by rememberSaveable{mutableStateOf(true)}
     var interaction by remember{mutableLongStateOf(0)}
@@ -163,9 +164,14 @@ import org.json.JSONObject
                 if(activePanel=="keyboard"){
                     Text("电脑原始输入",style=MaterialTheme.typography.titleLarge)
                     Text("先在远程画面点击目标输入位置，文字和按键将发送到电脑当前焦点。")
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        Action("控制按键",Modifier.weight(1f)){keyboardMode="keys"}
+                        Action("文字输入",Modifier.weight(1f)){keyboardMode="text"}
+                    }
+                    if(keyboardMode=="text"){
                     keyboardEditor(Modifier.fillMaxWidth(),5)
                     Action("填入电脑当前焦点",Modifier.fillMaxWidth(),keyboardText.isNotBlank()&&stream.inputReady){stream.paste(keyboardText)}
-                    RemoteKeyboard(stream.inputReady){code,modifiers->stream.chord(modifiers,code)}
+                    }else RemoteKeyboard(stream.inputReady){code,modifiers->stream.chord(modifiers,code)}
                     Notice(state.error)
                 }else if(activePanel=="quality"||activePanel=="resolution"){
                     Text(if(activePanel=="resolution")"桌面分辨率" else "清晰度与传输",style=MaterialTheme.typography.titleLarge)
