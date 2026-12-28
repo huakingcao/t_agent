@@ -176,6 +176,14 @@ class DesktopViewport(context: Context,
         KeyEvent.KEYCODE_CTRL_RIGHT->0xffe4
         KeyEvent.KEYCODE_ALT_LEFT->0xffe9
         KeyEvent.KEYCODE_ALT_RIGHT->0xffea
+        KeyEvent.KEYCODE_META_LEFT->0xffeb
+        KeyEvent.KEYCODE_META_RIGHT->0xffec
+        KeyEvent.KEYCODE_INSERT->0xff63
+        KeyEvent.KEYCODE_SYSRQ->0xff61
+        KeyEvent.KEYCODE_BREAK->0xff13
+        KeyEvent.KEYCODE_CAPS_LOCK->0xffe5
+        KeyEvent.KEYCODE_NUM_LOCK->0xff7f
+        KeyEvent.KEYCODE_SCROLL_LOCK->0xff14
         in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12->0xffbe+event.keyCode-KeyEvent.KEYCODE_F1
         in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z->'a'.code+event.keyCode-KeyEvent.KEYCODE_A
         KeyEvent.KEYCODE_BACK,KeyEvent.KEYCODE_VOLUME_UP,KeyEvent.KEYCODE_VOLUME_DOWN->null

@@ -166,7 +166,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
             if(current!=generation||!inputReady)throw IOException("请等待当前桌面画面连接完成")
             val result = host.json("api/remote/text", JSONObject().put("lease", capturedLease ?: throw IOException("请先连接当前桌面")).put("text", text)) as JSONObject
             require(result.optString("threadId") == target) { "输入会话目标不一致" }
-            if(current==generation)mutable.update { it.copy(error = null, phase = "文字已填入电脑原始输入框") }
+            if(current==generation)mutable.update { it.copy(error = null, phase = "文字已输入电脑当前焦点") }
         } catch(e:CancellationException){throw e}
         catch (e: Exception) { if(current==generation)mutable.update { it.copy(error = e.message) } }
         }

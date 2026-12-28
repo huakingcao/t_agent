@@ -127,7 +127,7 @@ import org.json.JSONObject
             Column(Modifier.fillMaxWidth().imePadding().verticalScroll(panelScroll).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 if(activePanel=="keyboard"){
                     Text("电脑原始输入",style=MaterialTheme.typography.titleLarge)
-                    Text("文字发送到当前桌面的焦点。任务输入请先确认电脑原始输入框。")
+                    Text("先在远程画面点击目标输入位置，文字和按键将发送到电脑当前焦点。")
                     OutlinedTextField(keyboardText,{keyboardText=it},Modifier.fillMaxWidth(),label={Text("输入电脑文字")},maxLines=5)
                     Action("填入电脑当前焦点",Modifier.fillMaxWidth(),keyboardText.isNotBlank()&&stream.inputReady){stream.paste(keyboardText)}
                     RemoteKeyboard(stream.inputReady){code,modifiers->stream.chord(modifiers,code)}

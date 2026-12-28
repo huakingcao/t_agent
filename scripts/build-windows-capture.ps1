@@ -38,6 +38,17 @@ foreach($pair in @(@('char UltraVNCService::service_name[256] = "uvnc_service";'
 }
 [IO.File]::WriteAllText($servicePath,$serviceSource)
 
+# Windows logo keys use extended scan codes (E0 5B/E0 5C). Without the
+# extended flag Windows receives an ordinary scan code and Win+L/Win+R fail.
+$keymapPath=Join-Path $source 'winvnc/winvnc/vnckeymap.cpp'
+$keymap=[IO.File]::ReadAllText($keymapPath)
+foreach($key in @('L','R')){
+ $pattern='(\{\s*XK_Super_'+$key+'\s*,\s*VK_'+$key+'WIN\s*,\s*)0(\s*\})'
+ if([regex]::Matches($keymap,$pattern).Count -ne 1){throw 'Pinned Windows logo key mapping changed'}
+ $keymap=[regex]::Replace($keymap,$pattern,'${1}1${2}')
+}
+[IO.File]::WriteAllText($keymapPath,$keymap)
+
 # Limit the upstream password helper to this product's private INI and stdin.
 # Authentication algorithms remain the pinned upstream implementation.
 $iniPath=Join-Path $source 'setpasswd/setpasswd/inifile.cpp'
@@ -100,7 +111,8 @@ Copy-Item (Join-Path $source 'LICENSE') (Join-Path $output 'COPYING')
 Copy-Item $archive (Join-Path $output 'corresponding-source.tar')
 Copy-Item $webArchive (Join-Path $output 'corresponding-source-novnc.tar')
 Set-Content (Join-Path $output 'MODIFICATIONS.txt') 'Build: maintained native MSBuild projects use installed toolset and pinned static vcpkg dependencies; upstream machine-specific pre/post build events removed. Password helper accepts TARS_CAPTURE_INI and --stdin to avoid shared UltraVNC configuration and command-line secrets. Native system service is named TarsAgentCapture and uses the private ProgramData/TarsAgent/capture configuration; source override includes UltraVNCService.cpp. Existing upstream authentication algorithms unchanged. Extract corresponding-source-novnc.tar into 3rdparty/noVNC, then apply included source-overrides onto corresponding-source.tar; reproduce with the public build-windows-capture.ps1 script.'
-foreach($relative in @('setpasswd/setpasswd/inifile.cpp','setpasswd/setpasswd/setpasswd.cpp','winvnc/winvnc/UltraVNCService.cpp')+$projects){
+Add-Content (Join-Path $output 'MODIFICATIONS.txt') 'Windows logo keys in vnckeymap.cpp use the required extended scan-code flag, preserving ordinary RFB key-down/key-up behavior for system shortcuts.'
+foreach($relative in @('setpasswd/setpasswd/inifile.cpp','setpasswd/setpasswd/setpasswd.cpp','winvnc/winvnc/UltraVNCService.cpp','winvnc/winvnc/vnckeymap.cpp')+$projects){
  $destination=Join-Path $output ('source-overrides/'+$relative)
  New-Item (Split-Path $destination -Parent) -ItemType Directory -Force | Out-Null
  Copy-Item (Join-Path $source $relative) $destination

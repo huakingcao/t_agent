@@ -52,7 +52,7 @@ class RemoteTaskInteractionTest {
             compose.waitUntil(5000){runCatching{compose.onNodeWithText("打开已创建任务").assertIsDisplayed()}.isSuccess}
             compose.onNodeWithText("打开已创建任务").performTouchInput{click()}
             compose.waitUntil(10000){compose.onAllNodesWithText("NATIVE_RECORD_OK").fetchSemanticsNodes().size==1}
-            compose.onNodeWithText("电脑原始输入框").assertExists()
+            compose.onNodeWithText("打开电脑桌面").assertExists()
             println("REMOTE_TASK_INTERACTION structuredHistory=true pagination=true workstationModels=true explicitEffort=true fixtureCreateCount=1; actual Codex task execution not claimed")
         }finally{credentials.delete();host.pending(null);host.draft("directory","");host.draft("new","");host.changeHost(previous)}
     }

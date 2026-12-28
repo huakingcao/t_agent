@@ -216,7 +216,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             "history" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp),contentPadding=PaddingValues(bottom=24.dp)) {
                 if(remote.error!=null)item{Notice(remote.error)}
                 remote.history?.optJSONObject("thread")?.optString("title")?.takeIf{it.isNotBlank()}?.let{title->item{Text(title,style=MaterialTheme.typography.titleLarge)}}
-                item{Action("电脑原始输入框",Modifier.fillMaxWidth()){vm.desktop.open(chat);screen="desktop"}}
+                item{Action("打开电脑桌面",Modifier.fillMaxWidth()){vm.desktop.open("desktop");screen="desktop"}}
                 item{Action("重新读取此任务",Modifier.fillMaxWidth(),!remote.busy){vm.remote.history(chat)}}
                 if(remote.historyOlder)item{Action("返回最新记录",Modifier.fillMaxWidth(),!remote.busy){vm.remote.history(chat)}}
                 if(remote.history==null&&remote.error==null)item{Text(if(remote.busy)"读取原始任务…" else "尚未读取任务，可点击重新读取。")}

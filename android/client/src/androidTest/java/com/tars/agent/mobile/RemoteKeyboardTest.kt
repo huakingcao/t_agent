@@ -30,6 +30,8 @@ class RemoteKeyboardTest {
         fun tap(text:String){compose.onNodeWithText(text).performScrollTo().performTouchInput{click()}}
         tap("Win");tap("R")
         assertEquals(114 to listOf(0xffeb),events.last())
+        tap("锁屏 Win+L")
+        assertEquals(108 to listOf(0xffeb),events.last())
         tap("Ctrl");tap("Shift");tap("Esc")
         assertEquals(0xff1b to listOf(0xffe3,0xffe1),events.last())
         tap("Fn / F1–F12 功能键");tap("F12")

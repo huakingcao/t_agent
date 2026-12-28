@@ -9,6 +9,7 @@
 - 桌面工具有文字标签；清晰度与分辨率分别直达。画质设置按电脑保留，分辨率直接读取真实模式，保留确认/恢复事务。
 - 已配置电脑上电后，未登录时也能连接并操作登录桌面；登录/注销切换、系统服务恢复和配对保留均需实际验证。
 - 系统入口只负责认证、租约与桌面，文件和开发机任务仍由原用户服务执行。保持内嵌私有网络，无公网 RFB。
+- 通用远程输入作用于电脑当前焦点和系统快捷键，不定位 Codex；文字与组合键分别使用认证的 RFB 输入，保持剪贴板、窗口选择和电脑租约。须验证编辑器、终端、浏览器、系统锁屏与解锁。
 - Windows / Ubuntu 电脑 UI 在工作用户登录后自动打开，显示原配置并提供明文切换/复制配对密钥。
 
 ## 已确认结果与待验收项
@@ -55,3 +56,7 @@ Ubuntu setuid Xorg 修复后的实际用户桌面 Android 输入复验通过，�
 2026-12-28 授权续验：浏览器已核实 Ubuntu/Windows 临时节点登录成功，Android 保持登录 instrumentation 运行至核心 Running 后成功退出（187.131 秒）。随后两个独立进程分别验证 Android 真实 VPN → Ubuntu/Windows 官方可信 HTTPS、应用配对、停止/重启隧道及相同节点 IP，14.501 秒和16.158 秒通过。原开发机实际模型新建任务/历史回读经内嵌 VPN 通过。证据 `.state/usability-1.0/{ubuntu-kept-identity-real-vpn-retry,windows-kept-identity-real-vpn,network-reauth-real-workstation-task}.log`。首次 Ubuntu 暂存脚本误读系统身份路径而未创建凭据，instrumentation 明确 ENOENT 失败，修正实际路径后重新通过，原失败保留。
 
 Ubuntu 首轮实际视频在像素变化断言失败，真实 XWD/Xrandr 证明本轮 std VGA 源为1280×768，脚本仍硬编码1920×1080，坐标映射不正确；新增明确传入自有源尺寸及映射前尺寸断言，不放宽任何像素/帧率/租约门禁。修正后的 Ubuntu 媒体验收、当前签名包升级及完整 CI 产物下载正在执行；不是交付完成。Android 生产源码与11d8823一致；新增诊断/等待/尺寸核对只在 androidTest。最终实际安装、Windows媒体、签名桌面/升级、性能、临时节点及专用测试任务清理和匹配产物发布仍须完成。`.state/delivery-hold` 保留。
+
+追加通用输入阻断项：手机历史入口改为打开整台电脑桌面，取消自动定位 Codex；服务端文字通过同一采集端的认证 RFB 输入，不使用本机剪贴板/Ctrl+V。实际隔离 :95 编辑器（中文、换行、Tab）、VTE 终端执行命令、Chrome 文本框、当前焦点/剪贴板保持、旧租约拒绝均通过；实际 Android 触摸选择编辑器及文字按钮输入也通过。证据 `.state/current-focus-9KcTMe/`；原 GNOME 私有会话启动、Chrome 标题就绪和 AndroidView 语义查找失败保留，后两项修正测试准备/实际触摸方式，不改输入断言。Windows 自有机使用当前源码覆盖后，真实普通窗口收到完整中文和 Windows CRLF，通过 UTF8/base64 精确回读核对；该覆盖仍不是最终包。
+
+新增独立“锁屏 Win+L”和外接键盘 Win/Insert/PrtSc/Pause/锁定键映射。Windows 实际 Win+L 未锁屏，L 进入编辑器，明确阻断；定位原生上游 Windows logo 键缺少 E0 扩展扫描码标记，加入源码构建的有界修正并保留对应 GPL 源码。该原生修改需新 CI 二进制、真实 Win+L/Win+R/安全界面及锁屏恢复验收，未以发送回执当通过。当前 debug/release 构建和 lint 已通过，Android 核心 30 项通过；新签名/图库/十分钟性能及精确双平台包仍待最终复验，不发布。

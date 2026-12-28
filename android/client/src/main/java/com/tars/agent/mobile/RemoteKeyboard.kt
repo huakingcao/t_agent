@@ -62,7 +62,7 @@ internal class RemoteKeyComposer(private val send:(Int,Boolean)->Unit) {
     Text("常用快捷键")
     listOf(Triple("开始菜单 Win",emptyList(),0xffeb),Triple("安全界面 Ctrl+Alt+Del",listOf(0xffe3,0xffe9),0xffff),Triple("复制 Ctrl+C",listOf(0xffe3),99),Triple("粘贴 Ctrl+V",listOf(0xffe3),118),
         Triple("全选 Ctrl+A",listOf(0xffe3),97),Triple("撤销 Ctrl+Z",listOf(0xffe3),122),
-        Triple("运行 Win+R",listOf(0xffeb),114),Triple("显示桌面 Win+D",listOf(0xffeb),100),
+        Triple("运行 Win+R",listOf(0xffeb),114),Triple("显示桌面 Win+D",listOf(0xffeb),100),Triple("锁屏 Win+L",listOf(0xffeb),108),
         Triple("切换窗口 Alt+Tab",listOf(0xffe9),0xff09),Triple("任务管理 Ctrl+Shift+Esc",listOf(0xffe3,0xffe1),0xff1b)
     ).forEach{(label,mods,code)->Action(label,Modifier.fillMaxWidth(),inputReady){onKey(code,mods);modifiers=emptyList()}}
 }

@@ -56,7 +56,7 @@ class WorkstationNavigationTest {
    val a=vm.selected.value!!;a.host.draft("new","KEEP_A_TASK_DRAFT")
    save("http://127.0.0.1:3147/")
    compose.waitUntil(5000){vm.remote.state.value.threads.any{it.optString("id")=="owned-navigation-B"}}
-   compose.onNodeWithText("电脑原始输入框").assertDoesNotExist()
+   compose.onNodeWithText("打开电脑桌面").assertDoesNotExist()
    compose.onNodeWithText("OWNED_HISTORY_A").assertDoesNotExist()
    assertEquals("KEEP_A_TASK_DRAFT",a.host.draft("new"));assertEquals("",vm.host.draft("new"));assertNull(vm.host.pending())
    tap("查看开发机任务")
@@ -69,7 +69,7 @@ class WorkstationNavigationTest {
    tap("确认移除电脑")
    compose.waitUntil(5000){vm.selected.value==null}
    tap("关闭")
-   compose.onNodeWithText("电脑原始输入框").assertDoesNotExist()
+   compose.onNodeWithText("打开电脑桌面").assertDoesNotExist()
    compose.onNodeWithText("OWNED_HISTORY_B").assertDoesNotExist()
    assertFalse(vm.registry.devices.value.any{it.id==b.record.id})
   }finally{

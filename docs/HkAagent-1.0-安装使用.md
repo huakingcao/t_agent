@@ -85,7 +85,7 @@ Expand-Archive -LiteralPath 'C:\Users\alice\Downloads\HkAagent-windows-x64.zip' 
 2. 打开私有网络设置，登录同一网络并允许 Android VPN；无需另装 Tailscale。
 3. 在工作台选择“管理电脑”，添加电脑名称、私有 HTTPS 地址和电脑显示的配对密钥。
 4. 工作台列出所有已保存电脑，点击任意电脑切换。添加第二台电脑不会覆盖第一台，退出或强制结束 App 后记录保留。
-5. 纯远程桌面选择这台电脑的“桌面”，无需从 Codex 对话进入。
+5. 选择这台电脑的“桌面”，直接点击电脑目标窗口或输入位置。打开“键盘”输入文字，点击“填入电脑当前焦点”；文字作用于当前窗口，包括编辑器、浏览器、终端。先选 Ctrl / Shift / Alt / Win，再点字母或功能键发送组合；常用快捷键包含 Win+L 锁屏。无需从 Codex 对话进入，历史页面“打开电脑桌面”同样打开整台电脑，不会替你激活 Codex。
 
 私有网络 GitHub 登录与电脑配对是两件事；电脑配对使用该电脑显示的密钥，不使用 GitHub 密码。手机本地 DeepSeek / GLM Key 与电脑 Codex Key 分开保存。
 

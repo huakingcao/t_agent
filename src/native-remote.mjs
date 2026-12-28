@@ -1,6 +1,7 @@
 import {FramebufferPacer} from './rfb-pacing.mjs';
 import {WindowsCapture} from './windows-capture.mjs';
 import {findX11Session} from './x11-session.mjs';
+import {sendRfbText} from './rfb-text.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import net from 'node:net';
@@ -10,7 +11,7 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {WebSocketServer,WebSocket} from 'ws';
 const run=promisify(execFile);
 export class NativeRemote {
-  constructor(config,codex,desktop){this.config=config;this.codex=codex;this.desktop=desktop;this.metrics={pacedUpdates:0};this.controllers=new Map();this.queue=Promise.resolve();this.generation=0;this.lease=null;this.child=null;this.wss=new WebSocketServer({noServer:true,maxPayload:4*1024*1024,perMessageDeflate:false});}
+  constructor(config,codex,desktop,{textSender=sendRfbText}={}){this.config=config;this.codex=codex;this.desktop=desktop;this.textSender=textSender;this.metrics={pacedUpdates:0};this.controllers=new Map();this.queue=Promise.resolve();this.generation=0;this.lease=null;this.child=null;this.wss=new WebSocketServer({noServer:true,maxPayload:4*1024*1024,perMessageDeflate:false});}
   async start(){
     if(this.ready)return this.ready;
     this.ready=this.boot().catch(e=>{this.ready=null;throw e;});return this.ready;
@@ -65,7 +66,9 @@ export class NativeRemote {
   check(key){if(!this.lease||this.lease.key!==key||Date.now()>this.lease.expiry)throw new Error('桌面连接已过期，请重新打开所选会话');return this.lease;}
   text({lease,text}){
     if(typeof text!=='string'||!text.length||text.length>10000)throw new Error('输入文本无效');
-    const operation=this.queue.then(async()=>{const target=this.check(lease);await this.desktop.call(process.platform==='win32'?'type':'paste',{text});this.check(lease);return {threadId:target.id,ok:true};});this.queue=operation.catch(()=>{});return operation;
+    // Send to the same capture's current keyboard focus. Never activate a window,
+    // touch the local clipboard, or assume an application's paste shortcut.
+    const operation=this.queue.then(async()=>{const target=this.check(lease);await this.textSender({port:this.port,password:this.password,text,current:()=>this.lease===target&&Date.now()<target.expiry});this.check(lease);return {threadId:target.id,ok:true};});this.queue=operation.catch(()=>{});return operation;
   }
   cancel({controllerId,seq,lease}){
     // Compatibility with a lease-only close; never let an old key close a newer lease.
