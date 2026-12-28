@@ -99,7 +99,7 @@ import org.json.JSONObject
     LaunchedEffect(fullscreen,controls,interaction,panel){if(fullscreen&&controls&&panel==null){delay(5000);controls=false}}
     LaunchedEffect(pending){val deadline=pending?.optLong("expiresAt") ?: return@LaunchedEffect
         while(true){remaining=((deadline-System.currentTimeMillis())/1000).toInt().coerceAtLeast(0);if(remaining==0){pending=null;break};delay(250)}}
-    BackHandler(panel!=null||fullscreen){if(panel!=null)panel=null else onFullscreen(false)}
+    BackHandler(panel!=null||fullscreen){if(panel!=null){panel=null;controls=false}else onFullscreen(false)}
     Box(Modifier.fillMaxSize().background(Color(0xFF141B26)).onSizeChanged{viewportSize=it;handleShift=androidx.compose.ui.geometry.Offset.Zero}){
         AndroidView(factory={DesktopViewport(it).also{view->viewport=view;view.bind(stream)
             view.onInteraction={if(controls){controls=false;interaction++}}}},
@@ -119,12 +119,13 @@ import org.json.JSONObject
         DesktopToolbar(controls&&panel==null,fullscreen,stream.inputReady,scroll,
             onFullscreen={onFullscreen(!fullscreen);interaction++},onFit={viewport?.fit();interaction++},
             onKeyboard={openPanel("keyboard")},onScroll={scroll=!scroll;interaction++},onQuality={openPanel("quality")},onResolution={openPanel("resolution")})
-        AwrSheet(panel!=null,{panel=null},retainContent=true){
+        AwrSheet(panel!=null,{panel=null;controls=false},retainContent=true){
             val activePanel=panel ?: retainedPanel
             key(activePanel){
             val panelScroll=rememberScrollState()
             LaunchedEffect(panel){if(panel!=null)panelScroll.scrollTo(0)}
-            Column(Modifier.fillMaxWidth().imePadding().verticalScroll(panelScroll).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Column(Modifier.fillMaxWidth().imePadding().padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(panelScroll),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 if(activePanel=="keyboard"){
                     Text("电脑原始输入",style=MaterialTheme.typography.titleLarge)
                     Text("先在远程画面点击目标输入位置，文字和按键将发送到电脑当前焦点。")
@@ -162,6 +163,7 @@ import org.json.JSONObject
                     Notice(error)
                     }
                 }
+            }
                 Action("返回桌面",Modifier.fillMaxWidth()){panel=null;controls=false}
             }
             }

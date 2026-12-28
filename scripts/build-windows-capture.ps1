@@ -47,6 +47,26 @@ foreach($key in @('L','R')){
  if([regex]::Matches($keymap,$pattern).Count -ne 1){throw 'Pinned Windows logo key mapping changed'}
  $keymap=[regex]::Replace($keymap,$pattern,'${1}1${2}')
 }
+# Windows does not reliably honor a synthesized Win+L as a secure desktop
+# transition. Handle only this chord with the documented interactive-session
+# API; all other keys still pass through the original native key mapper.
+$keyAnchor="  void keyEvent(rdr::U32 keysym, bool down, bool jap, bool unicode)"
+$keyIndex=$keymap.IndexOf($keyAnchor)
+if($keyIndex -lt 0){throw 'Pinned native key event entry changed'}
+$keyBrace=$keymap.IndexOf('{',$keyIndex)
+$lockChord=@'
+
+    if (keysym == XK_Super_L) hkaLogoLeft = down;
+    if (keysym == XK_Super_R) hkaLogoRight = down;
+    if ((keysym == 'l' || keysym == 'L') && (hkaLogoLeft || hkaLogoRight)) {
+      if (down) LockWorkStation();
+      return;
+    }
+'@
+$keymap=$keymap.Insert($keyBrace+1,$lockChord)
+$memberAnchor='  std::map<rdr::U32,rdr::U8> vkMap;'
+if(-not $keymap.Contains($memberAnchor)){throw 'Pinned native key mapper members changed'}
+$keymap=$keymap.Replace($memberAnchor,"  bool hkaLogoLeft = false;`r`n  bool hkaLogoRight = false;`r`n"+$memberAnchor)
 [IO.File]::WriteAllText($keymapPath,$keymap)
 
 # Limit the upstream password helper to this product's private INI and stdin.

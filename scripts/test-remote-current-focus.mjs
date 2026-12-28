@@ -67,7 +67,7 @@ try{
   const credentials=path.join(state,'android-credentials.json');await fs.writeFile(credentials,JSON.stringify({endpoint:'http://127.0.0.1:3107/',token:config.token}),{mode:0o600});
   const directory='/sdcard/Android/data/com.tars.agentremote/files';await android(['shell','mkdir','-p',directory]);await android(['push',credentials,directory+'/current-focus-credentials.json']);await fs.unlink(credentials);
   const result=await android(['shell','am','instrument','-w','-e','class','com.tars.agent.mobile.RemoteCurrentFocusTest,com.tars.agent.mobile.RemoteKeyboardTest','-e','ownedDesktopFixture',':95','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner']);
-  await fs.writeFile(path.join(state,'android.log'),result.stdout+result.stderr);assert.ok(result.stdout.includes('OK (3 tests)'),result.stdout);
+  await fs.writeFile(path.join(state,'android.log'),result.stdout+result.stderr);assert.ok(result.stdout.includes('OK (4 tests)'),result.stdout);
   await until(async()=>JSON.parse(await fs.readFile(output,'utf8')).text==='Android 当前焦点 123\nSecond line','Phone text must reach the actual editor');
   assert.equal(JSON.parse(await fs.readFile(output,'utf8')).clipboard,'OWNED_CLIPBOARD_UNCHANGED');
   await android(['pull',directory+'/current-focus-phone.png',path.join(state,'android.png')]);await android(['reverse','--remove','tcp:3107']);cases.push('actual phone touch selects editor','phone text button Unicode/newline','phone Win+L keyboard sequence');

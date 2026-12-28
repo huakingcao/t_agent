@@ -41,8 +41,10 @@ internal class RemoteKeyComposer(private val send:(Int,Boolean)->Unit) {
         listOf("Home" to 0xff50,"End" to 0xff57,"Insert" to 0xff63),
         listOf("PgUp" to 0xff55,"PgDn" to 0xff56,"PrtSc" to 0xff61),
         listOf("←" to 0xff51,"↑" to 0xff52,"↓" to 0xff54,"→" to 0xff53))
-    rows.flatMap{it}.chunked(if(fontScale>=1.4f)2 else 3).forEach{row->Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+    val specialColumns=if(fontScale>=1.4f)2 else 3
+    rows.flatMap{it}.chunked(specialColumns).forEach{row->Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(6.dp)){
         row.forEach{(label,code)->Action(label,Modifier.weight(1f).fillMaxHeight(),inputReady){press(code)}}
+        repeat(specialColumns-row.size){Spacer(Modifier.weight(1f))}
     }}
     // Fn is handled by physical keyboard firmware, not a portable remote keysym.
     Action(if(functions)"收起 Fn / F1–F12" else "Fn / F1–F12 功能键",Modifier.fillMaxWidth()){functions=!functions}
