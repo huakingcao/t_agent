@@ -4,6 +4,33 @@
 !macro customCheckAppRunning
 !macroend
 
+!macro customWelcomePage
+  !define MUI_WELCOMEPAGE_TITLE "安装 HkAagent"
+  !define MUI_WELCOMEPAGE_TEXT "安装向导将安装完整程序、配置开机服务并创建快捷方式。$\r$\n$\r$\n完成后在应用中登录私有网络并与手机配对。Windows 远程桌面无需安装 Codex。$\r$\n$\r$\n升级保留原配对和用户数据。安装需要一次管理员授权。"
+  !insertmacro MUI_PAGE_WELCOME
+!macroend
+
+!macro customPageAfterChangeDir
+  !define MUI_PAGE_CUSTOMFUNCTION_PRE HkPrepareInstallation
+!macroend
+
+!ifndef BUILD_UNINSTALLER
+Function HkPrepareInstallation
+  ; Legacy ZIP has no registered uninstaller. Stop its verified owned services
+  ; before extraction, with the new owner-preserving wrapper staged separately.
+  ${If} ${FileExists} "$INSTDIR\resources\tars-install\windows-services.ps1"
+    InitPluginsDir
+    File /oname=$PLUGINSDIR\hkaagent-setup.ps1 "${BUILD_RESOURCES_DIR}\..\install\windows-setup.ps1"
+    nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\hkaagent-setup.ps1" -Action Uninstall -InstallDirectory "$INSTDIR"'
+    Pop $0
+    ${If} $0 != 0
+      MessageBox MB_ICONSTOP|MB_OK "无法安全停止原安装，升级未开始。请查看安装详情后重试。"
+      Abort "Unable to prepare the existing HkAagent installation ($0)"
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+!endif
+
 !macro customInit
   ; Old ZIP installations have SCM identity but no Builder uninstall registry.
   ; Keep their protected location so the checked service owner stays unchanged.

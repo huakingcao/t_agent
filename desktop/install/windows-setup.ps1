@@ -43,7 +43,7 @@ try {
   $arguments.InteractiveUser=$sid.Translate([Security.Principal.NTAccount]).Value
   $arguments.UserStateDirectory=$record.state
  }
- & (Join-Path $PSScriptRoot 'windows-services.ps1') @arguments
+ & (Join-Path $installation 'resources/tars-install/windows-services.ps1') @arguments
  if($Action -eq 'Uninstall'){
   $executable=Join-Path $installation 'tars-agent-desktop.exe'
   foreach($process in @(Get-CimInstance Win32_Process -Filter "Name='tars-agent-desktop.exe'" | Where-Object {$_.ExecutablePath -eq $executable})){
