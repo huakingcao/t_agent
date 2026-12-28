@@ -1,5 +1,7 @@
 # HkAagent
 
+1.0 重构与可用性修复仍在验收；新版包含多电脑直达、完整组合键、独立画质/分辨率入口和未登录系统桌面服务。新安装流程见 [HkAagent 1.0 安装使用](docs/HkAagent-1.0-安装使用.md)，当前正式发布仍为下述 0.4.0。
+
 HkAagent 0.4.0 提供三个独立模块：操作开发机上的原 Codex 任务与历史、原生远程桌面、使用手机独立 DeepSeek/GLM 配置运行本地 agent。电脑任务在所选电脑执行；本地 agent 在 Android 执行，模型请求发往相应官方 API。保留已有电脑聊天、模型配置和 skills。
 
 [下载安装包](https://github.com/huakingcao/t_agent/releases/tag/v0.4.0) · [Windows / Ubuntu / Android 安装与使用](INSTALLATION_README.md) · [架构](docs/new-client-architecture.md) · [可行性](docs/new-client-feasibility.md) · [0.4.0验收](docs/acceptance-0.4.0.md)

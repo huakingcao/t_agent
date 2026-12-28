@@ -39,7 +39,7 @@ export class NativeRemote {
     // Small changes must not trigger idle naps or load-based extra sleeps.
     // Keep normal polling bounded at 20 ms and retain the idle screen-blank throttle.
     const child=spawn('x11vnc',['-display',this.config.desktopDisplay,'-auth',this.config.desktopXauthority||process.env.XAUTHORITY||path.join(process.env.HOME,'.Xauthority'),'-forever','-shared','-localhost','-rfbport',String(this.port),'-rfbauth',auth,'-quiet','-wait','20','-defer','20','-nonap','-nowait_bog'],{stdio:this.config.unattendedCapture?['ignore','ignore','inherit']:'ignore'});
-    this.child=child;let failure=null;child.on('error',e=>failure=e);child.on('exit',()=>{failure=new Error('本机 VNC 服务已停止');this.ready=null;this.invalidate();});
+    this.child=child;let failure=null;child.on('error',e=>failure=e);child.on('exit',()=>{failure=new Error('本机 VNC 服务已停止');if(this.child===child){this.child=null;this.ready=null;this.invalidate();}});
     for(let n=0;n<60;n++){if(failure)throw failure;try{await new Promise((resolve,reject)=>{const socket=net.connect(this.port,'127.0.0.1');socket.once('connect',()=>{socket.destroy();resolve();});socket.once('error',reject);});return;}catch{await new Promise(r=>setTimeout(r,100));}}
     child.kill();throw new Error('本机 VNC 服务启动超时');
   }

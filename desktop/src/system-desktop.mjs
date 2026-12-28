@@ -48,7 +48,7 @@ if(role==='provision'){
  const {ServiceManager}=await import(pathToFileURL(path.join(runtime.root,'src/service-control.mjs')));
  const captureReady=()=>new Promise(resolve=>{const socket=net.connect(5905,'127.0.0.1');let done=false;const finish=ok=>{if(done)return;done=true;socket.destroy();resolve(ok)};socket.setTimeout(1500,()=>finish(false));socket.once('connect',()=>finish(true));socket.once('error',()=>finish(false))});
  const recovery=new ServiceManager(state,{probe:async()=>({ok:process.platform==='linux'&&!remote.child||await captureReady(),systemDesktop:true}),restart:async()=>{
-  remote.invalidate();remote.child?.kill();remote.ready=null;
+  remote.invalidate();const previous=remote.child;remote.child=null;previous?.kill();remote.ready=null;
   if(process.platform==='win32')await promisify(execFile)('powershell.exe',['-NoProfile','-NonInteractive','-Command',"Restart-Service -Name TarsAgentCapture -ErrorAction Stop"],{windowsHide:true,timeout:30000});
  }});await recovery.init();
  let recovering=false;const watchdog=setInterval(async()=>{if(recovering)return;recovering=true;try{await recovery.tick()}catch{console.error('System desktop recovery check failed')}finally{recovering=false}},5000);watchdog.unref();
