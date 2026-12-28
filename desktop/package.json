@@ -8,7 +8,8 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/*.test.mjs",
-    "pack:prototype": "node ../scripts/stage-desktop-fonts.mjs && electron-builder --dir --publish never"
+    "pack:prototype": "node ../scripts/stage-desktop-fonts.mjs && electron-builder --dir --publish never",
+    "pack:windows": "node ../scripts/stage-desktop-fonts.mjs && electron-builder --win nsis --x64 --publish never"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -46,6 +47,18 @@
           ]
         }
       ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "HkAagent",
+      "deleteAppDataOnUninstall": false,
+      "installerLanguages": ["zh_CN", "en_US"],
+      "include": "build/installer.nsh",
+      "artifactName": "HkAagent-${version}-windows-x64-Setup.${ext}"
     },
     "win": {
       "target": "nsis",

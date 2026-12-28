@@ -46,20 +46,20 @@ sudo env ELECTRON_RUN_AS_NODE=1 "$installation/tars-agent-desktop" \
 
 ## Windows：首次安装，仅远程桌面
 
-支持 x64 Windows。电脑包是完整目录，不能只复制 EXE。首次以日常工作用户登录，记录 `whoami` 和 `$env:USERPROFILE`。在管理员 PowerShell 将正式 ZIP 解压到新的受保护目录，并注册一次系统服务。
+支持 x64 Windows。1.0 的正式用户入口是 **`HkAagent-1.0.0-windows-x64-Setup.exe` 安装向导**，无需解压 ZIP、安装 Node/Python、打开 PowerShell或手写账号/路径。安装器正在追加真实 Windows 验收；未发布前不要将旧 ZIP 当作此安装器。
 
-```powershell
-$installation='C:\Program Files\HkAagent'
-Expand-Archive -LiteralPath 'C:\Users\alice\Downloads\HkAagent-windows-x64.zip' `
-  -DestinationPath $installation
+1. 用日常工作账号登录 Windows，下载同版本 `Setup.exe`，双击打开。
+2. Windows 询问是否允许修改设备时，确认管理员授权；这是注册开机服务所需的一次授权，不收集或保存管理员密码。
+3. 按向导选择“安装”。安装器自动识别当前桌面账号，将完整程序安装到受保护的 Program Files，注册系统服务和该账号的登录任务，创建桌面与开始菜单快捷方式。
+4. 安装完成打开 **HkAagent**。在“私有组网”启动内嵌核心，点击网络登录并在浏览器授权本电脑，启用私有 HTTPS。
+5. 在“桌面服务”显示或复制配对密钥；在 Android 添加这台电脑的名称、HTTPS 地址和配对密钥。
+6. 重启电脑验证：无需先在电脑登录，手机可以连接登录画面；登录后可操作完整桌面。Windows 仅远程桌面无需安装 Codex 或配置模型 Key。
 
-& "$installation\resources\tars-install\windows-services.ps1" `
-  -Action Install -InstallDirectory $installation `
-  -InteractiveUser 'MYPC\alice' `
-  -UserStateDirectory 'C:\Users\alice\AppData\Roaming\Tars Agent\workstation'
-```
+首次网络授权需要网络服务本身的账号登录，不等于安装器管理员授权。若 Windows 报未识别的应用，核对 GitHub 发布来源和 SHA256；未签名安装器不应被描述为已取得 Windows 发布者信任。公司管理策略阻止运行时需要管理员处理。
 
-将 `MYPC\alice` 和用户目录替换为实际工作账号。已有版本继续使用原安装位置与用户状态目录，不另建身份。Windows 安装器校验受保护目录与捕获组件，注册：
+安装时若没有唯一可识别的桌面账号，向导会报失败；使用日常工作账号的 Windows 桌面重新运行，不使用无人登录的远程命令首次安装。失败详情在向导的安装详情区域，不显示配对或模型密钥。
+
+升级保持原安装路径与服务所属账号，保留原用户状态目录，不另建身份。Windows 安装器校验受保护目录与捕获组件，注册：
 
 | 名称 | 用途 | 启动时机 |
 | --- | --- | --- |
@@ -71,13 +71,7 @@ Expand-Archive -LiteralPath 'C:\Users\alice\Downloads\HkAagent-windows-x64.zip' 
 
 安装器启用服务发送安全注意序列所需的 Windows `SoftwareSASGeneration` 策略，并记录原值；卸载只在当前值仍匹配本应用设置时恢复原值。它不使用自动登录。
 
-在普通工作用户 PowerShell 打开电脑应用：
-
-```powershell
-& 'C:\Program Files\HkAagent\tars-agent-desktop.exe'
-```
-
-按 Ubuntu 相同的“私有组网 → 网络登录 → 私有 HTTPS → 桌面服务配对密钥”流程连接手机。关闭图形界面不会关闭系统网络与登录桌面服务。
+日常使用通过桌面或开始菜单的 **HkAagent** 快捷方式打开。关闭图形界面不会关闭系统网络与登录桌面服务。卸载通过 Windows“设置 → 应用 → 已安装的应用 → HkAagent → 卸载”，停止本应用服务并移除程序，保留配对与用户数据供重新安装恢复；不会删除 Codex 历史。
 
 ## Android：首次连接与多电脑切换
 

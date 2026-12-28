@@ -88,6 +88,16 @@ jobs:
           name: windows-desktop-packaged-acceptance
           path: desktop/dist/win-unpacked
           retention-days: 3
+      - name: Build graphical Windows installer
+        if: runner.os == 'Windows'
+        run: npm run pack:windows --prefix desktop
+      - name: Preserve graphical Windows installer for actual acceptance
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-graphical-installer-acceptance
+          path: desktop/dist/*-Setup.exe
+          retention-days: 3
       - name: Verify Linux service unit grammar
         if: runner.os == 'Linux'
         run: node scripts/test-desktop-service-plan.mjs

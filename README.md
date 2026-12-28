@@ -8,7 +8,7 @@ HkAagent 0.4.0 提供三个独立模块：操作开发机上的原 Codex 任务�
 
 ## 安装
 
-Android 安装签名 APK；Ubuntu/Windows 下载同版本电脑包，按安装指南注册服务，再正常打开 HkAagent。三端包含独立网络核心，无需另装 Tailscale；首次需要登录同一私有网络、授权新设备和系统 VPN/管理员安装权限。仅远程桌面无需安装 Codex；Ubuntu 开发机任务需要安装并登录兼容的 Codex 桌面、配置本机工具接口。Windows 可只提供远程桌面。Ubuntu 远程操作使用 Xorg，并需 x11vnc、xdotool、wmctrl、xclip、python3-tk。
+Android 安装签名 APK；Ubuntu 下载同版本电脑包，按安装指南注册服务；Windows 1.0 使用窗口式 Setup.exe 自动安装和注册，通过快捷方式打开 HkAagent（1.0 安装器仍在验收，旧 0.4.0 ZIP 不具有该流程）。三端包含独立网络核心，无需另装 Tailscale；首次需要登录同一私有网络、授权新设备和系统 VPN/管理员安装权限。仅远程桌面无需安装 Codex；Ubuntu 开发机任务需要安装并登录兼容的 Codex 桌面、配置本机工具接口。Windows 可只提供远程桌面。Ubuntu 远程操作使用 Xorg，并需 x11vnc、xdotool、wmctrl、xclip、python3-tk。
 
 手机可保存多台电脑并切换。将每台电脑自己的 HTTPS 地址与工作台配对密钥填入手机；仅 Ubuntu 开发机任务需另配置允许的目录和 Codex 上下文。新电脑使用自己的身份和模型/工具认证，不能仅复制代码就继承其他电脑的登录凭据；旧电脑任务仍保留，可切回查看。
 
