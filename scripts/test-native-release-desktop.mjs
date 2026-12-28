@@ -58,7 +58,7 @@ if changes<10000:raise RuntimeError('Direct touch did not change the actual remo
 print('Actual remote target changed after signed-client touch:',changes)
 `]);
 console.log(pixelResult.stdout.trim());
-await click('展开桌面工具');await click('桌面键盘');await find('电脑原始输入');await shot('signed-fullscreen-keyboard');await scrollClick('返回桌面');await find('展开桌面工具');await click('展开桌面工具');await click('退出全屏');await find('连接与设置');console.log('Exact signed release direct touch changed the isolated remote target; fullscreen enter/exit passed.');
+await click('展开桌面工具');await click('桌面键盘');await find('电脑原始输入');await shot('signed-fullscreen-keyboard');await scrollClick('收起面板');await find('展开桌面工具');await click('展开桌面工具');await click('退出全屏');await find('连接与设置');console.log('Exact signed release direct touch changed the isolated remote target; fullscreen enter/exit passed.');
 
 const sourceCommit=(await run('git',['rev-parse','HEAD'])).stdout.trim();
 await fs.writeFile(output+'/result.json',JSON.stringify({apkSha256:expected,sourceCommit,device,desktop:metadata.display,webViewDisabled:true,actualRemoteTargetChanged:true,fullscreenEnterExit:true,scrollableCompleteKeyboard:true,scope:'Exact shrunk signed native client through trusted HTTPS and shaped loopback proxy; embedded VPN and platform cold boot remain separate gates'},null,2)+'\n');

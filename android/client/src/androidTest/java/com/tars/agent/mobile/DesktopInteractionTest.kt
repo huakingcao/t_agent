@@ -123,7 +123,7 @@ class DesktopInteractionTest {
             compose.onNodeWithContentDescription("桌面键盘").performClick()
             compose.onNodeWithText("电脑原始输入").assertIsDisplayed()
             compose.activityRule.scenario.onActivity{assertEquals(1,WindowInspector.getGlobalWindowViews().size)}
-            compose.onNodeWithText("返回桌面").performClick()
+            compose.onNodeWithText("收起面板").performClick()
             compose.waitUntil(3000){compose.onAllNodesWithText("电脑原始输入").fetchSemanticsNodes().isEmpty()}
             delay(250)
             val shot=instrumentation.uiAutomation.takeScreenshot()!!

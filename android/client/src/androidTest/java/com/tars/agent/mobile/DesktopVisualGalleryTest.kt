@@ -95,7 +95,7 @@ class DesktopVisualGalleryTest {
    tap(button("桌面分辨率设置"),true)
    compose.waitUntil(10000){compose.onAllNodes(hasText("工作机驱动未提供可切换的显示模式。") or hasText("显示器：",substring=true)).fetchSemanticsNodes().isNotEmpty()}
    shot("display-modes")
-   tap(button("返回桌面"));expand()
+   tap(button("收起面板"));expand()
    tap(icon("桌面键盘"));compose.onNodeWithText("电脑原始输入").assertIsDisplayed();shot("keyboard")
    tap(hasText("输入电脑文字"),true);
    compose.waitUntil(5000){compose.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime())==true}
@@ -103,10 +103,10 @@ class DesktopVisualGalleryTest {
    shot("keyboard-ime")
    instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
    compose.waitUntil(5000){compose.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime())!=true}
-   tap(button("返回桌面"));expand();tap(icon("画质与分辨率"))
-   tap(button("返回桌面"));expand();tap(icon("桌面键盘"))
+   tap(button("收起面板"));expand();tap(icon("画质与分辨率"))
+   tap(button("收起面板"));expand();tap(icon("桌面键盘"))
    compose.onNodeWithText("OWNED_UNSENT_KEYBOARD_DRAFT").assertExists()
-   tap(button("返回桌面"));expand();tap(icon("退出全屏"));shot("windowed")
+   tap(button("收起面板"));expand();tap(icon("退出全屏"));shot("windowed")
    assertEquals("Fullscreen and keyboard changed the computer lease",lease,stream.state.value.lease)
   }catch(error:Throwable){
    // Disposal can itself fail after a composition error. Keep the triggering

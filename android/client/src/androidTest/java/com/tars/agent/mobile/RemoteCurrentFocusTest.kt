@@ -59,7 +59,7 @@ class RemoteCurrentFocusTest {
             delay(1000)
             assertNull(stream.state.value.error)
             assertEquals(lease,stream.state.value.lease)
-            compose.onNodeWithText("返回桌面").assertIsDisplayed().performTouchInput{click()}
+            compose.onNodeWithText("收起面板").assertIsDisplayed().performTouchInput{click()}
             val shot=instrumentation.uiAutomation.takeScreenshot()!!
             File(context.getExternalFilesDir(null),"current-focus-phone.png").outputStream().use{shot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};shot.recycle()
         }finally{compose.activityRule.scenario.onActivity{it.setContent{}};stream.close();scope.cancel();file.delete()}

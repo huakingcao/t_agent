@@ -165,7 +165,7 @@ class NativeVideoInteractionTest {
             compose.onNodeWithContentDescription("桌面键盘").performClick()
             compose.onNodeWithText("电脑原始输入").assertExists()
             assertEquals("Native sheet must stay in the same Activity window",1,android.view.inspector.WindowInspector.getGlobalWindowViews().size)
-            compose.onNodeWithText("返回桌面").performClick();compose.waitForIdle();delay(350)
+            compose.onNodeWithText("收起面板").performClick();compose.waitForIdle();delay(350)
             val lease=stream.state.value.lease
             assertNotNull(lease);assertEquals(sourceWidth,stream.state.value.width);assertEquals(sourceHeight,stream.state.value.height)
             val sample=point(450,380)

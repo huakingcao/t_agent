@@ -99,7 +99,7 @@ class NativeVideoPerformanceTest {
             android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText()}
         suspend fun cycle(){tap("展开桌面工具");visible("桌面键盘");delay(220);tap("桌面键盘");visible("电脑原始输入");delay(400)
             assertEquals(1,android.view.inspector.WindowInspector.getGlobalWindowViews().size)
-            scrollTo("返回桌面");tap("返回桌面");gone("电脑原始输入");delay(220)
+            scrollTo("收起面板");tap("收起面板");gone("电脑原始输入");delay(220)
         }
         try {
             scenario.onActivity{it.setContent{AgentTheme{DesktopScreen(stream,true,{})}}}

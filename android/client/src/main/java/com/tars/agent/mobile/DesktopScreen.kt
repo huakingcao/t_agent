@@ -124,7 +124,17 @@ import org.json.JSONObject
             key(activePanel){
             val panelScroll=rememberScrollState()
             LaunchedEffect(panel){if(panel!=null)panelScroll.scrollTo(0)}
-            Column(Modifier.fillMaxWidth().imePadding().padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            BoxWithConstraints(Modifier.fillMaxWidth().imePadding()){
+            // Landscape IMEs can leave less than 100 dp. Keep editing, sending
+            // and dismissal in one row instead of squeezing the footer glyphs.
+            if(activePanel=="keyboard"&&maxHeight<180.dp){
+                Row(Modifier.fillMaxWidth().padding(horizontal=24.dp,vertical=8.dp),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
+                    OutlinedTextField(keyboardText,{keyboardText=it},Modifier.weight(1f),label={Text("输入电脑文字")},maxLines=1)
+                    Action("填入电脑当前焦点",Modifier.width(180.dp),keyboardText.isNotBlank()&&stream.inputReady){stream.paste(keyboardText)}
+                    Action("收起面板",Modifier.width(120.dp)){panel=null;controls=false}
+                }
+            }else{
+            Column(Modifier.fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
             Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(panelScroll),verticalArrangement=Arrangement.spacedBy(12.dp)){
                 if(activePanel=="keyboard"){
                     Text("电脑原始输入",style=MaterialTheme.typography.titleLarge)
@@ -164,7 +174,9 @@ import org.json.JSONObject
                     }
                 }
             }
-                Action("返回桌面",Modifier.fillMaxWidth()){panel=null;controls=false}
+                Action("收起面板",Modifier.fillMaxWidth()){panel=null;controls=false}
+            }
+            }
             }
             }
         }
