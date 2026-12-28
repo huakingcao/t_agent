@@ -1,6 +1,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+/** A setuid Xorg retains the real greeter/user identity in kernel process metadata. */
+export function x11SessionUid(owner,status){
+ const fields=typeof status==='string'?status.match(/^Uid:\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*$/m):null;
+ if(owner!==0||!fields||Number(fields[2])!==owner)return owner;
+ const real=Number(fields[1]);
+ return Number.isSafeInteger(real)&&real>=0?real:owner;
+}
+
 export function authorityDisplays(data){
  const displays=new Set();let offset=0;
  while(offset<data.length){
@@ -32,18 +40,20 @@ export async function findX11Session({proc='/proc',sockets='/tmp/.X11-unix',uid=
  for(const id of ids){
   try{
    const owner=(await fs.stat(path.join(proc,id))).uid;
-   if(uid!==null&&owner!==uid)continue;
    const args=(await fs.readFile(path.join(proc,id,'cmdline'),'utf8')).split('\0').filter(Boolean);
    if(!['Xorg','X','Xorg.bin'].includes(path.basename(args[0]||'')))continue;
+   const status=owner===0?await fs.readFile(path.join(proc,id,'status'),'utf8').catch(error=>{if(error.code==='ENOENT')return null;throw error}):null;
+   const sessionUid=x11SessionUid(owner,status);
+   if(uid!==null&&sessionUid!==uid)continue;
    const explicit=args.find(arg=>/^:\d+$/.test(arg)),index=args.indexOf('-auth'),authority=args[index+1];
    if(index<0||!path.isAbsolute(authority||''))continue;
    const stat=await fs.stat(authority);
-   if(!stat.isFile()||stat.size>1024*1024||(stat.mode&0o022)||![0,owner].includes(stat.uid))continue;
+   if(!stat.isFile()||stat.size>1024*1024||(stat.mode&0o022)||![0,sessionUid].includes(stat.uid))continue;
    let displays=explicit?[explicit]:args.includes('-displayfd')?authorityDisplays(await fs.readFile(authority)):[];
    // GDM creates valid cookies with an empty display field before -displayfd
    // selects the number. Resolve only listening sockets owned by this Xorg.
    if(!explicit&&args.includes('-displayfd')&&!displays.length)displays=await ownedListeningDisplays(path.join(proc,id));
-   for(const display of displays){try{const socket=await fs.stat(path.join(sockets,'X'+display.slice(1)));if(socket.isSocket())sessions.push({display,xauthority:authority,uid:owner,pid:Number(id),vt:args.find(arg=>/^vt\d+$/.test(arg))?.slice(2)})}catch(error){if(error.code!=='ENOENT')throw error}}
+   for(const display of displays){try{const socket=await fs.stat(path.join(sockets,'X'+display.slice(1)));if(socket.isSocket())sessions.push({display,xauthority:authority,uid:sessionUid,pid:Number(id),vt:args.find(arg=>/^vt\d+$/.test(arg))?.slice(2)})}catch(error){if(error.code!=='ENOENT')throw error}}
   }catch(error){if(!['ENOENT','EACCES','EPERM','ENOTDIR'].includes(error.code))throw error}
  }
  const foreground=await fs.readFile(activeTty,'utf8').then(value=>value.trim().match(/^tty(\d+)$/)?.[1],()=>null);

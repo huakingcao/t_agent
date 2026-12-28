@@ -4,7 +4,14 @@ import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {findX11Session,authorityDisplays} from '../src/x11-session.mjs';
+import {findX11Session,authorityDisplays,x11SessionUid} from '../src/x11-session.mjs';
+test('setuid Xorg uses only the kernel real UID matching its root effective owner',()=>{
+ assert.equal(x11SessionUid(0,'Name:\tXorg\nUid:\t115\t0\t0\t0\n'),115);
+ assert.equal(x11SessionUid(1000,'Uid:\t115\t0\t0\t0\n'),1000);
+ assert.equal(x11SessionUid(0,'Uid:\t115\t1000\t0\t0\n'),0);
+ assert.equal(x11SessionUid(0,'Uid:\t115\n'),0);
+ assert.equal(x11SessionUid(0,null),0);
+});
 test('GDM displayfd uses the display number in its bounded Xauthority record',()=>{
  const fields=['hostname','0','MIT-MAGIC-COOKIE-1',Buffer.alloc(16)];const parts=[Buffer.from([0,0])];for(const field of fields){const data=Buffer.from(field),size=Buffer.alloc(2);size.writeUInt16BE(data.length);parts.push(size,data)}
  const data=Buffer.concat(parts);assert.deepEqual(authorityDisplays(data),[':0']);assert.deepEqual(authorityDisplays(data.subarray(0,5)),[]);
