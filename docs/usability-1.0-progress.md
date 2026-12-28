@@ -112,3 +112,5 @@ Ubuntu GNOME Xorg 的真正锁屏专项先失败：自有VM缺少gjs，org.gnome
 Windows 原生媒体诊断使用真实有限权限用户任务、实际配置加载均能正常启动，前一失败不能归因已证实。保持产品源码/测试门槛不变重新打开新租约后，两轮真实 Android→Windows 内嵌VPN媒体分别62.895秒、71.648秒全部通过；第一轮清晰27.4/均衡25/省流11.2FPS，变化729像素。失败仍保存，不宣称根因消除。Ubuntu/Windows生产runtime与23d3236精确包比较仅新增安装器脚本/打包配置；运行服务/输入/媒体源码完全一致。下一阻断项为最终窗口式安装器实际验收、签名在线任务、清理与产物发布。
 
 当前正式签名 cdc17f2 APK再次通过无WebView新启动，并在真实443HTTPS使用手机UI完成配对、历史读取、从允许目录读取开发机模型、创建专用原Codex任务和实际读回SIGNED_NATIVE_RELEASE_OK。对应日志cdc17f2-signed-real-online/task.log；专用测试对话01a2bcdb-39e7-70f0-87a4-a7f809b3dc25待最终清理。Windows窗口安装追加准备页停旧ZIP服务与欢迎页；最终安装器CI/实际GUI验收仍在进行，任务未交付。
+
+Windows图形安装器eb3349d完整CI52304170727双平台成功并产生354423303字节原始安装器artifact；它不是最新安装器。当前新增欢迎/旧ZIP预停止/详情代码在Builder提前include顺序中缺LogicLib定义，实际打包失败，已显式声明并做安装/卸载NSIS编译通过。预打包workflow首轮相对afterPack路径错误已修复；失败保留。最终候选278c15d的图形CI52308129785进行中，复用eb3349d已成功CI的runtime且独立核对src/media/public/config/desktop源码完全未变，覆盖安装脚本后生成最终Setup。Windows GUI实际按钮验收夹具已在自有VM有限交互会话准备，不以静默命令替代。
