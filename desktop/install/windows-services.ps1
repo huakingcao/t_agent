@@ -142,7 +142,15 @@ $ownerSid=$owner.Translate([Security.Principal.SecurityIdentifier]).Value
 foreach($ownedTask in @($task,$desktopTask)){
  if($ownedTask){
   $existingUser=$ownedTask.Principal.UserId
-  if($existingUser -ne $ownerSid -and $existingUser -ne $InteractiveUser){throw 'Existing product task belongs to a different interactive owner'}
+  if($existingUser -ne $ownerSid){
+   # Task Scheduler may retain a short account name while the installer resolves
+   # DOMAIN\user. Compare the actual SID, never rename/recreate another owner.
+   try{
+    $existingAccount=New-Object Security.Principal.NTAccount($existingUser)
+    $existingSid=$existingAccount.Translate([Security.Principal.SecurityIdentifier]).Value
+   }catch{throw 'Existing product task owner cannot be resolved'}
+   if($existingSid -ne $ownerSid){throw 'Existing product task belongs to a different interactive owner'}
+  }
  }
 }
 $manifest=Get-Content (Join-Path $runtime 'manifest.json') -Raw|ConvertFrom-Json
