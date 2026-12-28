@@ -26,6 +26,8 @@ object Awr {
     val accent = Color(0xFF527A82)
     val muted = Color(0xFF637287)
     val shape = RoundedCornerShape(22.dp)
+    // The dimmed background gives animated sheets contrast without a moving GPU shadow.
+    val sheetElevation = 0.dp
 }
 @Composable fun AgentTheme(content: @Composable () -> Unit) {
     val context=LocalContext.current
@@ -85,7 +87,7 @@ internal fun readableError(message:String):String = when {
             Box(Modifier.fillMaxSize().drawBehind{drawRect(Color.Black.copy(alpha=shade.value))}.semantics {contentDescription="关闭操作面板"}.clickable(onClick=onDismiss))
             Surface(modifier=Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max=maxHeight*0.9f)
                 .imePadding().navigationBarsPadding().animateEnterExit(enter=slideInVertically(spring(dampingRatio=0.9f,stiffness=500f)){it},exit=slideOutVertically(tween(180)){it}),
-                color=Awr.surface,shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),shadowElevation=2.dp){
+                color=Awr.surface,shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),shadowElevation=Awr.sheetElevation){
                 content()
             }
         }
@@ -105,7 +107,7 @@ internal fun readableError(message:String):String = when {
             .onSizeChanged{sheetHeight=it.height}.graphicsLayer{
                 translationY=offset.value*sheetHeight
                 alpha=if(motion.currentState||motion.targetState)1f else 0f
-            },color=Awr.surface,shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),shadowElevation=2.dp){content()}
+            },color=Awr.surface,shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),shadowElevation=Awr.sheetElevation){content()}
     }
 }
 
