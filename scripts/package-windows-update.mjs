@@ -14,7 +14,7 @@ const item=await fs.lstat(setup);
 if(!item.isFile()||item.isSymbolicLink()||item.size<1||item.size>1024*1024*1024||!setup.endsWith('-Setup.exe')||!output.endsWith('.zip'))throw new Error('Invalid Windows update package paths');
 await fs.mkdir(path.dirname(output),{recursive:true});
 const temporary=await fs.mkdtemp(path.join(os.tmpdir(),'hkaagent-update-package-'));
-const seven=process.env.TARS_7ZIP||(process.platform==='win32'?'C:\\Program Files\\7-Zip\\7z.exe':'7z');
+const seven=process.env.TARS_7ZIP||(process.platform==='win32'?'C:\Program Files\7-Zip\7z.exe':'7z');
 const command=async(args,cwd=temporary)=>run(seven,args,{cwd,timeout:600000,maxBuffer:1024*1024});
 try{
  const unpack=path.join(temporary,'setup'),runtime=path.join(temporary,'runtime');
