@@ -23,3 +23,18 @@ test('live Xorg discovery ignores stale sockets and other processes and uses act
   await fs.chmod(authority,0o666);await assert.rejects(findX11Session({proc,sockets}),/尚未就绪/);
  }finally{await new Promise(resolve=>server.close(resolve));await fs.rm(root,{recursive:true,force:true})}
 });
+
+test('GDM empty authority display is resolved from its own listening socket, never another server',{skip:process.platform!=='linux'},async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'hkaagent-displayfd-')),proc=path.join(root,'proc'),sockets=path.join(root,'sockets'),unixSockets=path.join(root,'unix');const server=net.createServer();
+ try{
+  await fs.mkdir(path.join(proc,'7','fd'),{recursive:true});await fs.mkdir(sockets);
+  const fields=['hostname','','MIT-MAGIC-COOKIE-1',Buffer.alloc(16)],parts=[Buffer.from([0,0])];for(const field of fields){const data=Buffer.from(field),size=Buffer.alloc(2);size.writeUInt16BE(data.length);parts.push(size,data)}
+  const authority=path.join(root,'gdm-auth');await fs.writeFile(authority,Buffer.concat(parts),{mode:0o600});
+  await fs.writeFile(path.join(proc,'7','cmdline'),['/usr/lib/xorg/Xorg','vt1','-displayfd','3','-auth',authority].join('\0')+'\0');await fs.symlink('socket:[42]',path.join(proc,'7','fd','3'));
+  await new Promise(resolve=>server.listen(path.join(sockets,'X0'),resolve));
+  await fs.writeFile(unixSockets,`Num Ref Protocol Flags Type St Inode Path\n1: 2 0 00010000 0001 01 42 @${sockets}/X0\n2: 2 0 00010000 0001 01 99 ${sockets}/X1\n`);
+  const session=await findX11Session({proc,sockets,unixSockets,uid:process.getuid()});assert.equal(session.display,':0');assert.equal(session.pid,7);assert.equal(session.xauthority,authority);
+  await fs.writeFile(unixSockets,`1: 2 0 00000000 0001 03 42 ${sockets}/X0\n2: 2 0 00010000 0001 01 99 ${sockets}/X0\n`);
+  await assert.rejects(findX11Session({proc,sockets,unixSockets}),/尚未就绪/);
+ }finally{await new Promise(resolve=>server.close(resolve));await fs.rm(root,{recursive:true,force:true})}
+});

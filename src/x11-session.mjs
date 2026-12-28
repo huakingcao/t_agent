@@ -12,9 +12,23 @@ export function authorityDisplays(data){
 }
 
 /** Discover the live local Xorg identity, including the display manager's greeter. */
-export async function findX11Session({proc='/proc',sockets='/tmp/.X11-unix',uid=null,activeTty='/sys/class/tty/tty0/active'}={}){
+export async function findX11Session({proc='/proc',sockets='/tmp/.X11-unix',uid=null,unixSockets=path.join(proc,'net/unix'),activeTty='/sys/class/tty/tty0/active'}={}){
  const ids=(await fs.readdir(proc)).filter(id=>/^\d+$/.test(id));
- const sessions=[];
+ const sessions=[];let unixEntries=null;
+ async function ownedListeningDisplays(directory){
+  const inodes=new Set();
+  for(const fd of await fs.readdir(path.join(directory,'fd'))){
+   try{const match=(await fs.readlink(path.join(directory,'fd',fd))).match(/^socket:\[(\d+)\]$/);if(match)inodes.add(match[1])}catch(error){if(!['ENOENT','EACCES','EPERM'].includes(error.code))throw error}
+  }
+  if(unixEntries===null)unixEntries=(await fs.readFile(unixSockets,'utf8')).split('\n');
+  const displays=new Set();
+  for(const line of unixEntries){
+   const fields=line.trim().split(/\s+/);if(fields.length<8||!(Number.parseInt(fields[3],16)&0x10000)||!inodes.has(fields[6]))continue;
+   const address=fields[7].replace(/^@/,'');const prefix=sockets+'/X';
+   if(address.startsWith(prefix)&&/^\d+$/.test(address.slice(prefix.length)))displays.add(':'+address.slice(prefix.length));
+  }
+  return [...displays];
+ }
  for(const id of ids){
   try{
    const owner=(await fs.stat(path.join(proc,id))).uid;
@@ -25,7 +39,10 @@ export async function findX11Session({proc='/proc',sockets='/tmp/.X11-unix',uid=
    if(index<0||!path.isAbsolute(authority||''))continue;
    const stat=await fs.stat(authority);
    if(!stat.isFile()||stat.size>1024*1024||(stat.mode&0o022)||![0,owner].includes(stat.uid))continue;
-   const displays=explicit?[explicit]:args.includes('-displayfd')?authorityDisplays(await fs.readFile(authority)):[];
+   let displays=explicit?[explicit]:args.includes('-displayfd')?authorityDisplays(await fs.readFile(authority)):[];
+   // GDM creates valid cookies with an empty display field before -displayfd
+   // selects the number. Resolve only listening sockets owned by this Xorg.
+   if(!explicit&&args.includes('-displayfd')&&!displays.length)displays=await ownedListeningDisplays(path.join(proc,id));
    for(const display of displays){try{const socket=await fs.stat(path.join(sockets,'X'+display.slice(1)));if(socket.isSocket())sessions.push({display,xauthority:authority,uid:owner,pid:Number(id),vt:args.find(arg=>/^vt\d+$/.test(arg))?.slice(2)})}catch(error){if(error.code!=='ENOENT')throw error}}
   }catch(error){if(!['ENOENT','EACCES','EPERM','ENOTDIR'].includes(error.code))throw error}
  }
