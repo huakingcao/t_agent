@@ -11,6 +11,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
+import kotlin.coroutines.resume
 
 /** Uses the production Android frame clock. Compose test clocks must not drive performance samples. */
 class NativeVideoPerformanceTest {
@@ -44,6 +45,7 @@ class NativeVideoPerformanceTest {
         val scenario=ActivityScenario.launch(AgentActivity::class.java)
         val frameThread=android.os.HandlerThread("owned-frame-metrics").apply{start()}
         val frameSamples=java.util.Collections.synchronizedList(mutableListOf<Long>())
+        val frameTimestamps=java.util.Collections.synchronizedList(mutableListOf<Long>())
         val stages=java.util.Collections.synchronizedList(mutableListOf<List<Long>>())
         val droppedMetrics=java.util.concurrent.atomic.AtomicInteger(0)
         val recording=java.util.concurrent.atomic.AtomicBoolean(false)
@@ -51,6 +53,7 @@ class NativeVideoPerformanceTest {
             if(recording.get()&&frameSamples.size<10000){
                 droppedMetrics.addAndGet(dropped)
                 frameSamples.add(metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION))
+                frameTimestamps.add(metrics.getMetric(android.view.FrameMetrics.INTENDED_VSYNC_TIMESTAMP))
                 stages.add(listOf(android.view.FrameMetrics.UNKNOWN_DELAY_DURATION,android.view.FrameMetrics.INPUT_HANDLING_DURATION,
                     android.view.FrameMetrics.ANIMATION_DURATION,android.view.FrameMetrics.LAYOUT_MEASURE_DURATION,
                     android.view.FrameMetrics.DRAW_DURATION,android.view.FrameMetrics.SYNC_DURATION,
@@ -100,6 +103,43 @@ class NativeVideoPerformanceTest {
         suspend fun cycle(){tap("展开桌面工具");visible("桌面键盘");delay(220);tap("桌面键盘");visible("电脑原始输入");delay(400)
             assertEquals(1,android.view.inspector.WindowInspector.getGlobalWindowViews().size)
             scrollTo("收起面板");tap("收起面板");gone("电脑原始输入");delay(220)
+        }
+        val telemetryFile=File(context.filesDir,"product-native-environment.jsonl")
+        telemetryFile.writeText("")
+        val telemetry=scope.launch(Dispatchers.IO){
+            var sample=0
+            while(isActive){
+                val state=stream.state.value
+                val row=JSONObject().put("runId",acceptanceRunId).put("utcMs",System.currentTimeMillis())
+                    .put("elapsedMs",android.os.SystemClock.elapsedRealtime()).put("nanoTime",System.nanoTime())
+                    .put("processCpuMs",android.os.Process.getElapsedCpuTime()).put("decodedFrames",state.frames)
+                    .put("nativeVideo",state.nativeVideo).put("videoWidth",state.videoWidth).put("videoHeight",state.videoHeight)
+                if(sample++%5==0&&state.lease!=null){
+                    val started=android.os.SystemClock.elapsedRealtime()
+                    val stats=withTimeoutOrNull(1500){try{host.json("api/remote/media/stats?lease=${java.net.URLEncoder.encode(state.lease,"UTF-8")}") as JSONObject}catch(e:CancellationException){throw e}catch(_:Exception){null}}
+                    row.put("statsRequestMs",android.os.SystemClock.elapsedRealtime()-started)
+                    row.put("sourceStats",stats?:JSONObject.NULL)
+                    // Acceptance-only introspection: no production sampling loop or payload logging.
+                    val receiver=stream.video
+                    val peer=receiver?.let{org.webrtc.PeerConnection::class.java.cast(
+                        NativeVideo::class.java.getDeclaredField("peer").apply{isAccessible=true}.get(it))}
+                    val receiveStats=peer?.let{connection->withTimeoutOrNull(1500){suspendCancellableCoroutine<org.json.JSONArray>{continuation->
+                        connection.getStats{report->
+                            val accepted=report.statsMap.values.filter{it.type in listOf("inbound-rtp","candidate-pair","transport")}
+                            val safe=accepted.map{stat->
+                                val fields=JSONObject().put("type",stat.type)
+                                for(name in listOf("packetsReceived","packetsLost","jitter","bytesReceived","framesDecoded","framesDropped","totalDecodeTime","currentRoundTripTime","availableIncomingBitrate","state","nominated"))
+                                    stat.members[name]?.let{fields.put(name,it)}
+                                fields
+                            }
+                            if(continuation.isActive)continuation.resume(org.json.JSONArray(safe))
+                        }
+                    }}}
+                    row.put("receiverStats",receiveStats?:JSONObject.NULL)
+                }
+                telemetryFile.appendText(row.toString()+"\n")
+                delay(2000)
+            }
         }
         try {
             scenario.onActivity{it.setContent{AgentTheme{DesktopScreen(stream,true,{})}}}
@@ -153,6 +193,7 @@ class NativeVideoPerformanceTest {
                 .put("stageColumns",org.json.JSONArray(listOf("unknownDelay","input","animation","layout","draw","sync","commandIssue","swapBuffers","gpu")))
                 .put("stageDurationsNs",org.json.JSONArray(synchronized(stages){stages.toList()}))
                 .put("chronologicalDurationsNs",org.json.JSONArray(synchronized(frameSamples){frameSamples.toList()}))
+                .put("intendedVsyncTimestampsNs",org.json.JSONArray(synchronized(frameTimestamps){frameTimestamps.toList()}))
                 .put("droppedMetrics",droppedMetrics.get())
                 .put("durationsNs",org.json.JSONArray(exact)).put("p95Ms",exactP95).put("p99Ms",exactP99)
                 .put("above33_3msPercent",longFramePercent).toString())
@@ -210,7 +251,7 @@ class NativeVideoPerformanceTest {
             val failure=instrumentation.uiAutomation.takeScreenshot()
             File(context.filesDir,"native-physical-failure.png").outputStream().use{failure.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};failure.recycle()
             throw error
-        }finally{recording.set(false);scenario.onActivity{it.window.removeOnFrameMetricsAvailableListener(frameListener);stream.close()};frameThread.quitSafely();scenario.close();scope.cancel()
+        }finally{telemetry.cancelAndJoin();recording.set(false);scenario.onActivity{it.window.removeOnFrameMetricsAvailableListener(frameListener);stream.close()};frameThread.quitSafely();scenario.close();scope.cancel()
             if(traceComposition)androidx.compose.runtime.Composer.setTracer(null)
         }
     }

@@ -5,6 +5,7 @@ import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {loadConfig,ROOT} from '../src/config.mjs';
 import {acceptsVideoP95Exception} from './video-performance-exception.mjs';
+import {observePerformanceEnvironment} from './performance-environment.mjs';
 if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Owned display required');
 const config=await loadConfig(),adb=path.join(process.env.ANDROID_HOME||'/home/tars/Android/Sdk','platform-tools/adb');
 const run=promisify(execFile),device='emulator-5556';
@@ -32,7 +33,7 @@ if(optimized){
  if(uid.stdout.trim()!=='0')throw new Error('Optimized acceptance artifact extraction requires the owned rooted emulator');
 }
 async function readArtifact(name){
- if(!/^product-native-[a-z-]+\.(json|txt)$/.test(name))throw new Error('Invalid owned acceptance artifact');
+ if(!/^product-native-[a-z-]+\.(json|jsonl|txt)$/.test(name))throw new Error('Invalid owned acceptance artifact');
  return run(adb,['-s',device,'shell',...optimized?['su','0','cat','/data/user/0/com.tars.agentremote/files/'+name]:['run-as','com.tars.agentremote','cat','files/'+name]]);
 }
 
@@ -49,6 +50,7 @@ if(sustained!==0&&(!Number.isInteger(sustained)||sustained<120000||sustained>600
 if(privateNetwork&&process.env.TARS_AUTHORIZED_TEMPORARY_NODE!=='tars-agent-acceptance-android')throw new Error('Authorized disposable Android node required');
 if(metadata.display!==':98')throw new Error('Wrong owned display');
 process.kill(metadata.pid,0);
+const stopEnvironment=await observePerformanceEnvironment(path.join(config.state,'performance-environment-'+runId+'.jsonl'),runId);
 const fixture=spawn(process.execPath,['scripts/start-product-media-fixture.mjs'],{cwd:ROOT,env:process.env,stdio:['ignore','pipe','pipe']});
 let output='';fixture.stdout.on('data',data=>output+=data);fixture.stderr.on('data',()=>{});
 async function sudoServe(args){return new Promise((resolve,reject)=>{
@@ -104,6 +106,10 @@ try {
    ...sustained?['-e','sustainedDurationMs',String(sustained)]:[],
    '-e','acceptanceRunId',runId,'-e','class','com.tars.agent.mobile.NativeVideoPerformanceTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:180000+sustained,maxBuffer:4*1024*1024});
   await fs.writeFile(path.join(config.state,privateNetwork?'product-native-video-private-performance.log':'product-native-video-performance.log'),performance.stdout+performance.stderr);
+  const environment=await readArtifact('product-native-environment.jsonl');
+  const environmentRows=environment.stdout.trim().split('\n').map(JSON.parse);
+  if(!environmentRows.length||environmentRows.some(row=>row.runId!==runId))throw new Error('Stale or missing synchronized environment evidence');
+  await fs.writeFile(path.join(config.state,'product-native-environment-'+runId+'.jsonl'),environment.stdout);
   const exactFrames=await readArtifact('product-native-frame-metrics.json').catch(()=>null);
   if(exactFrames&&JSON.parse(exactFrames.stdout).runId!==runId)throw new Error('Stale exact frame evidence rejected');
   if(exactFrames)await fs.writeFile(path.join(config.state,privateNetwork?'product-native-frame-metrics-private.json':'product-native-frame-metrics.json'),exactFrames.stdout);
@@ -140,6 +146,7 @@ try {
  console.log(['renderer','stalled-renderer','terminated-renderer'].includes(fault)?'Failed, stalled or terminated native renderer recovered with actual compatibility pixels and remote touch on the same lease.':fault==='fingerprint'?'Untrusted product video rejected; trusted compatibility remained usable.':'Real product native video, compositor touch and same-lease compatibility switching passed on isolated :98.');
  }
 }finally{
+ await stopEnvironment();
  let cleanupError;
  if(qualityGate)for(const args of [['-D','INPUT','-j','TARS_NATIVE_QUALITY'],['-F','TARS_NATIVE_QUALITY'],['-X','TARS_NATIVE_QUALITY']])await run(adb,['-s',device,'shell','su','0','iptables','-w','5',...args]).catch(()=>{});
  if(qualityGate)for(const iface of ['eth0','wlan0']){const queue=await run(adb,['-s',device,'shell','su','0','tc','qdisc','show','dev',iface]);if(queue.stdout.includes('qdisc netem 7a1a:'))await run(adb,['-s',device,'shell','su','0','tc','qdisc','del','dev',iface,'root','handle','7a1a:']);}
