@@ -28,6 +28,24 @@ class MultipleWorkstationsPocTest {
    registry.remove(a.id);assertTrue(registry.devices.value.any {it.id==b.id});assertEquals(b.endpoint,sb.host.endpoint)
   }finally {registry.remove(a.id);registry.remove(b.id);registry.close();scope.cancel()}
  }
+ @Test fun twoComputersSurviveRegistryRecreation() {
+  val context=InstrumentationRegistry.getInstrumentation().targetContext
+  val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
+  val preferences=context.getSharedPreferences("workstations-v1",0)
+  val original=preferences.getString("devices",null);val selected=preferences.getString("default",null)
+  try {
+   preferences.edit().remove("devices").remove("default").commit()
+   val first=WorkstationRegistry(context,scope)
+   val ubuntu=first.add("Ubuntu","https://ubuntu.tail83106a.ts.net/")
+   val windows=first.add("Windows","https://windows.tail83106a.ts.net/")
+   first.default(windows.id);first.close()
+   val restored=WorkstationRegistry(context,scope)
+   assertNull(restored.error.value)
+   assertEquals(listOf(ubuntu,windows),restored.devices.value)
+   assertEquals(windows.id,restored.default())
+   restored.close()
+  } finally {preferences.edit().putString("devices",original).putString("default",selected).commit();scope.cancel()}
+ }
  @Test fun damagedComputerRecordsAreBoundedAndRecoverable(){
   val context=InstrumentationRegistry.getInstrumentation().targetContext
   val preferences=context.getSharedPreferences("workstations-v1",0)

@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('tars',Object.freeze({
  workstationStatus:()=>ipcRenderer.invoke('host:status'),
  configureWorkstation:value=>ipcRenderer.invoke('host:configure',value),
  workstationPairingKey:()=>ipcRenderer.invoke('host:pairing'),
+ copyWorkstationPairingKey:()=>ipcRenderer.invoke('host:copy-pairing'),
  workstationRequest:value=>ipcRenderer.invoke('host:request',value),
  createWorkstationTask:value=>ipcRenderer.invoke('host:create-task',value),
  workstationTaskReceipt:release=>ipcRenderer.invoke('host:task-receipt',release)

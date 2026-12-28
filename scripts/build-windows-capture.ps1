@@ -28,6 +28,16 @@ Checked 'git' @('-C',$webSource,'archive','--format=tar','--output',$webArchive,
 New-Item (Join-Path $source '3rdparty/noVNC') -ItemType Directory -Force | Out-Null
 Checked 'tar' @('-xf',$webArchive,'-C',(Join-Path $source '3rdparty/noVNC'))
 
+# Namespace the native service and its private shared configuration. The normal
+# user capture still uses its explicit -config file; standalone UltraVNC is preserved.
+$servicePath=Join-Path $source 'winvnc/winvnc/UltraVNCService.cpp'
+$serviceSource=[IO.File]::ReadAllText($servicePath)
+foreach($pair in @(@('char UltraVNCService::service_name[256] = "uvnc_service";','char UltraVNCService::service_name[256] = "TarsAgentCapture";'),@('const char* SERVICE_CONFIG_SUBFOLDER = "\\UltraVNC";','const char* SERVICE_CONFIG_SUBFOLDER = "\\TarsAgent\\capture";'))){
+ if(-not $serviceSource.Contains($pair[0])){throw 'Pinned native capture service identity changed'}
+ $serviceSource=$serviceSource.Replace($pair[0],$pair[1])
+}
+[IO.File]::WriteAllText($servicePath,$serviceSource)
+
 # Limit the upstream password helper to this product's private INI and stdin.
 # Authentication algorithms remain the pinned upstream implementation.
 $iniPath=Join-Path $source 'setpasswd/setpasswd/inifile.cpp'

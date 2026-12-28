@@ -163,6 +163,7 @@ class HostGateway @JvmOverloads constructor(context: Context, private val fixedE
     }
     fun draft(id: String) = preferences.getString("draft:$endpoint:$id", "")!!
     fun draft(id: String, value: String) { preferences.edit().putString("draft:$endpoint:$id", value).apply() }
+    fun checkpoint(){check(preferences.edit().commit()){ "电脑工作状态保存失败" }}
     fun pending(): JSONObject? = preferences.getString("pending:$endpoint", null)?.let { JSONObject(it) }
     fun pending(value: JSONObject?) { check(preferences.edit().putString("pending:$endpoint", value?.toString()).commit()) }
 }

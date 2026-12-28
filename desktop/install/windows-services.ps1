@@ -24,6 +24,18 @@ $network=Join-Path $runtime 'network/tars-agent-network.exe'
 $electron=Join-Path $installation 'tars-agent-desktop.exe'
 $entry=Join-Path $installation 'resources/tars-service/desktop-service.mjs'
 $taskName='TarsAgentWorkstation'
+$desktopTaskName='TarsAgentDesktop'
+$gatewayServiceName='TarsAgentDesktopGateway'
+$captureServiceName='TarsAgentCapture'
+$gatewayBinary=Join-Path $installation 'resources/tars-service/tars-system-desktop.exe'
+$captureBinary=Join-Path $runtime 'capture/winvnc.exe'
+$systemState=Join-Path $env:ProgramData 'TarsAgent/desktop'
+$gatewayService=Get-CimInstance Win32_Service -Filter "Name='$gatewayServiceName'"
+$captureService=Get-CimInstance Win32_Service -Filter "Name='$captureServiceName'"
+foreach($pair in @(@($gatewayService,$gatewayBinary),@($captureService,$captureBinary))){
+ if($pair[0] -and $pair[0].PathName -ne ('"'+$pair[1]+'"') -and $pair[0].PathName -ne ('"'+$pair[1]+'" -service')){throw 'Existing system desktop service belongs to a different installation'}
+}
+
 $serviceName='TarsAgentNetwork'
 $registration=Join-Path $installation 'resources/tars-service/service-registration.json'
 function Checked([string]$program,[string[]]$arguments){
@@ -46,6 +58,8 @@ if($service){
 }
 $task=Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
 if($task -and @($task.Actions|Where-Object {$_.Execute -ne 'wscript.exe' -or $_.Arguments -ne ('"'+(Join-Path $installation 'resources/tars-service/workstation-launch.vbs')+'"')}).Count){throw 'Existing scheduled task belongs to a different installation'}
+$desktopTask=Get-ScheduledTask -TaskName $desktopTaskName -ErrorAction SilentlyContinue
+if($desktopTask -and @($desktopTask.Actions|Where-Object {$_.Execute -ne $electron -or $_.Arguments}).Count){throw 'Existing desktop startup task belongs to a different installation'}
 function StopWorkstationTask {
  # Task Scheduler may stop its script without reaping Electron grandchildren.
  # Capture the exact protected launcher's process tree before stopping the task.
@@ -78,11 +92,15 @@ function StopWorkstationTask {
  throw 'Previous workstation service is still running'
 }
 if($Action -eq 'Restart'){
+ if($gatewayService){Restart-Service $gatewayServiceName}
+ if($captureService){Restart-Service $captureServiceName}
  if(-not $service){throw 'Product network service is not installed'}
  Restart-Service $serviceName
  if($task){StopWorkstationTask;Start-ScheduledTask $taskName};return
 }
 if($Action -eq 'Uninstall'){
+ foreach($name in @($gatewayServiceName,$captureServiceName)){if(Get-Service $name -ErrorAction SilentlyContinue){Stop-Service $name -Force;Checked 'sc.exe' @('delete',$name)}}
+ if($desktopTask){Unregister-ScheduledTask $desktopTaskName -Confirm:$false}
  StopWorkstationTask
  if($task){Unregister-ScheduledTask $taskName -Confirm:$false}
  if($service){Checked $network @('uninstall-system-daemon')}
@@ -96,6 +114,12 @@ if($Action -eq 'Uninstall'){
 if(-not $InteractiveUser -or -not [IO.Path]::IsPathRooted($UserStateDirectory) -or $UserStateDirectory -match '[\r\n"]'){throw 'Interactive owner and absolute user state path required'}
 $owner=New-Object Security.Principal.NTAccount($InteractiveUser)
 $ownerSid=$owner.Translate([Security.Principal.SecurityIdentifier]).Value
+foreach($ownedTask in @($task,$desktopTask)){
+ if($ownedTask){
+  $existingUser=$ownedTask.Principal.UserId
+  if($existingUser -ne $ownerSid -and $existingUser -ne $InteractiveUser){throw 'Existing product task belongs to a different interactive owner'}
+ }
+}
 $manifest=Get-Content (Join-Path $runtime 'manifest.json') -Raw|ConvertFrom-Json
 if($manifest.platform -ne 'win32' -or $manifest.stage -ne 'acceptance-pending'){throw 'Installed runtime identity mismatch'}
 foreach($name in @('network','networkBridge','networkDriver','server','python','windowsCapture','windowsCapturePassword')){
@@ -134,7 +158,7 @@ Loop
 '@
 $command='"'+$electron+'" "'+$entry+'" workstation "'+$runtime+'" "'+$UserStateDirectory+'"'
 [IO.File]::WriteAllText($launcher,$vbs.Replace('COMMAND',$command.Replace('"','""')))
-$networkCreated=$false;$taskCreated=$false
+$networkCreated=$false;$taskCreated=$false;$desktopCreated=$false;$gatewayCreated=$false;$captureCreated=$false
 try{
  if(-not $service){Checked $network @('install-system-daemon');$networkCreated=$true}
  $actionObject=New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ('"'+$launcher+'"') -WorkingDirectory $installation
@@ -150,6 +174,9 @@ try{
   $task=$null
  }
  Register-ScheduledTask -TaskName $taskName -Action $actionObject -Trigger $trigger -Principal $identity -Settings $settings -Force|Out-Null
+ $desktopAction=New-ScheduledTaskAction -Execute $electron -WorkingDirectory $installation
+ Register-ScheduledTask -TaskName $desktopTaskName -Action $desktopAction -Trigger $trigger -Principal $identity -Settings $settings -Force|Out-Null
+ $desktopCreated=$true
  $taskCreated=$true;Start-Service $serviceName
  try{Start-ScheduledTask $taskName}catch{
   # SCHED_E_USER_NOT_LOGGED_ON is expected before the owner's next logon.
@@ -160,11 +187,27 @@ try{
   $env:ELECTRON_RUN_AS_NODE='1'
   if(-not $DeferUserReadiness){Checked $electron @((Join-Path $installation 'resources/tars-service/installation-health.mjs'),$runtime,$UserStateDirectory)}
  }finally{$env:ELECTRON_RUN_AS_NODE=$previousRunAsNode}
- $metadata=@{schema=1;platform='win32';owner=$ownerSid;workstationState=[IO.Path]::GetFullPath($UserStateDirectory)}|ConvertTo-Json -Compress
+ if(-not(Test-Path $gatewayBinary -PathType Leaf)){throw 'System desktop service wrapper missing'}
+ New-Item -ItemType Directory -Force $systemState | Out-Null
+ Checked 'icacls.exe' @($systemState,'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F')
+ $previousRunAsNode=$env:ELECTRON_RUN_AS_NODE
+ try{
+  $env:ELECTRON_RUN_AS_NODE='1'
+  Checked $electron @((Join-Path $installation 'resources/tars-service/system-desktop.mjs'),'provision',$runtime,$systemState,$UserStateDirectory)
+ }finally{$env:ELECTRON_RUN_AS_NODE=$previousRunAsNode}
+ if(-not $captureService){New-Service -Name $captureServiceName -BinaryPathName ('"'+$captureBinary+'" -service') -StartupType Automatic | Out-Null;$captureCreated=$true}
+ if(-not $gatewayService){New-Service -Name $gatewayServiceName -BinaryPathName ('"'+$gatewayBinary+'"') -StartupType Automatic -DependsOn $serviceName,$captureServiceName | Out-Null;$gatewayCreated=$true}
+ foreach($name in @($gatewayServiceName,$captureServiceName)){
+  Checked 'sc.exe' @('failure',$name,'reset=','3600','actions=','restart/5000/restart/15000/restart/30000')
+  Start-Service $name
+ }
+ $metadata=@{schema=1;platform='win32';systemDesktop=$true;owner=$ownerSid;workstationState=[IO.Path]::GetFullPath($UserStateDirectory)}|ConvertTo-Json -Compress
  [IO.File]::WriteAllText($registration,$metadata,(New-Object Text.UTF8Encoding($false)))
  . (Join-Path $PSScriptRoot 'windows-update-recovery.ps1') -FunctionsOnly
  Sync-TarsInstalledRegistration $installation
 }catch{
+ foreach($pair in @(@($gatewayCreated,$gatewayServiceName),@($captureCreated,$captureServiceName))){if($pair[0]){Stop-Service $pair[1] -Force -ErrorAction SilentlyContinue;& sc.exe delete $pair[1] | Out-Null}}
+ if($desktopCreated -and -not $desktopTask){Unregister-ScheduledTask $desktopTaskName -Confirm:$false -ErrorAction SilentlyContinue}
  if($taskCreated -and -not $task){
   StopWorkstationTask
   Unregister-ScheduledTask $taskName -Confirm:$false -ErrorAction SilentlyContinue

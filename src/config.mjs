@@ -7,7 +7,7 @@ import {platformDefaults} from './platform.mjs';
 import {writeDurable} from './durable-state.mjs';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-export const APP_VERSION = '0.3.0';
+export const APP_VERSION = '1.0.0';
 export async function loadConfig() {
   // The desktop companion owns a separate installation state. Existing CLI deployments
   // retain their original location when no explicit runtime path is supplied.

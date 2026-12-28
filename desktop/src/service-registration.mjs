@@ -11,7 +11,7 @@ export function parseServiceRegistration(text,{platform,owner}){
  if(typeof value.workstationState!=='string'||!paths.isAbsolute(value.workstationState)||
     /[\r\n\0]/.test(value.workstationState)||paths.normalize(value.workstationState)!==value.workstationState)
   throw new Error('Invalid installed workstation state path');
- return {workstationState:value.workstationState,systemService:true,
+ return {workstationState:value.workstationState,systemService:true,...value.systemDesktop===true?{systemDesktop:true}:{},
   ...(platform==='linux'?{socketPath:'/run/tars-agent-network/core.sock'}:{})};
 }
 

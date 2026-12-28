@@ -24,7 +24,7 @@ for(const [id,file] of [
  buildIdentity[id]={file,sha256:actual};
 }
 const suites=[
- 'DesktopGeometryTest','MultipleWorkstationsPocTest','RemoteStateIsolationTest',
+ 'DesktopGeometryTest','RemoteKeyboardTest','MultipleWorkstationsPocTest','RemoteStateIsolationTest',
  'WorkstationAddressInteractionTest','PhoneFilesInteractionTest',
  'local.LocalAgentPocTest','local.NativePhoneTaskTest'
 ];

@@ -140,3 +140,9 @@ test('a restarting authenticated core is awaited without asking for another logi
  const stalled={status:async()=>({BackendState:'Starting'}),request:async()=>assert.fail('must not mutate a starting core')};
  await assert.rejects(enablePrivateServe(stalled,undefined,{timeoutMs:20}),/正在恢复/);
 });
+
+test('upgrade migrates only the exact previous product HTTPS routes to the system gateway',async()=>{
+ const dns='owned.tail1234.ts.net';let writes=0;
+ const core={status:async()=>({BackendState:'Running',Self:{DNSName:dns,TailscaleIPs:['100.125.182.65']},CertDomains:[dns]}),request:async(method,_route,value)=>{if(method==='GET')return {config:privateServeConfig(dns),etag:'"previous"'};writes++;assert.deepEqual(value,privateServeConfig(dns,{workstationPort:3191,recoveryPort:3191}));return {}}};
+ const result=await enablePrivateServe(core,{workstationPort:3191,recoveryPort:3191},{probe:async()=>{}});assert.equal(writes,1);assert.equal(result.changed,true);
+});

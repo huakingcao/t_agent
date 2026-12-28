@@ -5,6 +5,7 @@ import {promisify} from 'node:util';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 const moduleRoot=path.basename(path.dirname(fileURLToPath(import.meta.url)))==='install'?'../src/':'../tars-service/';
 const {linuxServicePlan}=await import(new URL(moduleRoot+'linux-service-plan.mjs',import.meta.url));
+const {enableGdmXorg}=await import(new URL(moduleRoot+'gdm-xorg.mjs',import.meta.url));
 const {installedRuntime}=await import(new URL(moduleRoot+'runtime.mjs',import.meta.url));
 const run=promisify(execFile);
 const [action,installation,owner,ownerHome,display,xauthority,userState,readiness]=process.argv.slice(2);
@@ -24,18 +25,28 @@ const username=account[0];
 if(!userState.startsWith(ownerHome+'/')||!xauthority.startsWith(ownerHome+'/')&&!xauthority.startsWith('/run/user/'+owner+'/'))throw new Error('User state and graphical identity must belong to the selected home');
 const plan=linuxServicePlan({installDirectory:installation,userStateDirectory:userState,userId:Number(owner),display,xauthority});
 const systemUnit=path.join('/etc/systemd/system',plan.network.name);
+const gatewayUnit=path.join('/etc/systemd/system',plan.gateway.name);
 const userDirectory=path.join(ownerHome,'.config/systemd/user');
 const userUnit=path.join(userDirectory,plan.workstation.name);
+const systemState='/var/lib/tars-agent-desktop';
+const gdmFile='/etc/gdm3/custom.conf';
+const gdmRecord=path.join(systemState,'gdm-configuration.json');
+const autostartDirectory=path.join(ownerHome,'.config/autostart');
+const autostartFile=path.join(autostartDirectory,plan.desktop.name);
 const registration=path.join(installation,'resources/tars-service/service-registration.json');
 async function checkOwnedUnit(file,expected){
  try{const text=await fs.readFile(file,'utf8');if(text!==expected)throw new Error('Existing service configuration differs; refusing to overwrite '+file);return true}catch(error){if(error.code==='ENOENT')return false;throw error}
 }
-const hadSystem=await checkOwnedUnit(systemUnit,plan.network.content),hadUser=await checkOwnedUnit(userUnit,plan.workstation.content);
+const hadSystem=await checkOwnedUnit(systemUnit,plan.network.content),hadUser=await checkOwnedUnit(userUnit,plan.workstation.content),hadDesktop=await checkOwnedUnit(autostartFile,plan.desktop.content),hadGateway=await checkOwnedUnit(gatewayUnit,plan.gateway.content);
 const userCommand=async args=>{
  const socket='/run/user/'+owner+'/bus';await fs.access(socket);
  return run('runuser',['-u',username,'--','env','XDG_RUNTIME_DIR=/run/user/'+owner,'DBUS_SESSION_BUS_ADDRESS=unix:path='+socket,'systemctl','--user',...args],{timeout:30000});
 };
 if(action==='uninstall'){
+ try{const record=JSON.parse(await fs.readFile(gdmRecord,'utf8'));if(record.path!==gdmFile||typeof record.original!=='string'||typeof record.applied!=='string')throw new Error('Invalid GDM restoration record');if(await fs.readFile(gdmFile,'utf8')===record.applied){const {writeDurable}=await import(pathToFileURL(path.join(installation,'resources/tars-runtime/adapter/src/durable-state.mjs')));await writeDurable(gdmFile,record.original,{mode:0o644});await fs.rm(gdmRecord);}}catch(e){if(e.code!=='ENOENT')throw e}
+
+ if(hadGateway){await run('systemctl',['disable','--now',plan.gateway.name]);await fs.unlink(gatewayUnit);await run('systemctl',['daemon-reload'])}
+ if(hadDesktop)await run('runuser',['-u',username,'--','rm','-f','--',autostartFile]);
  if(hadUser){
   const userBus=await fs.access('/run/user/'+owner+'/bus').then(()=>true,()=>false);
   if(userBus)await userCommand(['disable','--now',plan.workstation.name]);
@@ -60,11 +71,17 @@ if(action==='uninstall'){
  await fs.access('/dev/net/tun');
  const userBus=await fs.access('/run/user/'+owner+'/bus').then(()=>true,()=>false);
  if(!deferred)await userCommand(['show-environment']);
- await run('runuser',['-u',username,'--','mkdir','-p',userDirectory]);
+ await run('runuser',['-u',username,'--','mkdir','-p',userDirectory,autostartDirectory]);
+ if(await fs.realpath(autostartDirectory)!==autostartDirectory)throw new Error('Symlink autostart directory not accepted');
  const actual=await fs.realpath(userDirectory);if(actual!==userDirectory)throw new Error('Symlink user service directory not accepted');
  const created=[];
  const write=async(file,text,uid,gid)=>{await writeDurable(file,text,{mode:0o644,exclusive:true});created.push(file);await fs.chown(file,uid,gid)};
  try{
+  if(!hadDesktop){
+   const script='const {writeDurable}=await import(process.argv[1]);await writeDurable(process.argv[2],process.argv[3],{mode:0o644,exclusive:true});';
+   await run('runuser',['-u',username,'--',process.execPath,'--input-type=module','-e',script,storeUrl.href,autostartFile,plan.desktop.content]);created.push(autostartFile);
+  }
+  if(!hadGateway)await write(gatewayUnit,plan.gateway.content,0,0);
   if(!hadSystem)await write(systemUnit,plan.network.content,0,0);
   if(!hadUser){
    const script='const {writeDurable}=await import(process.argv[1]);await writeDurable(process.argv[2],process.argv[3],{mode:0o644,exclusive:true});';
@@ -85,9 +102,23 @@ if(action==='uninstall'){
    await run('runuser',['-u',username,'--','env','ELECTRON_RUN_AS_NODE=1',path.join(installation,'tars-agent-desktop'),
     path.join(installation,'resources/tars-service/installation-health.mjs'),path.join(installation,'resources/tars-runtime'),userState],{timeout:75000});
   }
-  const metadata=JSON.stringify({schema:1,platform:'linux',owner,workstationState:path.normalize(userState)});
+  try{
+   const stat=await fs.lstat(gdmFile);if(!stat.isFile()||stat.isSymbolicLink()||stat.uid!==0||(stat.mode&0o022))throw new Error('GDM configuration must be root protected');
+   const original=await fs.readFile(gdmFile,'utf8'),applied=enableGdmXorg(original);
+   if(original!==applied){
+    await fs.mkdir(systemState,{recursive:true,mode:0o700});
+    if(await fs.access(gdmRecord).then(()=>true,()=>false))throw new Error('Existing GDM backup differs; refusing to replace it');
+    await writeDurable(gdmRecord,JSON.stringify({path:gdmFile,original,applied}),{mode:0o600,exclusive:true});
+    await writeDurable(gdmFile,applied,{mode:0o644});
+   }
+  }catch(error){if(error.code!=='ENOENT')throw error}
+  await run('env',['ELECTRON_RUN_AS_NODE=1',process.execPath,path.join(installation,'resources/tars-service/system-desktop.mjs'),'provision',path.join(installation,'resources/tars-runtime'),'/var/lib/tars-agent-desktop',userState],{timeout:30000});
+  await run('systemctl',['enable','--now',plan.gateway.name],{timeout:30000});
+  const metadata=JSON.stringify({schema:1,platform:'linux',owner,systemDesktop:true,workstationState:path.normalize(userState)});
   await writeDurable(registration,metadata,{mode:0o644});
  }catch(error){
+  if(created.includes(gatewayUnit)){await run('systemctl',['disable','--now',plan.gateway.name]).catch(()=>{});await fs.rm(gatewayUnit,{force:true})}
+  if(created.includes(autostartFile))await run('runuser',['-u',username,'--','rm','-f','--',autostartFile]);
   if(created.includes(userUnit)){await userCommand(['disable','--now',plan.workstation.name]).catch(()=>{});await run('runuser',['-u',username,'--','rm','-f','--',path.join(userDirectory,'graphical-session.target.wants',plan.workstation.name),userUnit])}
   if(created.includes(systemUnit)){await run('systemctl',['disable','--now',plan.network.name]).catch(()=>{});await fs.rm(systemUnit,{force:true})}
   await run('systemctl',['daemon-reload']).catch(()=>{});await userCommand(['daemon-reload']).catch(()=>{});throw error;

@@ -18,6 +18,8 @@ export function linuxServicePlan({installDirectory,userStateDirectory,userId,dis
   'Environment='+quoted('DISPLAY='+display),'Environment='+quoted('XAUTHORITY='+xauthority),
   'ExecStart='+[electron,entry,'workstation',runtime,userStateDirectory].map(quoted).join(' '),
   'NoNewPrivileges=true','','[Install]','WantedBy=graphical-session.target',''].join('\n');
- return {network:{name:'tars-agent-network.service',scope:'system',content:network},workstation:{name:'tars-agent-workstation.service',scope:'user',content:user},
+ const gateway=['[Unit]','Description=Tars Agent unattended desktop gateway','After=network-online.target display-manager.service','Wants=network-online.target','StartLimitIntervalSec=300','StartLimitBurst=5','','[Service]',...common,'StateDirectory=tars-agent-desktop','StateDirectoryMode=0700','ExecStart='+[electron,path.posix.join(installDirectory,'resources/tars-service/system-desktop.mjs'),'gateway',runtime,'/var/lib/tars-agent-desktop'].map(quoted).join(' '),'ProtectSystem=strict','ProtectHome=read-only','ReadWritePaths=/var/lib/tars-agent-desktop','NoNewPrivileges=true','','[Install]','WantedBy=multi-user.target',''].join('\n');
+ return {gateway:{name:'tars-agent-desktop-gateway.service',scope:'system',content:gateway},network:{name:'tars-agent-network.service',scope:'system',content:network},workstation:{name:'tars-agent-workstation.service',scope:'user',content:user},
+  desktop:{name:'tars-agent.desktop',content:['[Desktop Entry]','Type=Application','Name=Tars Agent','Comment=Private network and remote workstation','Exec='+[electron].map(value=>'"'+value.replaceAll('\\','\\\\').replaceAll('"','\\"').replaceAll('%','%%').replaceAll('$','\\$').replaceAll('`','\\`')+'"').join(' '),'Terminal=false','X-GNOME-Autostart-enabled=true',''].join('\n')},
   preserves:['Codex history and credentials','workstation pairing and task receipts'],stage:'acceptance-pending'};
 }

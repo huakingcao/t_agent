@@ -38,10 +38,13 @@ function render(page){pageCleanup();pageCleanup=()=>{};content.replaceChildren()
   const fields=document.createElement('div');fields.className='fields';
   const field=(label,type='text')=>{const wrapper=document.createElement('label');wrapper.textContent=label;const input=document.createElement('input');input.type=type;wrapper.append(input);fields.append(wrapper);return input;};
   const directory=field('电脑工作目录'),runtime=field('媒体 Python 运行时完整路径'),context=field('本机 Codex 工作上下文 ID');
+  let alive=true;pageCleanup=()=>{alive=false};
+  window.tars.workstationStatus().then(saved=>{if(!alive)return;directory.value=saved.directories?.[0]||'';context.value=saved.codexContext||'';status.textContent='已读取原配置；重启后无需重新配对。网络开机启动，桌面服务在工作用户登录后恢复。';}).catch(error=>{if(alive)message(error)});
   const mediaNote=document.createElement('p');mediaNote.textContent='完整安装包已包含媒体运行时。保留空白即可使用随包版本；只有需要诊断替代运行时才填写路径。';fields.append(mediaNote);card.append(fields);
   buttons.append(action('停止电脑工作服务',()=>window.tars.stopWorkstation()),action('重启电脑工作服务',()=>window.tars.restartWorkstation()),
    action('保存工作服务配置',()=>window.tars.configureWorkstation({...directory.value?{directory:directory.value}:{},...runtime.value?{mediaPython:runtime.value}:{},...context.value?{codexContext:context.value}:{}})),
-   action('显示电脑配对密钥',async()=>{const key=await window.tars.workstationPairingKey();let output=card.querySelector('.pairing-key');if(!output){output=document.createElement('input');output.className='pairing-key';output.type='password';output.readOnly=true;output.setAttribute('aria-label','电脑配对密钥');card.append(output);}output.value=key;return {ready:true,note:'密钥保存在密码框中，可选择复制，切换页面后隐藏'};}));
+   action('显示电脑配对密钥',async()=>{const key=await window.tars.workstationPairingKey();let output=card.querySelector('.pairing-key');if(!output){output=document.createElement('input');output.className='pairing-key';output.type='password';output.readOnly=true;output.setAttribute('aria-label','电脑配对密钥');card.append(output);}output.value=key;return {ready:true,note:'可点击显示/隐藏或复制密钥，切换页面后隐藏'};}));
+  buttons.append(action('显示/隐藏配对密钥',()=>{const output=card.querySelector('.pairing-key');if(!output)throw new Error('请先点击显示电脑配对密钥');output.type=output.type==='password'?'text':'password';return {visible:output.type==='text'};}),action('复制电脑配对密钥',()=>window.tars.copyWorkstationPairingKey()));
   return;
  }
  const list=document.createElement('div');list.className='task-list';card.append(list);

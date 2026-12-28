@@ -81,7 +81,7 @@ class DesktopVisualGalleryTest {
    }}}
    compose.waitUntil(30000){stream.state.value.frames>=2}
    val lease=stream.state.value.lease;assertNotNull(lease)
-   compose.mainClock.advanceTimeBy(4000);compose.waitForIdle()
+   compose.mainClock.advanceTimeBy(6000);compose.waitForIdle()
    shot("fullscreen-hidden")
    compose.onNodeWithContentDescription("桌面键盘").assertDoesNotExist()
    expand();shot("fullscreen-tools")
@@ -92,7 +92,7 @@ class DesktopVisualGalleryTest {
     compose.waitUntil(15000){stream.state.value.quality==index&&stream.inputReady}
     assertEquals("Quality switch changed the computer lease",lease,stream.state.value.lease)
    }
-   tap(button("读取工作机显示模式"),true)
+   tap(button("桌面分辨率设置"),true)
    compose.waitUntil(10000){compose.onAllNodes(hasText("工作机驱动未提供可切换的显示模式。") or hasText("显示器：",substring=true)).fetchSemanticsNodes().isNotEmpty()}
    shot("display-modes")
    tap(button("返回桌面"),true);expand()

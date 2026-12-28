@@ -1,4 +1,4 @@
-import {app,BrowserWindow,ipcMain,shell,dialog} from 'electron';
+import {app,BrowserWindow,ipcMain,shell,dialog,clipboard} from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -115,6 +115,7 @@ handle('host:restart',()=>workstation().restart());
 handle('host:status',()=>workstation().status());
 handle('host:configure',async(value)=>workstation().configure(value));
 handle('host:pairing',()=>workstation().pairingKey());
+handle('host:copy-pairing',async()=>{const key=await workstation().pairingKey();if(!/^[a-f0-9]{64}$/.test(key))throw new Error('电脑配对身份无效');clipboard.writeText(key);return {copied:true};});
 handle('host:request',async(value)=>workstation().request(value?.method,value?.route,value?.body));
 handle('host:create-task',value=>workstation().createTask(value));
 handle('host:task-receipt',value=>workstation().receiptTask(value===true));
@@ -147,7 +148,7 @@ handle('network:stop',async()=>{
  await core?.suspend();
  return {phase:'stopped',managedExternally:!!core?.systemService};
 });
-handle('network:serve',async()=>{if(!core)throw new Error('先启动内嵌核心');return enablePrivateServe(core);});
+handle('network:serve',async()=>{if(!core)throw new Error('先启动内嵌核心');return enablePrivateServe(core,installedService?.systemDesktop?{workstationPort:3191,recoveryPort:3191}:undefined);});
 handle('network:open-auth',async(value)=>{if(!core)throw new Error('先启动内嵌核心');return core.openAuthentication(value,url=>shell.openExternal(url));});
 app.whenReady().then(()=>{
   window=new BrowserWindow({width:1180,height:820,show:false,webPreferences:{preload:path.join(directory,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});

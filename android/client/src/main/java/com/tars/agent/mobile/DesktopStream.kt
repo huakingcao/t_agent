@@ -17,11 +17,13 @@ import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
 data class DesktopState(val phase: String = "尚未连接", val width: Int = 0, val height: Int = 0,
-    val frames: Long = 0, val nativeVideo:Boolean = false, val videoWidth:Int=0, val videoHeight:Int=0, val mediaFallback:Boolean=false, val mediaError:String?=null, val error: String? = null, val lastDisconnect:String?=null, val quality: Int = 0, val lease: String? = null)
+    val systemDesktop:Boolean=false, val frames: Long = 0, val nativeVideo:Boolean = false, val videoWidth:Int=0, val videoHeight:Int=0, val mediaFallback:Boolean=false, val mediaError:String?=null, val error: String? = null, val lastDisconnect:String?=null, val quality: Int = 0, val lease: String? = null)
 
 /** Lease owner: reconnects the same desktop, never silently opens a previously selected chat. */
 class DesktopStream(private val host: HostGateway, private val scope: CoroutineScope, private val context:android.content.Context?=null) {
-    private val mutable = MutableStateFlow(DesktopState())
+    private val settings=context?.getSharedPreferences("desktop-preferences-v1",0)
+    private val preferenceKey=host.endpoint
+    private val mutable = MutableStateFlow(DesktopState(quality=(settings?.getInt("quality:$preferenceKey",0) ?: 0).coerceIn(0,3)))
     val state = mutable.asStateFlow()
     private val connections=kotlinx.coroutines.sync.Mutex()
     private var generation = 0
@@ -37,7 +39,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
     private var videoJob:Job?=null
     private val videoSerial=java.util.concurrent.atomic.AtomicLong(0)
     private var suspended=false
-    private var allowNative=true
+    private var allowNative=settings?.getBoolean("native:$preferenceKey",true) ?: true
     private var nativeCapable=false
     @Volatile private var videoFrames=0L
     @Volatile private var videoUpdateAt=0L
@@ -58,6 +60,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
             try {
                 val result = host.json("api/remote/open", JSONObject().put("id", id).put("controllerId", controllerId).put("seq", seq)) as JSONObject
                 require(result.getString("threadId") == id) { "远程桌面目标不一致" }
+                mutable.update{it.copy(systemDesktop=result.optString("executionOwner")=="system")}
                 val granted = result.getString("lease")
                 if (current != generation) { release(granted,seq); return@launch }
                 lease = granted
@@ -137,6 +140,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
         if(lease!=null){val current=++generation;attempt?.cancel();attempt=scope.launch{connect(current)}}
     }
     fun nativeMode(enabled:Boolean){
+        settings?.edit()?.putBoolean("native:$preferenceKey",enabled)?.apply()
         allowNative=enabled;stopVideo();decoder?.pauseUpdates(false)
         if(enabled)decoder?.let{startVideo(generation,it)}
         onFrame?.invoke()
@@ -144,6 +148,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
     private fun stopVideo(){videoSerial.incrementAndGet();videoFrames=0;videoUpdateAt=0;videoJob?.cancel();videoJob=null;video?.close();video=null;mutable.update{it.copy(nativeVideo=false,videoWidth=0,videoHeight=0,mediaFallback=false,mediaError=null)}}
     fun quality(value: Int) {
         require(value in 0..3)
+        settings?.edit()?.putInt("quality:$preferenceKey",value)?.apply()
         mutable.update { it.copy(quality = value) }
         val current = ++generation
         attempt?.cancel(); stopVideo();decoder?.close()
@@ -152,7 +157,8 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
     fun pointer(x:Int,y:Int,mask:Int){if(decoder?.authenticated==true&&(mask==0||inputReady))decoder?.pointer(x,y,mask)}
     fun key(code:Int,down:Boolean){if(decoder?.authenticated!=true||down&&!inputReady){if(down)mutable.update{it.copy(error="请等待桌面画面连接完成")};return};decoder?.key(code,down)}
     fun press(code: Int) { key(code, true); key(code, false) }
-    fun chord(modifier:Int,code:Int){key(modifier,true);try{press(code)}finally{key(modifier,false)}}
+    fun chord(modifier:Int,code:Int)=chord(listOf(modifier),code)
+    fun chord(modifiers:List<Int>,code:Int){RemoteKeyComposer(::key).press(code,modifiers)}
     fun paste(text: String):Job {
         val current=generation;val target=task;val capturedLease=lease
         return scope.launch {

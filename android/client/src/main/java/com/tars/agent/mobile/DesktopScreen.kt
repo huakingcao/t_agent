@@ -96,7 +96,7 @@ import org.json.JSONObject
         bars?.isAppearanceLightStatusBars=false
         bars?.isAppearanceLightNavigationBars=panel!=null
     }
-    LaunchedEffect(controls,interaction,panel){if(controls&&panel==null){delay(3000);controls=false}}
+    LaunchedEffect(fullscreen,controls,interaction,panel){if(fullscreen&&controls&&panel==null){delay(5000);controls=false}}
     LaunchedEffect(pending){val deadline=pending?.optLong("expiresAt") ?: return@LaunchedEffect
         while(true){remaining=((deadline-System.currentTimeMillis())/1000).toInt().coerceAtLeast(0);if(remaining==0){pending=null;break};delay(250)}}
     BackHandler(panel!=null||fullscreen){if(panel!=null)panel=null else onFullscreen(false)}
@@ -118,7 +118,7 @@ import org.json.JSONObject
             Icon(if(controls)Icons.Outlined.Close else Icons.Outlined.Tune,if(controls)"收起桌面工具" else "展开桌面工具")}
         DesktopToolbar(controls&&panel==null,fullscreen,stream.inputReady,scroll,
             onFullscreen={onFullscreen(!fullscreen);interaction++},onFit={viewport?.fit();interaction++},
-            onKeyboard={openPanel("keyboard")},onScroll={scroll=!scroll;interaction++},onQuality={openPanel("quality")})
+            onKeyboard={openPanel("keyboard")},onScroll={scroll=!scroll;interaction++},onQuality={openPanel("quality")},onResolution={openPanel("resolution")})
         AwrSheet(panel!=null,{panel=null},retainContent=true){
             val activePanel=panel ?: retainedPanel
             key(activePanel){
@@ -128,22 +128,25 @@ import org.json.JSONObject
                     Text("文字发送到当前桌面的焦点。任务输入请先确认电脑原始输入框。")
                     OutlinedTextField(keyboardText,{keyboardText=it},Modifier.fillMaxWidth(),label={Text("输入电脑文字")},maxLines=5)
                     Action("填入电脑当前焦点",Modifier.fillMaxWidth(),keyboardText.isNotBlank()&&stream.inputReady){stream.paste(keyboardText)}
-                    listOf(listOf("Esc" to 0xff1b,"Tab" to 0xff09,"回车" to 0xff0d),listOf("←" to 0xff51,"↑" to 0xff52,"↓" to 0xff54,"→" to 0xff53)).forEach {keys->
-                        Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)){keys.forEach{(label,code)->Action(label,Modifier.weight(1f).fillMaxHeight()){stream.press(code)}}}
-                    }
-                    Action("Ctrl + C",Modifier.fillMaxWidth()){stream.chord(0xffe3,99)}
-                    Action("Ctrl + V",Modifier.fillMaxWidth()){stream.chord(0xffe3,118)}
-                    Action("Alt + Tab",Modifier.fillMaxWidth()){stream.chord(0xffe9,0xff09)}
+                    RemoteKeyboard(stream.inputReady){code,modifiers->stream.chord(modifiers,code)}
                     Notice(state.error)
-                }else if(activePanel=="quality"){
-                    Text("画质与显示",style=MaterialTheme.typography.titleLarge)
+                }else if(activePanel=="quality"||activePanel=="resolution"){
+                    Text(if(activePanel=="resolution")"桌面分辨率" else "清晰度与传输",style=MaterialTheme.typography.titleLarge)
                     Text("${if(state.nativeVideo)"原生视频" else "兼容画面"}：${state.width} × ${state.height}")
+                    if(state.systemDesktop)Text("当前连接系统登录桌面。完成登录后可重新连接，使用工作用户视频与显示设置。")
                     if(state.nativeVideo)Text("视频编码：${state.videoWidth} × ${state.videoHeight}")
                     if(state.mediaFallback)Text("原生视频暂不可用，兼容画面仍可操作。${state.mediaError ?: ""}")
+                    if(activePanel=="quality"){
+                    Text("自动随网络调整；清晰优先细节，均衡兼顾响应，省流降低带宽。设置按电脑保存。")
                     Action("使用原生视频",Modifier.fillMaxWidth()){stream.nativeMode(true)}
                     Action("使用兼容画面",Modifier.fillMaxWidth()){stream.nativeMode(false)}
                     listOf("自动","清晰","均衡","省流").forEachIndexed{index,label->Action((if(state.quality==index)"已选 · " else "")+label,Modifier.fillMaxWidth()){stream.quality(index)}}
-                    Action("读取工作机显示模式",Modifier.fillMaxWidth(),!busy){work{modes=stream.resolutions()}}
+                    Action("桌面分辨率设置",Modifier.fillMaxWidth()){openPanel("resolution")}
+                    }
+                    if(activePanel=="resolution"){
+                    Text("这是电脑实际显示分辨率，区别于手机缩放或视频编码尺寸。修改后需确认，否则自动恢复。")
+                    LaunchedEffect(activePanel){busy=true;try{modes=stream.resolutions();error=null}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message}finally{busy=false}}
+                    Action("刷新可用分辨率",Modifier.fillMaxWidth(),!busy){work{modes=stream.resolutions()}}
                     modes?.let{catalog->
                         if(!catalog.optBoolean("supported"))Text("工作机驱动未提供可切换的显示模式。")
                         catalog.optJSONArray("outputs").objects().forEach{output->
@@ -155,6 +158,7 @@ import org.json.JSONObject
                     }
                     pending?.let{change->Action("保留此分辨率（${remaining}秒）",Modifier.fillMaxWidth(),!busy){work{stream.confirmResolution(change.getString("id"));pending=null}}}
                     Notice(error)
+                    }
                 }
                 Action("返回桌面",Modifier.fillMaxWidth()){panel=null;controls=false}
             }
@@ -165,7 +169,7 @@ import org.json.JSONObject
 
 /** Animation readiness belongs to the toolbar, so it cannot recompose the live desktop tree. */
 @Composable private fun DesktopToolbar(visible:Boolean,fullscreen:Boolean,inputReady:Boolean,scroll:Boolean,
-    onFullscreen:()->Unit,onFit:()->Unit,onKeyboard:()->Unit,onScroll:()->Unit,onQuality:()->Unit){
+    onFullscreen:()->Unit,onFit:()->Unit,onKeyboard:()->Unit,onScroll:()->Unit,onQuality:()->Unit,onResolution:()->Unit){
     var toolbarHeight by remember{mutableIntStateOf(0)}
     val motion=updateTransition(visible,label="desktop-toolbar")
     val ready=visible&&!motion.isRunning
@@ -174,14 +178,25 @@ import org.json.JSONObject
         Box(Modifier.onSizeChanged{toolbarHeight=it.height}.graphicsLayer{translationY=-toolbarHeight*(1f-progress.value);alpha=progress.value;compositingStrategy=androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha}
             .then(if(!ready)Modifier.clearAndSetSemantics{} else Modifier).statusBarsPadding().padding(8.dp).fillMaxWidth()){
             CompositionLocalProvider(LocalContentColor provides Awr.ink){
-            Row(Modifier.fillMaxWidth().background(Awr.surface,Awr.shape).padding(4.dp),horizontalArrangement=Arrangement.SpaceEvenly){
-                IconButton(enabled=ready,onClick=onFullscreen){Icon(if(fullscreen)Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,if(fullscreen)"退出全屏" else "全屏操作")}
-                IconButton(enabled=ready,onClick=onFit){Icon(Icons.Outlined.FitScreen,"适应屏幕")}
-                IconButton(enabled=ready&&inputReady,onClick=onKeyboard){Icon(Icons.Outlined.Keyboard,"桌面键盘")}
-                IconButton(enabled=ready,onClick=onScroll){Icon(Icons.Outlined.SwapVert,if(scroll)"切换直接操作" else "切换滚动模式",tint=if(scroll)Awr.accent else Awr.ink)}
-                IconButton(enabled=ready,onClick=onQuality){Icon(Icons.Outlined.HighQuality,"画质与分辨率")}
+            Column(Modifier.fillMaxWidth().background(Awr.surface,Awr.shape).padding(4.dp)){
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+                    DesktopTool("键盘", "桌面键盘",Icons.Outlined.Keyboard,ready&&inputReady,onKeyboard,Modifier.weight(1f))
+                    DesktopTool("清晰度", "画质与分辨率",Icons.Outlined.HighQuality,ready,onQuality,Modifier.weight(1f))
+                    DesktopTool("分辨率", "桌面分辨率设置",Icons.Outlined.SettingsOverscan,ready,onResolution,Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+                    DesktopTool(if(fullscreen)"退出全屏" else "全屏",if(fullscreen)"退出全屏" else "全屏操作",if(fullscreen)Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,ready,onFullscreen,Modifier.weight(1f))
+                    DesktopTool("适应屏幕","适应屏幕",Icons.Outlined.FitScreen,ready,onFit,Modifier.weight(1f))
+                    DesktopTool(if(scroll)"直接操作" else "滚动",if(scroll)"切换直接操作" else "切换滚动模式",Icons.Outlined.SwapVert,ready,onScroll,Modifier.weight(1f))
+                }
             }
             }
         }
+    }
+}
+
+@Composable private fun DesktopTool(label:String,description:String,icon:androidx.compose.ui.graphics.vector.ImageVector,enabled:Boolean,onClick:()->Unit,modifier:Modifier){
+    TextButton(enabled=enabled,onClick=onClick,modifier=modifier.heightIn(min=56.dp),contentPadding=PaddingValues(4.dp)){
+        Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(icon,description,Modifier.size(22.dp));Text(label,style=MaterialTheme.typography.labelMedium)}
     }
 }

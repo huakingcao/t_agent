@@ -25,14 +25,15 @@ export async function enablePrivateServe(core,ports,{probe=probePrivateHttps,tim
  if(!status.CertDomains?.map(value=>value.toLowerCase()).includes(dns))throw new Error('私有网络尚未启用 HTTPS 证书，请先在网络控制台启用 HTTPS');
  const {config,etag}=await core.request('GET','serve-config');
  const empty=config==null||Object.keys(config).length===0;
- if(!empty&&!isDeepStrictEqual(config,desired))throw new Error('当前内嵌核心已有其他转发配置，原配置保留；请先检查服务设置');
+ const legacySystemMigration=ports?.workstationPort===3191&&ports?.recoveryPort===3191&&isDeepStrictEqual(config,privateServeConfig(dns));
+ if(!empty&&!legacySystemMigration&&!isDeepStrictEqual(config,desired))throw new Error('当前内嵌核心已有其他转发配置，原配置保留；请先检查服务设置');
  if(typeof etag!=='string'||!etag||/[\r\n]/.test(etag))throw new Error('未取得网络配置版本，无法安全更新转发');
- if(empty)await core.request('POST','serve-config',desired,etag);
+ if(empty||legacySystemMigration)await core.request('POST','serve-config',desired,etag);
  const endpoint='https://'+dns+'/';
  const address=(status.Self?.TailscaleIPs||status.TailscaleIPs||[]).find(value=>isIP(value)===4);
  if(!address)throw new Error('内嵌网络没有可验证的工作机地址；转发配置已保留，请重试');
  await probe({endpoint,address,timeoutMs,...core.platform==='linux'&&core.systemService?{coreSocket:core.socket}:{}});
- return {endpoint,privateNetworkOnly:true,changed:empty,httpsReady:true};
+ return {endpoint,privateNetworkOnly:true,changed:empty||legacySystemMigration,httpsReady:true};
 }
 
 /** Verify the certificate hostname and the actual product health, using the trusted core's IP. */

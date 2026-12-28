@@ -72,7 +72,7 @@ class WorkstationRegistry(private val context: Context, private val parent: Coro
     @Synchronized fun remove(id:String) { sessions.remove(id)?.close();persist(devices.value.filterNot { it.id==id });if(preferences.getString("default",null)==id)preferences.edit().remove("default").commit() }
     fun default(id:String) { require(devices.value.any { it.id==id });check(preferences.edit().putString("default",id).commit()) }
     fun default():String?=preferences.getString("default",null)?.takeIf{id->devices.value.any{it.id==id}}
-    @Synchronized fun close() { sessions.values.forEach { it.close() };sessions.clear() }
+    @Synchronized fun close() { HostGateway(context).checkpoint();sessions.values.forEach { it.close() };sessions.clear() }
 }
 class WorkstationSession(val record:Workstation,val host:HostGateway,val scope:CoroutineScope,context:Context?=null) {
     val tasks=RemoteTasks(host,scope)

@@ -75,7 +75,12 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         select(record.id)
     }
     fun remove(id:String){if(selected.value?.record?.id==id){desktop.close();selected.value=null};registry.remove(id)}
-    init{registry.default()?.let{id->selected.value=registry.session(id)}}
+    init{
+        // The saved computer catalogue is the source of truth on every cold start.
+        // A missing last-selection entry must not route back to the built-in workstation.
+        (registry.default() ?: registry.devices.value.firstOrNull()?.id)?.let{id->selected.value=registry.session(id)}
+    }
+    suspend fun checkpoint(){withContext(Dispatchers.IO){host.checkpoint()}}
     override fun onCleared() { desktop.close(); registry.close(); super.onCleared() }
 }
 
@@ -92,6 +97,10 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     val remote by vm.remote.state.collectAsStateWithLifecycle()
     val taskLifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val currentRemote=vm.remote
+    DisposableEffect(taskLifecycle){
+        val observer=androidx.lifecycle.LifecycleEventObserver{_,event->if(event==androidx.lifecycle.Lifecycle.Event.ON_STOP){vm.viewModelScope.launch(NonCancellable){vm.checkpoint()}}}
+        taskLifecycle.addObserver(observer);onDispose{taskLifecycle.removeObserver(observer)}
+    }
     LaunchedEffect(currentRemote,screen,chat){
         if(screen=="history"&&chat.isNotBlank())taskLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED){
             while(isActive){delay(2000);currentRemote.refreshLatest(chat)}
@@ -134,6 +143,16 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     }) { padding ->
         when(screen) {
             "home" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(16.dp),contentPadding=PaddingValues(bottom=24.dp)) {
+                item { Panel(Modifier.fillMaxWidth()) {
+                    Text("我的电脑 · ${devices.size} 台",style=MaterialTheme.typography.titleLarge)
+                    Text("当前：${selectedHost?.record?.name ?: vm.host.endpoint}",style=MaterialTheme.typography.bodyMedium)
+                    devices.forEach{device->
+                        Action((if(selectedHost?.record?.id==device.id)"当前 · " else "连接 · ")+device.name,Modifier.fillMaxWidth()){
+                            vm.select(device.id)
+                        }
+                    }
+                    Action("选择或添加电脑",Modifier.fillMaxWidth()){sheet="devices"}
+                } }
                 item { Text("三个独立工作空间",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.padding(vertical=16.dp)) }
                 item { Panel(Modifier.fillMaxWidth()) { Text("开发机 Agent",style=MaterialTheme.typography.titleLarge);Text("保留电脑上的任务、模型与skills。手机发起和操作，电脑执行。");Action("进入开发机任务",Modifier.fillMaxWidth()){screen="remote";vm.remote.connect()} } }
                 item { Panel(Modifier.fillMaxWidth()) { Text("远程桌面",style=MaterialTheme.typography.titleLarge);Text("实时画面、直接操作、键盘、画质与显示设置。");Action("进入远程桌面",Modifier.fillMaxWidth()){screen="desktop"} } }
@@ -255,7 +274,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     devices.forEach{device->Panel(Modifier.fillMaxWidth()){
                         Text((if(selectedHost?.record?.id==device.id)"当前 · " else "")+device.name,style=MaterialTheme.typography.titleMedium)
                         Text(device.endpoint,style=MaterialTheme.typography.bodySmall)
-                        Action("连接 · ${device.name}",Modifier.fillMaxWidth()){runCatching{vm.select(device.id)}.onSuccess{sheet=null;screen="remote"}.onFailure{error=it.message}}
+                        Action("连接 · ${device.name}",Modifier.fillMaxWidth()){runCatching{vm.select(device.id)}.onSuccess{sheet=null;screen=if(screen=="desktop")"desktop" else "home"}.onFailure{error=it.message}}
                         Row(Modifier.height(IntrinsicSize.Min),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             Action("重命名",Modifier.weight(1f).fillMaxHeight()){renameId=device.id;renameText=device.name}
                             Action("移除电脑",Modifier.weight(1f).fillMaxHeight()){removal=device}
@@ -270,7 +289,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     }}
                     OutlinedTextField(name,{name=it},Modifier.fillMaxWidth(),label={Text("电脑名称")})
                     OutlinedTextField(address,{address=it},Modifier.fillMaxWidth(),label={Text("电脑Tailscale HTTPS地址")})
-                    Action("添加工作电脑",Modifier.fillMaxWidth()){runCatching{vm.registry.add(name,address)}.onSuccess{name="";address="";error=null}.onFailure{error=it.message}}
+                    Action("添加工作电脑",Modifier.fillMaxWidth()){runCatching{vm.registry.add(name,address)}.onSuccess{device->vm.select(device.id);name="";address="";error=null}.onFailure{error=it.message}}
                     Notice(error)
                 }
                 "pair" -> { var token by remember { mutableStateOf("") };Text("开发机配对");OutlinedTextField(token,{token=it},Modifier.fillMaxWidth(),label={Text("工作台配对密钥")},visualTransformation=PasswordVisualTransformation());Action("配对",Modifier.fillMaxWidth(),!remote.busy){vm.remote.pair(token)};Notice(remote.error,remote.result) }

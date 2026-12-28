@@ -62,6 +62,11 @@ jobs:
           name: windows-workstation-runtime-acceptance
           path: .state/desktop-bundle/win32-x64
           retention-days: 3
+      - name: Build Windows system desktop service wrapper
+        if: runner.os == 'Windows'
+        env:
+          TARS_GO: go
+        run: node scripts/build-system-desktop-service.mjs
       - name: Install desktop packaging dependencies
         run: npm ci --prefix desktop
       - name: Package companion with bundled workstation runtime

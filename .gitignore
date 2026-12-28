@@ -59,3 +59,8 @@ __pycache__/
 !docs/delivery-exit-criteria.md
 
 !docs/acceptance-0.4.0.md
+
+# Generated Windows SCM wrapper; rebuilt from desktop/system-service on Windows CI.
+desktop/src/tars-system-desktop.exe
+
+!docs/usability-1.0-progress.md

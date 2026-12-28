@@ -77,7 +77,7 @@ export class WorkstationHost {
   const file=path.join(this.stateDirectory,'workstation.json');await this.writeState(file,JSON.stringify(next));this.config=next;
   return this.publicConfig();
  }
- publicConfig(){return {port:this.port,directories:this.config?.roots||[],display:this.config?.desktopDisplay||null,mediaConfigured:!!this.config?.mediaPython,codexConfigured:!!this.config?.codexAppContextThreadId};}
+ publicConfig(){return {port:this.port,directories:this.config?.roots||[],display:this.config?.desktopDisplay||null,mediaConfigured:!!this.config?.mediaPython,codexContext:this.config?.codexAppContextThreadId||null,codexConfigured:!!this.config?.codexAppContextThreadId};}
  async health(){
   const result=await this.request('GET','api/health');
   // Public health can belong to a stale or different process occupying the port.

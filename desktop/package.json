@@ -1,6 +1,6 @@
 {
   "name": "tars-agent-desktop",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Integrated agent workstation, remote desktop and private network",
   "type": "module",
