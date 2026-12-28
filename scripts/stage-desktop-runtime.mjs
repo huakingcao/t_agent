@@ -24,7 +24,7 @@ if(browserBuild.target!==target||browserBuild.playwright!==JSON.parse(await fs.r
 await fs.cp(browser,path.join(stage,'browser'),{recursive:true,verbatimSymlinks:true,filter:file=>!file.split(path.sep).some(part=>['.links','__dirlock'].includes(part))});
 await fs.mkdir(path.join(stage,'network'),{recursive:true});
 await fs.copyFile(path.join(root,'.state/upstream/tailscale-core/LICENSE'),path.join(stage,'network/LICENSE'));
-await fs.writeFile(path.join(stage,'network/MODIFICATIONS.txt'),'Tars Agent namespaces the pinned upstream core to isolate its service, pipe and registry identity. See desktop/src/core-namespace.mjs and corePin in manifest.json.\n');
+await fs.writeFile(path.join(stage,'network/MODIFICATIONS.txt'),'HkAagent namespaces the pinned upstream core to isolate its service, pipe and registry identity. See desktop/src/core-namespace.mjs and corePin in manifest.json.\n');
 for(const entry of build.results.filter(value=>value.platform===(process.platform==='win32'?'windows':'linux'))){
  const bytes=await fs.readFile(path.join(core,entry.file));if(createHash('sha256').update(bytes).digest('hex')!==entry.sha256)throw new Error('Built network checksum mismatch');
  await fs.copyFile(path.join(core,entry.file),path.join(stage,'network',entry.file));

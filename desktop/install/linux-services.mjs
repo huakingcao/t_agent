@@ -88,7 +88,7 @@ if(action==='uninstall'){
    await run('runuser',['-u',username,'--',process.execPath,'--input-type=module','-e',script,storeUrl.href,userUnit,plan.workstation.content]);created.push(userUnit);
   }
   await run('systemctl',['daemon-reload']);if(userBus)await userCommand(['daemon-reload']);
-  if(userBus&&await fs.access('/tmp/.X11-unix/X'+display.slice(1)).then(()=>true,()=>false))await userCommand(['set-environment','DISPLAY='+display,'XAUTHORITY='+xauthority]);
+  if(userBus&&await fs.access('/tmp/.X11-unix/X'+display.slice(1).split('.')[0]).then(()=>true,()=>false))await userCommand(['set-environment','DISPLAY='+display,'XAUTHORITY='+xauthority]);
   await run('systemctl',['enable','--now',plan.network.name],{timeout:30000});
   if(deferred){
    // A boot recovery may precede the owner's login and D-Bus session. Enable
@@ -96,7 +96,7 @@ if(action==='uninstall'){
    const activation=await fs.readFile(new URL(moduleRoot+'linux-user-activation.mjs',import.meta.url),'utf8');
    const enable=activation+'\nawait enableUserUnit(...process.argv.slice(1));';
    await run('runuser',['-u',username,'--',process.execPath,'--input-type=module','-e',enable,userDirectory,plan.workstation.name]);
-   const graphical=await fs.access('/tmp/.X11-unix/X'+display.slice(1)).then(()=>true,()=>false);
+   const graphical=await fs.access('/tmp/.X11-unix/X'+display.slice(1).split('.')[0]).then(()=>true,()=>false);
    if(userBus&&graphical)await userCommand(['start',plan.workstation.name]);
   }else{
    await userCommand(['enable','--now',plan.workstation.name]);

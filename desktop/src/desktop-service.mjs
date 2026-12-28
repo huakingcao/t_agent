@@ -28,7 +28,7 @@ if(mode==='network'){
  const deadline=Date.now()+20000;while(!operatorReady&&Date.now()<deadline&&!stopping)await new Promise(resolve=>setTimeout(resolve,100));
  if(!operatorReady){await host.stop();throw new Error('System network operator could not be configured')}
 }else{
- if(!path.isAbsolute(state||'')||process.platform==='linux'&&(process.getuid()===0||!/^:\d+$/.test(process.env.DISPLAY||'')))throw new Error('Workstation capture must run in an unprivileged graphical session');
+ if(!path.isAbsolute(state||'')||process.platform==='linux'&&(process.getuid()===0||!/^:\d+(?:\.\d+)?$/.test(process.env.DISPLAY||'')))throw new Error('Workstation capture must run in an unprivileged graphical session');
  host=new WorkstationHost({root:runtime.root,stateDirectory:state,runtimeDefaults:{mediaPython:runtime.python,mediaDirectory:runtime.mediaDirectory,browserExecutable:runtime.browser,windowsCaptureDirectory:runtime.windowsCaptureDirectory}});
  await host.prepare();
  const {ServiceManager,createController}=await import(pathToFileURL(path.join(runtime.root,'src/service-control.mjs')));

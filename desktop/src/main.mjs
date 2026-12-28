@@ -2,6 +2,7 @@ import {app,BrowserWindow,ipcMain,shell,dialog,clipboard} from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
+import {graphicalSession} from './graphical-session.mjs';
 import {randomBytes} from 'node:crypto';
 import {UpdateController} from './update-controller.mjs';
 import {linuxUpdateHandoff} from './linux-update-handoff.mjs';
@@ -30,9 +31,11 @@ const installedService=app.isPackaged?await readServiceRegistration(process.reso
 // A graphical login may use a new display number or a new authority file.
 // Publish the current user's actual session to the independently managed user service.
 if(installedService&&process.platform==='linux'){
- const display=process.env.DISPLAY,authority=process.env.XAUTHORITY||path.join(os.homedir(),'.Xauthority');
- if(!/^:\d+$/.test(display||'')||!path.isAbsolute(authority)||/[\r\n\0]/.test(authority))throw new Error('Invalid graphical session environment');
+ const manager=process.env.DISPLAY?'':(await promisify(execFile)('systemctl',['--user','show-environment'],{timeout:10000})).stdout;
+ const {display,authority}=graphicalSession(process.env,os.homedir(),manager);
+ process.env.DISPLAY=display;process.env.XAUTHORITY=authority;
  await promisify(execFile)('systemctl',['--user','set-environment','DISPLAY='+display,'XAUTHORITY='+authority],{timeout:10000});
+ await promisify(execFile)('systemctl',['--user','reset-failed','tars-agent-workstation.service'],{timeout:10000});
  await promisify(execFile)('systemctl',['--user','restart','tars-agent-workstation.service'],{timeout:30000});
 }
 function handle(channel,callback){ipcMain.handle(channel,async(event,...args)=>{

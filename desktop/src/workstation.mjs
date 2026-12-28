@@ -44,7 +44,7 @@ export class WorkstationHost {
   }
   this.validateConfig(this.config);
   // Pairing and project settings persist, but an Xorg login's display identity does not.
-  if(this.platform==='linux'&&/^:\d+$/.test(process.env.DISPLAY||'')){
+  if(this.platform==='linux'&&/^:\d+(?:\.\d+)?$/.test(process.env.DISPLAY||'')){
    this.config={...this.config,desktopDisplay:process.env.DISPLAY,desktopXauthority:process.env.XAUTHORITY||path.join(os.homedir(),'.Xauthority')};
    await this.writeState(file,JSON.stringify(this.config));
   }
@@ -76,7 +76,7 @@ export class WorkstationHost {
   const next={...this.config};
   if(directory!=null){if(typeof directory!=='string'||!path.isAbsolute(directory)||(await fs.stat(directory)).isDirectory()!==true)throw new Error('请选择存在的工作目录');next.roots=[directory];}
   if(mediaPython!=null){if(typeof mediaPython!=='string'||!path.isAbsolute(mediaPython)||!(await fs.stat(mediaPython)).isFile())throw new Error('媒体运行时不可用');next.mediaPython=mediaPython;}
-  if(display!=null){if(this.platform==='linux'&&!/^:\d+$/.test(display))throw new Error('图形会话标识无效');next.desktopDisplay=display;}
+  if(display!=null){if(this.platform==='linux'&&!/^:\d+(?:\.\d+)?$/.test(display))throw new Error('图形会话标识无效');next.desktopDisplay=display;}
   if(codexContext!=null){if(typeof codexContext!=='string'||!/^\w[\w-]{7,99}$/.test(codexContext))throw new Error('请输入有效的本机 Codex 工作上下文 ID');next.codexAppContextThreadId=codexContext;}
   this.validateConfig(next);
   const file=path.join(this.stateDirectory,'workstation.json');await this.writeState(file,JSON.stringify(next));this.config=next;

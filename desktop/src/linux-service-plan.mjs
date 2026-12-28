@@ -4,7 +4,7 @@ function absolute(value){if(typeof value!=='string'||!path.posix.isAbsolute(valu
 /** Installation preview only. Writing system service files is owned by the installer. */
 export function linuxServicePlan({installDirectory,userStateDirectory,userId,display=':0',xauthority}){
  absolute(installDirectory);absolute(userStateDirectory);absolute(xauthority);
- if(!Number.isInteger(userId)||userId<1||!/^:\d+$/.test(display))throw new Error('Invalid workstation session identity');
+ if(!Number.isInteger(userId)||userId<1||!/^:\d+(?:\.\d+)?$/.test(display))throw new Error('Invalid workstation session identity');
  const electron=path.posix.join(installDirectory,'tars-agent-desktop');
  const entry=path.posix.join(installDirectory,'resources/tars-service/desktop-service.mjs');
  const runtime=path.posix.join(installDirectory,'resources/tars-runtime');
@@ -14,7 +14,7 @@ export function linuxServicePlan({installDirectory,userStateDirectory,userId,dis
   'ExecStart='+[electron,entry,'network',runtime,'/var/lib/tars-agent-network','/run/tars-agent-network/core.sock',String(userId)].map(quoted).join(' '),
   'ProtectHome=read-only','ProtectSystem=strict','ReadWritePaths=/var/lib/tars-agent-network /run/tars-agent-network','PrivateTmp=true','NoNewPrivileges=true',
   'CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW','AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW','','[Install]','WantedBy=multi-user.target',''].join('\n');
- const user=['[Unit]','Description=HkAagent workstation user session','After=graphical-session.target','PartOf=graphical-session.target','StartLimitIntervalSec=300','StartLimitBurst=5','','[Service]',...common,
+ const user=['[Unit]','Description=HkAagent workstation user session','ConditionEnvironment=DISPLAY','After=graphical-session.target','PartOf=graphical-session.target','StartLimitIntervalSec=300','StartLimitBurst=5','','[Service]',...common,
   'PassEnvironment=DISPLAY XAUTHORITY',
   'ExecStart='+[electron,entry,'workstation',runtime,userStateDirectory].map(quoted).join(' '),
   'NoNewPrivileges=true','','[Install]','WantedBy=graphical-session.target',''].join('\n');
