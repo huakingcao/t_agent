@@ -42,7 +42,12 @@ class DesktopVisualGalleryTest {
  private fun tap(matcher:SemanticsMatcher,scroll:Boolean=false){
   println("Owned desktop gallery tap: $matcher; scroll=$scroll")
   val node=compose.onNode(matcher)
-  if(scroll)node.performScrollTo()
+  if(scroll){
+   var parent=node.fetchSemanticsNode().parent
+   var scrollable=false
+   while(parent!=null){if(parent.config.contains(SemanticsActions.ScrollBy))scrollable=true;parent=parent.parent}
+   if(scrollable)node.performScrollTo()
+  }
   compose.mainClock.advanceTimeBy(600);compose.waitForIdle()
   node.assertIsDisplayed().assertIsEnabled()
   val area=node.fetchSemanticsNode().boundsInWindow

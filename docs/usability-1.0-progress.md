@@ -60,3 +60,7 @@ Ubuntu 首轮实际视频在像素变化断言失败，真实 XWD/Xrandr 证明�
 追加通用输入阻断项：手机历史入口改为打开整台电脑桌面，取消自动定位 Codex；服务端文字通过同一采集端的认证 RFB 输入，不使用本机剪贴板/Ctrl+V。实际隔离 :95 编辑器（中文、换行、Tab）、VTE 终端执行命令、Chrome 文本框、当前焦点/剪贴板保持、旧租约拒绝均通过；实际 Android 触摸选择编辑器及文字按钮输入也通过。证据 `.state/current-focus-9KcTMe/`；原 GNOME 私有会话启动、Chrome 标题就绪和 AndroidView 语义查找失败保留，后两项修正测试准备/实际触摸方式，不改输入断言。Windows 自有机使用当前源码覆盖后，真实普通窗口收到完整中文和 Windows CRLF，通过 UTF8/base64 精确回读核对；该覆盖仍不是最终包。
 
 新增独立“锁屏 Win+L”和外接键盘 Win/Insert/PrtSc/Pause/锁定键映射。Windows 实际 Win+L 未锁屏，L 进入编辑器，明确阻断；定位原生上游 Windows logo 键缺少 E0 扩展扫描码标记，加入源码构建的有界修正并保留对应 GPL 源码。该原生修改需新 CI 二进制、真实 Win+L/Win+R/安全界面及锁屏恢复验收，未以发送回执当通过。当前 debug/release 构建和 lint 已通过，Android 核心 30 项通过；新签名/图库/十分钟性能及精确双平台包仍待最终复验，不发布。
+
+2026-12-28 本轮续验：当前 Android 横屏固定编辑行因 Compose DSL 隐式 maxHeight 接收者导致编译失败，已在 BoxWithConstraints 保存约束再引用；debug/debugTest/release/lint 与 benchmark/benchmarkTest 重建通过。图库对固定编辑行仍无条件 performScrollTo 的测试准备错误已修正，仅存在滚动祖先时滚动，原文字边界、触摸完整性、系统/IME遮挡和单窗口断言保留。当前优化构建8配置×7桌面界面全部通过（APK d44d4aad718fb6e2f1894d898edc6824ab4f3e72e2af049f033d3ecdcbd0a39d；测试APK 939c6907a2a642edf562cf8b2a769d275c646f83c122662f4f682d7f563c2feb）。完整功能/性能及新签名仍待匹配复验。
+
+Ubuntu GNOME Xorg 的真正锁屏专项先失败：自有VM缺少gjs，org.gnome.ScreenSaver代理无法启动；补齐桌面依赖后真实Super+L锁屏通过。远程解锁初次失败因VM仍是旧完整包的剪贴板paste路径；覆盖当前native-remote输入代码、重启该VM用户服务后，真实密码解锁及锁屏→解锁→终端输入执行均通过，结果精确HK_UBUNTU_POST_UNLOCK_OK。证据私有ubuntu-current-super-lock.log、ubuntu-current-lock-then-unlock.log、ubuntu-post-unlock-input.log。上述覆盖包仅用于诊断，最终完整精确CI包仍需复验；不以Windows锁屏替代Ubuntu，不以回执替代系统锁屏状态。当前Windows556a7b4源码构建CI52259975337成功、native文件与归档清单已核对并覆盖自有VM，服务/锁屏解锁专项继续，尚不认定通过。交付锁保留。

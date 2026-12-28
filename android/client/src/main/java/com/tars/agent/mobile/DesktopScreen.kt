@@ -140,6 +140,7 @@ import org.json.JSONObject
             val panelScroll=rememberScrollState()
             LaunchedEffect(panel){if(panel!=null)panelScroll.scrollTo(0)}
             BoxWithConstraints(Modifier.fillMaxWidth().imePadding()){
+            val availablePanelHeight=maxHeight
             // Landscape IMEs can leave less than 100 dp. Keep editing, sending
             // and dismissal in one row instead of squeezing the footer glyphs.
             if(activePanel=="keyboard"&&landscape){
@@ -149,7 +150,7 @@ import org.json.JSONObject
                     Action("填入电脑当前焦点",Modifier.width(220.dp),keyboardText.isNotBlank()&&stream.inputReady){stream.paste(keyboardText)}
                     Action("收起面板",Modifier.width(140.dp)){panel=null;controls=false}
                 }
-                if(maxHeight>=180.dp)Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(panelScroll),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                if(availablePanelHeight>=180.dp)Column(Modifier.fillMaxWidth().weight(1f,fill=false).verticalScroll(panelScroll),verticalArrangement=Arrangement.spacedBy(12.dp)){
                     Text("电脑原始输入",style=MaterialTheme.typography.titleLarge)
                     Text("先在远程画面点击目标输入位置，文字和按键将发送到电脑当前焦点。")
                     RemoteKeyboard(stream.inputReady){code,modifiers->stream.chord(modifiers,code)}
