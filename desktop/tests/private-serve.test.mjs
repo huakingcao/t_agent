@@ -8,11 +8,11 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 test('boot upgrades only exact legacy product routes and preserves unconfigured and foreign shares',async()=>{
  const dns='owned.tail1234.ts.net';
- for(const config of [null,{},privateServeConfig(dns),{...privateServeConfig(dns),AllowFunnel:{[dns+':443']:true}},privateServeConfig(dns,{workstationPort:3191,recoveryPort:3191})]){
+ for(const config of [null,{},privateServeConfig(dns),{...privateServeConfig(dns),AllowFunnel:{[dns+':443']:true}},privateServeConfig(dns,{workstationPort:3191,recoveryPort:3191}),privateServeConfig(dns,{workstationPort:3191,recoveryPort:3191,powerPort:3192})]){
   const writes=[];const core={status:async()=>({BackendState:'Running',Self:{DNSName:dns}}),request:async(method,...args)=>{if(method==='GET')return {config,etag:'"original"'};writes.push(args)}};
-  const expected=JSON.stringify(config)===JSON.stringify(privateServeConfig(dns));const result=await migrateUnattendedServe(core);
+  const expected=[privateServeConfig(dns),privateServeConfig(dns,{workstationPort:3191,recoveryPort:3191})].some(previous=>JSON.stringify(config)===JSON.stringify(previous));const result=await migrateUnattendedServe(core);
   assert.equal(result.changed,expected);assert.equal(writes.length,expected?1:0);
-  if(expected)assert.deepEqual(writes[0],['serve-config',privateServeConfig(dns,{workstationPort:3191,recoveryPort:3191}),'"original"']);
+  if(expected)assert.deepEqual(writes[0],['serve-config',privateServeConfig(dns,{workstationPort:3191,recoveryPort:3191,powerPort:3192}),'"original"']);
  }
  assert.deepEqual(await migrateUnattendedServe({status:async()=>({BackendState:'Starting'})}),{ready:false,changed:false});
 });

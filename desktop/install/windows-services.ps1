@@ -25,6 +25,8 @@ $electron=Join-Path $installation 'tars-agent-desktop.exe'
 $entry=Join-Path $installation 'resources/tars-service/desktop-service.mjs'
 $taskName='TarsAgentWorkstation'
 $desktopTaskName='TarsAgentDesktop'
+$powerServiceName='TarsAgentPower'
+$powerBinary=Join-Path $installation 'resources/tars-service/tars-power-control.exe'
 $gatewayServiceName='TarsAgentDesktopGateway'
 $captureServiceName='TarsAgentCapture'
 $gatewayBinary=Join-Path $installation 'resources/tars-service/tars-system-desktop.exe'
@@ -54,9 +56,10 @@ function Set-HkAagentSecureAttention([switch]$Restore){
  try{$bytes=[Text.Encoding]::UTF8.GetBytes($record);$handle.Write($bytes,0,$bytes.Length);$handle.Flush($true)}finally{$handle.Dispose()}
  New-ItemProperty $policy -Name SoftwareSASGeneration -Value $applied -PropertyType DWord -Force|Out-Null
 }
+$powerService=Get-CimInstance Win32_Service -Filter "Name='$powerServiceName'"
 $gatewayService=Get-CimInstance Win32_Service -Filter "Name='$gatewayServiceName'"
 $captureService=Get-CimInstance Win32_Service -Filter "Name='$captureServiceName'"
-foreach($pair in @(@($gatewayService,$gatewayBinary),@($captureService,$captureBinary))){
+foreach($pair in @(@($gatewayService,$gatewayBinary),@($captureService,$captureBinary),@($powerService,$powerBinary))){
  if($pair[0] -and $pair[0].PathName -ne ('"'+$pair[1]+'"') -and $pair[0].PathName -ne ('"'+$pair[1]+'" -service')){throw 'Existing system desktop service belongs to a different installation'}
 }
 
@@ -116,6 +119,7 @@ function StopWorkstationTask {
  throw 'Previous workstation service is still running'
 }
 if($Action -eq 'Restart'){
+ if($powerService){Restart-Service $powerServiceName}
  if($gatewayService){Restart-Service $gatewayServiceName}
  if($captureService){Restart-Service $captureServiceName}
  if(-not $service){throw 'Product network service is not installed'}
@@ -124,7 +128,7 @@ if($Action -eq 'Restart'){
 }
 if($Action -eq 'Uninstall'){
  Set-HkAagentSecureAttention -Restore
- foreach($name in @($gatewayServiceName,$captureServiceName)){if(Get-Service $name -ErrorAction SilentlyContinue){Stop-Service $name -Force;Checked 'sc.exe' @('delete',$name)}}
+ foreach($name in @($powerServiceName,$gatewayServiceName,$captureServiceName)){if(Get-Service $name -ErrorAction SilentlyContinue){Stop-Service $name -Force;Checked 'sc.exe' @('delete',$name)}}
  if($desktopTask){Unregister-ScheduledTask $desktopTaskName -Confirm:$false}
  StopWorkstationTask
  if($task){Unregister-ScheduledTask $taskName -Confirm:$false}
@@ -191,7 +195,7 @@ Loop
 '@
 $command='"'+$electron+'" "'+$entry+'" workstation "'+$runtime+'" "'+$UserStateDirectory+'"'
 [IO.File]::WriteAllText($launcher,$vbs.Replace('COMMAND',$command.Replace('"','""')))
-$networkCreated=$false;$taskCreated=$false;$desktopCreated=$false;$gatewayCreated=$false;$captureCreated=$false
+$powerCreated=$false;$networkCreated=$false;$taskCreated=$false;$desktopCreated=$false;$gatewayCreated=$false;$captureCreated=$false
 try{
  if(-not $service){Checked $network @('install-system-daemon');$networkCreated=$true}
  $actionObject=New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ('"'+$launcher+'"') -WorkingDirectory $installation
@@ -220,6 +224,7 @@ try{
   $env:ELECTRON_RUN_AS_NODE='1'
   if(-not $DeferUserReadiness){Checked $electron @((Join-Path $installation 'resources/tars-service/installation-health.mjs'),$runtime,$UserStateDirectory)}
  }finally{$env:ELECTRON_RUN_AS_NODE=$previousRunAsNode}
+ if(-not(Test-Path $powerBinary -PathType Leaf)){throw 'Independent power service wrapper missing'}
  if(-not(Test-Path $gatewayBinary -PathType Leaf)){throw 'System desktop service wrapper missing'}
  New-Item -ItemType Directory -Force $systemState | Out-Null
  Checked 'icacls.exe' @($systemState,'/inheritance:r','/grant:r','*S-1-5-18:(OI)(CI)F','*S-1-5-32-544:(OI)(CI)F')
@@ -231,9 +236,10 @@ try{
  }finally{$env:ELECTRON_RUN_AS_NODE=$previousRunAsNode}
  if(-not $captureService){New-Service -Name $captureServiceName -BinaryPathName ('"'+$captureBinary+'" -service') -StartupType Automatic | Out-Null;$captureCreated=$true}
  if(-not $gatewayService){New-Service -Name $gatewayServiceName -BinaryPathName ('"'+$gatewayBinary+'"') -StartupType Automatic -DependsOn $serviceName | Out-Null;$gatewayCreated=$true}
+ if(-not $powerService){New-Service -Name $powerServiceName -BinaryPathName ('"'+$powerBinary+'"') -StartupType Automatic | Out-Null;$powerCreated=$true}
  # Recovery must restart capture without stopping its own authenticated gateway.
  Checked 'sc.exe' @('config',$gatewayServiceName,'depend=',$serviceName)
- foreach($name in @($gatewayServiceName,$captureServiceName)){
+ foreach($name in @($powerServiceName,$gatewayServiceName,$captureServiceName)){
   Checked 'sc.exe' @('failure',$name,'reset=','3600','actions=','restart/5000/restart/15000/restart/30000')
   Start-Service $name
  }
@@ -242,7 +248,7 @@ try{
  . (Join-Path $PSScriptRoot 'windows-update-recovery.ps1') -FunctionsOnly
  Sync-TarsInstalledRegistration $installation
 }catch{
- foreach($pair in @(@($gatewayCreated,$gatewayServiceName),@($captureCreated,$captureServiceName))){if($pair[0]){Stop-Service $pair[1] -Force -ErrorAction SilentlyContinue;& sc.exe delete $pair[1] | Out-Null}}
+ foreach($pair in @(@($powerCreated,$powerServiceName),@($gatewayCreated,$gatewayServiceName),@($captureCreated,$captureServiceName))){if($pair[0]){Stop-Service $pair[1] -Force -ErrorAction SilentlyContinue;& sc.exe delete $pair[1] | Out-Null}}
  if($desktopCreated -and -not $desktopTask){Unregister-ScheduledTask $desktopTaskName -Confirm:$false -ErrorAction SilentlyContinue}
  if($taskCreated -and -not $task){
   StopWorkstationTask

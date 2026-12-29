@@ -133,7 +133,7 @@ async function initialize(profile){
  await fs.mkdir(path.join(GUARD,'install'),{recursive:true,mode:0o700});await fs.mkdir(path.join(GUARD,'src'),{recursive:true,mode:0o700});
  for(const name of ['linux-update.mjs','linux-services.mjs'])await writeJournal(path.join(GUARD,name==='linux-update.mjs'?name:'install/'+name),await fs.readFile(path.join(here,name)));
  const serviceDirectory=path.basename(here)==='install'?path.join(here,'../src'):path.join(here,'../tars-service');
- for(const name of ['linux-service-plan.mjs','runtime.mjs','linux-user-activation.mjs'])await writeJournal(path.join(GUARD,'src',name),await fs.readFile(path.join(serviceDirectory,name)));
+ for(const name of ['linux-service-plan.mjs','runtime.mjs','linux-user-activation.mjs','gdm-xorg.mjs'])await writeJournal(path.join(GUARD,'src',name),await fs.readFile(path.join(serviceDirectory,name)));
  await writeJournal(path.join(GUARD,'recover.sh'),bootstrap(profile));
  const unit=['[Unit]','Description=HkAagent interrupted update recovery','After=network-online.target systemd-user-sessions.service','Wants=network-online.target',
   'StartLimitIntervalSec=300','StartLimitBurst=4','','[Service]','Type=oneshot','UMask=0077',

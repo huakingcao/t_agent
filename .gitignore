@@ -65,3 +65,9 @@ __pycache__/
 desktop/src/tars-system-desktop.exe
 
 !docs/usability-1.0-progress.md
+
+# 1.1.2 independent machine power service
+desktop/src/tars-power-control.exe
+!docs/power-1.1.2-progress.md
+!docs/acceptance-1.1.2.md
+!docs/HkAagent-1.1.2-安装使用.md

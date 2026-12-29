@@ -114,7 +114,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             // A history route belongs to its original computer. Switching an
             // address or removing a device must never reuse that thread ID.
             if(screen=="history"){chat="";screen="remote"}
-            if(sheet in listOf("pair","new-task","workstation-files","workstation-tools"))sheet=null
+            if(sheet in listOf("pair","new-task","workstation-files","workstation-tools","power"))sheet=null
         }
     }
     BackHandler(sheet != null || screen != "home") { if(sheet != null)sheet=null else screen="home" }
@@ -155,7 +155,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 } }
                 item { Text("三个独立工作空间",style=MaterialTheme.typography.headlineMedium,modifier=Modifier.padding(vertical=16.dp)) }
                 item { Panel(Modifier.fillMaxWidth()) { Text("开发机 Agent",style=MaterialTheme.typography.titleLarge);Text("保留电脑上的任务、模型与skills。手机发起和操作，电脑执行。");Action("进入开发机任务",Modifier.fillMaxWidth()){screen="remote";vm.remote.connect()} } }
-                item { Panel(Modifier.fillMaxWidth()) { Text("远程桌面",style=MaterialTheme.typography.titleLarge);Text("实时画面、直接操作、键盘、画质与显示设置。");Action("进入远程桌面",Modifier.fillMaxWidth()){screen="desktop"} } }
+                item { Panel(Modifier.fillMaxWidth()) { Text("远程桌面",style=MaterialTheme.typography.titleLarge);Text("实时画面、直接操作、键盘、画质与显示设置。");Action("进入远程桌面",Modifier.fillMaxWidth()){screen="desktop"};Action("电脑电源与重启",Modifier.fillMaxWidth()){sheet="power"} } }
                 item { Panel(Modifier.fillMaxWidth()) { Text("手机本地 Agent",style=MaterialTheme.typography.titleLarge);Text("手机独立DeepSeek / GLM Key。会话与工具在手机执行，不依赖开发机。");Action("进入手机 Agent",Modifier.fillMaxWidth()){screen="phone";vm.phone.list()} } }
             }
             "phone" -> LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -293,7 +293,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     Notice(error)
                 }
                 "pair" -> { var token by remember { mutableStateOf("") };Text("开发机配对");OutlinedTextField(token,{token=it},Modifier.fillMaxWidth(),label={Text("工作台配对密钥")},visualTransformation=PasswordVisualTransformation());Action("配对",Modifier.fillMaxWidth(),!remote.busy){vm.remote.pair(token)};Notice(remote.error,remote.result) }
-                "settings" -> {var endpoint by remember {mutableStateOf(vm.host.endpoint)};Text("工作机与组网");Text("通过私有网络连接工作电脑。手机本地任务无需配对电脑。");OutlinedTextField(endpoint,{endpoint=it},Modifier.fillMaxWidth(),label={Text("开发机HTTPS地址")});var error by remember{mutableStateOf<String?>(null)};Action("保存工作机地址",Modifier.fillMaxWidth()){runCatching{vm.connectAddress(endpoint)}.onSuccess{error=null;sheet=null}.onFailure{error=it.message}};Notice(error);NetworkPanel();WorkstationRecoveryPanel(vm.host)}
+                "power" -> MachinePowerPanel(vm.host,selectedHost?.record?.name ?: vm.host.endpoint)
+                "settings" -> {var endpoint by remember {mutableStateOf(vm.host.endpoint)};Text("工作机与组网");Text("通过私有网络连接工作电脑。手机本地任务无需配对电脑。");OutlinedTextField(endpoint,{endpoint=it},Modifier.fillMaxWidth(),label={Text("开发机HTTPS地址")});var error by remember{mutableStateOf<String?>(null)};Action("保存工作机地址",Modifier.fillMaxWidth()){runCatching{vm.connectAddress(endpoint)}.onSuccess{error=null;sheet=null}.onFailure{error=it.message}};Notice(error);NetworkPanel();Action("电脑电源与重启",Modifier.fillMaxWidth()){sheet="power"};WorkstationRecoveryPanel(vm.host)}
                 "new-task" -> key(vm.host.endpoint){NewTaskPanel(vm.remote){id->sheet=null;chat=id;screen="history";vm.remote.history(id)}}
             }
             Action("关闭",Modifier.fillMaxWidth()){sheet=null}

@@ -25,6 +25,7 @@ const username=account[0];
 if(!userState.startsWith(ownerHome+'/')||!xauthority.startsWith(ownerHome+'/')&&!xauthority.startsWith('/run/user/'+owner+'/'))throw new Error('User state and graphical identity must belong to the selected home');
 const plan=linuxServicePlan({installDirectory:installation,userStateDirectory:userState,userId:Number(owner),display,xauthority});
 const systemUnit=path.join('/etc/systemd/system',plan.network.name);
+const powerUnit=path.join('/etc/systemd/system',plan.power.name);
 const gatewayUnit=path.join('/etc/systemd/system',plan.gateway.name);
 const userDirectory=path.join(ownerHome,'.config/systemd/user');
 const userUnit=path.join(userDirectory,plan.workstation.name);
@@ -37,6 +38,7 @@ const registration=path.join(installation,'resources/tars-service/service-regist
 async function checkOwnedUnit(file,expected){
  try{const text=await fs.readFile(file,'utf8');if(text!==expected)throw new Error('Existing service configuration differs; refusing to overwrite '+file);return true}catch(error){if(error.code==='ENOENT')return false;throw error}
 }
+const hadPower=await checkOwnedUnit(powerUnit,plan.power.content);
 const hadSystem=await checkOwnedUnit(systemUnit,plan.network.content),hadUser=await checkOwnedUnit(userUnit,plan.workstation.content),hadDesktop=await checkOwnedUnit(autostartFile,plan.desktop.content),hadGateway=await checkOwnedUnit(gatewayUnit,plan.gateway.content);
 const userCommand=async args=>{
  const socket='/run/user/'+owner+'/bus';await fs.access(socket);
@@ -45,6 +47,7 @@ const userCommand=async args=>{
 if(action==='uninstall'){
  try{const record=JSON.parse(await fs.readFile(gdmRecord,'utf8'));if(record.path!==gdmFile||typeof record.original!=='string'||typeof record.applied!=='string')throw new Error('Invalid GDM restoration record');if(await fs.readFile(gdmFile,'utf8')===record.applied){const {writeDurable}=await import(pathToFileURL(path.join(installation,'resources/tars-runtime/adapter/src/durable-state.mjs')));await writeDurable(gdmFile,record.original,{mode:0o644});await fs.rm(gdmRecord);}}catch(e){if(e.code!=='ENOENT')throw e}
 
+ if(hadPower){await run('systemctl',['disable','--now',plan.power.name]);await fs.unlink(powerUnit);await run('systemctl',['daemon-reload'])}
  if(hadGateway){await run('systemctl',['disable','--now',plan.gateway.name]);await fs.unlink(gatewayUnit);await run('systemctl',['daemon-reload'])}
  if(hadDesktop)await run('runuser',['-u',username,'--','rm','-f','--',autostartFile]);
  if(hadUser){
@@ -81,6 +84,7 @@ if(action==='uninstall'){
    const script='const {writeDurable}=await import(process.argv[1]);await writeDurable(process.argv[2],process.argv[3],{mode:0o644,exclusive:true});';
    await run('runuser',['-u',username,'--',process.execPath,'--input-type=module','-e',script,storeUrl.href,autostartFile,plan.desktop.content]);created.push(autostartFile);
   }
+  if(!hadPower)await write(powerUnit,plan.power.content,0,0);
   if(!hadGateway)await write(gatewayUnit,plan.gateway.content,0,0);
   if(!hadSystem)await write(systemUnit,plan.network.content,0,0);
   if(!hadUser){
@@ -115,9 +119,11 @@ if(action==='uninstall'){
   }catch(error){if(error.code!=='ENOENT')throw error}
   await run('env',['ELECTRON_RUN_AS_NODE=1',process.execPath,path.join(installation,'resources/tars-service/system-desktop.mjs'),'provision',path.join(installation,'resources/tars-runtime'),'/var/lib/tars-agent-desktop',userState],{timeout:30000});
   await run('systemctl',['enable','--now',plan.gateway.name],{timeout:30000});
+  await run('systemctl',['enable','--now',plan.power.name],{timeout:30000});
   const metadata=JSON.stringify({schema:1,platform:'linux',owner,systemDesktop:true,workstationState:path.normalize(userState)});
   await writeDurable(registration,metadata,{mode:0o644});
  }catch(error){
+  if(created.includes(powerUnit)){await run('systemctl',['disable','--now',plan.power.name]).catch(()=>{});await fs.rm(powerUnit,{force:true})}
   if(created.includes(gatewayUnit)){await run('systemctl',['disable','--now',plan.gateway.name]).catch(()=>{});await fs.rm(gatewayUnit,{force:true})}
   if(created.includes(autostartFile))await run('runuser',['-u',username,'--','rm','-f','--',autostartFile]);
   if(created.includes(userUnit)){await userCommand(['disable','--now',plan.workstation.name]).catch(()=>{});await run('runuser',['-u',username,'--','rm','-f','--',path.join(userDirectory,'graphical-session.target.wants',plan.workstation.name),userUnit])}

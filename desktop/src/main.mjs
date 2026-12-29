@@ -162,7 +162,7 @@ handle('network:stop',async()=>{
  await core?.suspend();
  return {phase:'stopped',managedExternally:!!core?.systemService};
 });
-handle('network:serve',async()=>{if(!core)throw new Error('先启动内嵌核心');return enablePrivateServe(core,installedService?.systemDesktop?{workstationPort:3191,recoveryPort:3191}:undefined);});
+handle('network:serve',async()=>{if(!core)throw new Error('先启动内嵌核心');return enablePrivateServe(core,installedService?.systemDesktop?{workstationPort:3191,recoveryPort:3191,powerPort:3192}:undefined);});
 handle('network:open-auth',async(value)=>{if(!core)throw new Error('先启动内嵌核心');return core.openAuthentication(value,url=>shell.openExternal(url));});
 app.whenReady().then(()=>{
   window=new BrowserWindow({width:1180,height:820,show:false,webPreferences:{preload:path.join(directory,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});

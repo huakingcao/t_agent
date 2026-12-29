@@ -29,6 +29,7 @@ class HostGateway @JvmOverloads constructor(context: Context, private val fixedE
     val client = httpClient ?: OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS).writeTimeout(30, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).pingInterval(15, TimeUnit.SECONDS).build()
+    private val powerClient by lazy { client.newBuilder().retryOnConnectionFailure(false).callTimeout(20,TimeUnit.SECONDS).build() }
     var endpoint: String
         get() = fixedEndpoint ?: preferences.getString("endpoint", DEFAULT_HOST)!!
         private set(value) { check(preferences.edit().putString("endpoint", value).commit()) }
@@ -85,7 +86,7 @@ class HostGateway @JvmOverloads constructor(context: Context, private val fixedE
         error("DNS retry exhausted")
     }
     private suspend fun <T> executeOnce(request: Request, read: (Response)->T): T = suspendCancellableCoroutine { continuation ->
-        val call=client.newCall(request)
+        val call=(if(request.url.encodedPath.startsWith("/power/"))powerClient else client).newCall(request)
         continuation.invokeOnCancellation {call.cancel()}
         call.enqueue(object:Callback {
             override fun onFailure(call:Call,error:IOException){if(continuation.isActive)continuation.resumeWithException(error)}
@@ -149,6 +150,29 @@ class HostGateway @JvmOverloads constructor(context: Context, private val fixedE
     fun finishRecoveryRequest(expected: String) = synchronized(recoveryLock) {
         if (recoveryRequestId() == expected) recoveryRequestId(null)
     }
+    suspend fun power(operation:String,body:JSONObject?=null):JSONObject=withContext(Dispatchers.IO){
+        require(operation in listOf("status","restart") || operation.matches(Regex("receipt\\?requestId=[a-zA-Z0-9_-]{16,80}"))){"电脑电源操作无效"}
+        val request=Request.Builder().url(endpoint+"power/api/"+operation).header("Cookie",cookie())
+        body?.let{request.post(it.toString().toRequestBody("application/json".toMediaType()))}
+        execute(request.build()){response->
+            val bytes=response.body?.byteStream()?.readBounded(65536) ?: throw IOException("电脑电源服务返回为空")
+            val value=try{JSONObject(String(bytes,Charsets.UTF_8))}catch(error:Exception){throw IOException("未连接到 1.1.2 独立电源服务，请升级电脑端")}
+            if(!response.isSuccessful)throw HostFailure(response.code,false,when(response.code){
+                401->"电脑配对已失效，请恢复配对后再操作"
+                404,502,503->"独立电源服务不可用，请确认电脑端已升级至 1.1.2 且组网在线"
+                else->value.optString("error","电脑电源请求失败")
+            })
+            value
+        }
+    }
+    fun powerPending():JSONObject?=preferences.getString("power:$endpoint",null)?.let{JSONObject(it)}
+    fun powerPending(value:JSONObject?)=synchronized(recoveryLock){check(preferences.edit().putString("power:$endpoint",value?.toString()).commit()){"无法保存电脑重启记录，未发送新请求"}}
+    fun beginPowerRequest(bootId:String):JSONObject=synchronized(recoveryLock){
+        check(powerPending()==null){"已有待确认重启，请先查询结果"}
+        JSONObject().put("requestId",java.util.UUID.randomUUID().toString()).put("bootId",bootId)
+            .put("confirmation","RESTART_COMPUTER").put("createdAt",System.currentTimeMillis()).also{powerPending(it)}
+    }
+    fun finishPowerRequest(expected:String)=synchronized(recoveryLock){if(powerPending()?.optString("requestId")==expected)powerPending(null)}
     suspend fun bytes(path: String, limit: Int = 24 * 1024 * 1024): ByteArray = withContext(Dispatchers.IO) {
         execute(Request.Builder().url(endpoint + path).header("Cookie", cookie()).build()) { response ->
             if (!response.isSuccessful) {

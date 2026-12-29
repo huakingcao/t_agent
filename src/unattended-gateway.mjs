@@ -17,7 +17,7 @@ export function userRoute(method,p){
 }
 
 /** Stable boot endpoint; authenticated leases retain their original execution owner. */
-export async function createUnattendedGateway({token,state,remote,userPort=3188,probeUser,recovery,version='1.0.0'}){
+export async function createUnattendedGateway({token,state,remote,userPort=3188,probeUser,recovery,version='1.1.2'}){
  if(!/^[a-f0-9]{64}$/.test(token)||!path.isAbsolute(state)||userPort!==3188)throw new Error('Invalid system gateway identity');
  const sessionFile=path.join(state,'browser-sessions.json');let rows=[];
  try{rows=JSON.parse(await fs.readFile(sessionFile,'utf8'));if(!Array.isArray(rows)||rows.length>10000)throw new Error('Invalid pairing state')}catch(e){if(e.code!=='ENOENT')throw e}

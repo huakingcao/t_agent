@@ -3,7 +3,7 @@ android {
  namespace 'com.tars.agent.mobile'
  compileSdk { version = release(37) { minorApiLevel = 0 } }
  buildToolsVersion '36.1.0'
- defaultConfig { applicationId 'com.tars.agentremote'; minSdk 26; targetSdk 36; versionCode 14; versionName '1.0.0'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'; buildConfigField 'boolean', 'OWNED_FIXTURES_ENABLED', 'false' }
+ defaultConfig { applicationId 'com.tars.agentremote'; minSdk 26; targetSdk 36; versionCode 15; versionName '1.1.2'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'; buildConfigField 'boolean', 'OWNED_FIXTURES_ENABLED', 'false' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  buildFeatures { compose true; buildConfig true }
  sourceSets.main.assets.srcDirs=['../app/src/main/assets/fonts']
