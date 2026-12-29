@@ -1,6 +1,134 @@
-# HkAagent 1.1.2：手机重启 Ubuntu / Windows 电脑
+# HkAagent 1.1.2：Android 手机 + Ubuntu / Windows 电脑
 
-本页说明 1.1.2 新增操作；完整安装、配对、多电脑、键盘、分辨率与画质见 [安装使用指南](HkAagent-1.0-安装使用.md)。验收完成并正式发布前，请勿将候选包作为正式版本部署。
+本指南对应 [1.1.2 发布资产](https://github.com/huakingcao/t_agent/releases/tag/v1.1.2)，受测范围见 [1.1.2 验收记录](acceptance-1.1.2.md)。旧 0.4.0 安装指南保留原发布文件名。
+
+已有 1.0 Ubuntu 安装请先阅读本文末尾“Ubuntu 从 1.0 升级到 1.1.2”，使用新包内的更新助手；首次安装才执行下面的首次安装流程。Android 和每台电脑均需升级，旧电脑服务不能只靠升级手机获得整机重启能力。
+
+## 三种用途
+
+| 模块 | 运行位置 | 首次需要配置 |
+| --- | --- | --- |
+| 开发机任务与历史 | 所选电脑上的原 Codex | 电脑自己的 Codex 登录、模型与工具接口 |
+| 远程桌面 | 所选 Ubuntu / Windows 电脑 | 电脑服务注册、内嵌网络登录、手机配对 |
+| 手机本地 Agent | Android 手机 | 独立 DeepSeek / GLM 官方 API 配置 |
+
+Windows 只使用远程桌面时无需安装 Codex、配置模型 Key 或填写 Codex 上下文 ID。手机可添加多台电脑；每台电脑分别保存名称、地址、配对身份、桌面画质和最近选择。
+
+## Ubuntu：首次安装
+
+支持 x64 Ubuntu 的 Xorg 桌面。首次安装使用日常工作用户的图形终端，安装程序会注册独立系统网络和登录画面网关；后续开机无需先登录用户。Ubuntu 的 GDM 登录画面需要 Xorg，安装器保存原配置后设置 `WaylandEnable=false`，首次完成安装后重启生效。它不会开启自动登录。
+
+安装依赖：
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl tar x11vnc xdotool wmctrl xclip python3-tk
+```
+
+下载正式发布页中的 Ubuntu 完整归档和 `SHA256SUMS.txt`，核对哈希。解压位置保留内部升级兼容路径 `/opt/tars-agent/`，桌面显示名称为 HkAagent。下面的下载文件路径替换为实际文件；不要覆盖正在运行的旧安装，应使用应用内签名升级入口。
+
+```bash
+archive="$HOME/Downloads/HkAagent-1.1.2-ubuntu-x64.tar.gz"
+installation=/opt/tars-agent/HkAagent
+sudo mkdir -p "$installation"
+sudo tar -xzf "$archive" -C "$installation"
+sudo chown -R root:root "$installation"
+
+sudo env ELECTRON_RUN_AS_NODE=1 "$installation/tars-agent-desktop" \
+  "$installation/resources/tars-install/linux-services.mjs" install \
+  "$installation" "$(id -u)" "$HOME" "$DISPLAY" \
+  "${XAUTHORITY:-$HOME/.Xauthority}" "$HOME/.local/share/tars-agent/workstation"
+
+"$installation/tars-agent-desktop"
+```
+
+系统服务是 `tars-agent-network.service`、`tars-agent-desktop-gateway.service`；普通用户服务是 `tars-agent-workstation.service`。HkAagent 图形应用在用户登录后自动启动，导入当前实际 `DISPLAY` 和 `XAUTHORITY`，无需重填配对与目录。
+
+在电脑 HkAagent 的“私有组网”启动内嵌核心，登录自己的网络账号，授权本电脑，然后启用私有 HTTPS。记录显示的 `https://…ts.net/` 地址。在“桌面服务”点击“显示电脑配对密钥”，再点击“显示/隐藏配对密钥”查看完整文字，或直接点击“复制电脑配对密钥”。手机连接同一私有网络后，添加这台电脑并输入此密钥。
+
+## Windows：首次安装，仅远程桌面
+
+支持 x64 Windows。1.1.2 的正式用户入口是 **`HkAagent-1.1.2-windows-x64-Setup.exe` 安装向导**，无需解压 ZIP、安装 Node/Python、打开 PowerShell或手写账号/路径。旧 0.4.0 ZIP 不具备此图形安装流程。
+
+1. 用日常工作账号登录 Windows，下载同版本 `Setup.exe`，双击打开。
+2. Windows 询问是否允许修改设备时，确认管理员授权；这是注册开机服务所需的一次授权，不收集或保存管理员密码。
+3. 按向导选择“安装”。安装器自动识别当前桌面账号，将完整程序安装到受保护的 Program Files，注册系统服务和该账号的登录任务，创建桌面与开始菜单快捷方式。
+4. 安装完成打开 **HkAagent**。在“私有组网”启动内嵌核心，点击网络登录并在浏览器授权本电脑，启用私有 HTTPS。
+5. 在“桌面服务”先点击“显示电脑配对密钥”，再点击“显示/隐藏配对密钥”或“复制电脑配对密钥”；在 Android 添加这台电脑的名称、HTTPS 地址和配对密钥。
+6. 重启电脑验证：无需先在电脑登录，手机可以连接登录画面；登录后可操作完整桌面。Windows 仅远程桌面无需安装 Codex 或配置模型 Key。
+
+首次网络授权需要网络服务本身的账号登录，不等于安装器管理员授权。若 Windows 报未识别的应用，核对 GitHub 发布来源和 SHA256；未签名安装器不应被描述为已取得 Windows 发布者信任。公司管理策略阻止运行时需要管理员处理。
+
+安装时若没有唯一可识别的桌面账号，向导会报失败；使用日常工作账号的 Windows 桌面重新运行，不使用无人登录的远程命令首次安装。失败详情在向导的安装详情区域，不显示配对或模型密钥。
+
+升级保持原安装路径与服务所属账号，保留原用户状态目录，不另建身份。Windows 安装器校验受保护目录与捕获组件，注册：
+
+| 名称 | 用途 | 启动时机 |
+| --- | --- | --- |
+| `TarsAgentNetwork` | 内嵌私有网络 | 系统开机 |
+| `TarsAgentCapture` | 系统登录画面捕获与输入 | 系统开机 |
+| `TarsAgentDesktopGateway` | 认证、桌面租约与恢复 | 系统开机 |
+| `TarsAgentWorkstation` | 普通用户桌面与工作服务 | 工作用户登录 |
+| `TarsAgentDesktop` | HkAagent 图形界面 | 工作用户登录 |
+
+安装器启用服务发送安全注意序列所需的 Windows `SoftwareSASGeneration` 策略，并记录原值；卸载只在当前值仍匹配本应用设置时恢复原值。它不使用自动登录。
+
+日常使用通过桌面或开始菜单的 **HkAagent** 快捷方式打开。关闭图形界面不会关闭系统网络与登录桌面服务。卸载通过 Windows“设置 → 应用 → 已安装的应用 → HkAagent → 卸载”，停止本应用服务并移除程序，保留配对与用户数据供重新安装恢复；不会删除 Codex 历史。
+
+## Android：首次连接与多电脑切换
+
+1. 安装正式签名 `HkAagent-1.1.2-android.apk`；已有版本直接升级，保留原应用身份与数据。
+2. 点击右上角“连接与设置”，选择“登录私有网络账号”，然后“连接应用内VPN”并允许 Android VPN；无需另装 Tailscale。
+3. 在工作台选择“选择或添加电脑”，添加电脑名称、私有 HTTPS 地址和电脑显示的配对密钥。
+4. 工作台列出所有已保存电脑，点击任意电脑切换。添加第二台电脑不会覆盖第一台，退出、强制结束 App 或手机重启后记录保留。
+5. 选择这台电脑的“桌面”，直接点击电脑目标窗口或输入位置。打开“键盘”输入文字，点击“填入电脑当前焦点”；文字作用于当前窗口，包括编辑器、浏览器、终端。先选 Ctrl / Shift / Alt / Win，再点字母或功能键发送组合；常用快捷键包含 Win+L 锁屏；Ubuntu GNOME 中 Win 键对应 Super，默认 Super+L 锁屏，若你改过系统快捷键则发送你配置的组合。锁屏后在远程画面选择账号、点击密码框，使用“填入电脑当前焦点”输入密码并发送回车即可解锁。无需从 Codex 对话进入，历史页面“打开电脑桌面”同样打开整台电脑，不会替你激活 Codex。
+
+私有网络 GitHub 登录与电脑配对是两件事；电脑配对使用该电脑显示的密钥，不使用 GitHub 密码。手机本地 DeepSeek / GLM Key 与电脑 Codex Key 分开保存。
+
+## 远程桌面操作
+
+点击画面直接操作电脑，双指缩放与平移用于手机查看。全屏仍保留一个可拖动的工具柄，点击展开工具；全屏工具闲置 5 秒后自动收起，触摸远程画面也会收起。浏览时不会常驻大块按钮。
+
+| 工具 | 操作 |
+| --- | --- |
+| 键盘 | 发送文字到电脑当前焦点；选 Ctrl / Shift / Alt / Win 后点按键组成快捷键，发送后自动释放 |
+| Fn / F1–F12 | 展开功能键，直接发送 F1–F12；Fn 本身由实体键盘硬件处理 |
+| 安全界面 | Windows 使用 Ctrl+Alt+Del 打开系统登录/安全界面 |
+| 清晰度 | 自动、清晰、均衡、省流；可切换原生视频与兼容画面，设置按电脑保存 |
+| 分辨率 | 读取电脑实际可用模式；修改后需确认，否则自动恢复 |
+| 适应屏幕 | 恢复完整桌面缩放，区别于修改电脑分辨率 |
+| 滚动 | 切换滚动手势与直接操作 |
+
+键盘页面可滚动；重新打开从页面顶部开始，未发送文字草稿保留。电脑未登录时使用系统兼容画面，可以完成系统登录；登录后重新连接以切换到普通用户原生视频与显示设置。驱动没有提供可切换显示模式时，会明确显示提示，不能把视频编码尺寸当作电脑分辨率。
+
+## 开机与异常恢复
+
+配置完成后，电脑上电开机，系统网络、认证网关和登录桌面服务自动启动；工作用户登录后，普通用户服务和电脑 UI 自动启动。配对身份、网络身份、目录与任务回执保存在独立持久目录。
+
+手机连接失败时先区分“私有网络未连接”“电脑未在线”和“工作服务未就绪”。手机的服务恢复入口可以请求重启工作服务；系统网关提供独立恢复路径，捕获服务重启不会停止认证网关。系统服务有有界重启策略，网关定期检查捕获状态。电脑尚未登录时，开发机任务、用户文件和显示模式设置等待用户会话就绪；远程登录画面仍可用。
+
+检查 Ubuntu 服务：
+
+```bash
+systemctl status tars-agent-network.service tars-agent-desktop-gateway.service tars-agent-power.service
+systemctl --user status tars-agent-workstation.service
+```
+
+检查 Windows 服务：
+
+```powershell
+Get-Service TarsAgentNetwork,TarsAgentCapture,TarsAgentDesktopGateway,TarsAgentPower
+Get-ScheduledTask -TaskName TarsAgentWorkstation,TarsAgentDesktop
+```
+
+## 升级与保留数据
+
+使用同一发布渠道的签名升级清单，保留原安装路径及用户状态目录。Android applicationId、桌面 userData、内部服务名及网络命名空间继续沿用旧值，这是为了让升级后的 HkAagent 接续原电脑和手机身份。项目/显示名称变化不会重建旧聊天、电脑目录、模型 Key 或 skills。
+
+正式发布的哈希、签名包和受测条件以同版本发布资产及验收文档为准。本指南中的验收不冒充 Xiaomi 实体机或所有 Windows 驱动组合的实测。
+
+
+## 1.1.2 独立整机重启
 
 ## 首次升级
 
