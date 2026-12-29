@@ -38,7 +38,10 @@ Function HkPrepareInstallation
     DetailPrint "$1"
     ${If} $0 != 0
       MessageBox MB_ICONSTOP|MB_OK "无法安全停止原安装，升级未开始。$\r$\n$\r$\n$1"
-      Abort "Unable to prepare the existing HkAagent installation ($0)"
+      ; Abort inside a page PRE callback skips the page and can reach Finish.
+      ; This is a failed upgrade, so leave the installer with a nonzero status.
+      SetErrorLevel 1
+      Quit
     ${EndIf}
   ${EndIf}
 FunctionEnd
