@@ -47,7 +47,18 @@ try {
   $arguments.InteractiveUser=$sid.Translate([Security.Principal.NTAccount]).Value
   $arguments.UserStateDirectory=$record.state
  }
- & (Join-Path $installation 'resources/tars-install/windows-services.ps1') @arguments
+ # SCM/Task Scheduler can report a transient not-found while an old service
+ # finishes deletion. Retry only that idempotent uninstall, once; never hide
+ # an ownership/permission error or replay installation side effects.
+ for($attempt=0;$attempt -lt 2;$attempt++){
+  try{& (Join-Path $installation 'resources/tars-install/windows-services.ps1') @arguments;break}
+  catch{
+   $notFound=$_.Exception.Message -match '^(Not found|找不到指定的文件|系统找不到指定的文件)[.。]?$' -or $_.Exception.HResult -eq -2147024894
+   if($Action -ne 'Uninstall' -or $attempt -ne 0 -or -not $notFound){throw}
+   Write-Output 'An old service finished removal concurrently; checking uninstall once more.'
+   Start-Sleep -Milliseconds 500
+  }
+ }
  if($Action -eq 'Uninstall'){
   $executable=Join-Path $installation 'tars-agent-desktop.exe'
   foreach($process in @(Get-CimInstance Win32_Process -Filter "Name='tars-agent-desktop.exe'" | Where-Object {$_.ExecutablePath -eq $executable})){
