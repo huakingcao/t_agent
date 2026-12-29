@@ -53,21 +53,36 @@ try {
  for($attempt=0;$attempt -lt 2;$attempt++){
   try{& (Join-Path $installation 'resources/tars-install/windows-services.ps1') @arguments;break}
   catch{
-   $notFound=$_.Exception.Message -match '^(Not found|\u627e\u4e0d\u5230\u6307\u5b9a\u7684\u6587\u4ef6|\u7cfb\u7edf\u627e\u4e0d\u5230\u6307\u5b9a\u7684\u6587\u4ef6)[.\u3002]?$' -or $_.Exception.HResult -eq -2147024894
+   $notFound=$_.Exception.Message.Trim() -match '^(Not found|\u627e\u4e0d\u5230\u6307\u5b9a\u7684\u6587\u4ef6|\u7cfb\u7edf\u627e\u4e0d\u5230\u6307\u5b9a\u7684\u6587\u4ef6)[.\u3002]?$' -or $_.Exception.HResult -eq -2147024894
    if($Action -ne 'Uninstall' -or $attempt -ne 0 -or -not $notFound){throw}
    Write-Output 'An old service finished removal concurrently; checking uninstall once more.'
    Start-Sleep -Milliseconds 500
   }
  }
  if($Action -eq 'Uninstall'){
+  function Wait-OwnedProcessExit($previous,[string]$path){
+   $timer=[Diagnostics.Stopwatch]::StartNew()
+   do{
+    $live=Get-CimInstance Win32_Process -Filter ("ProcessId="+$previous.ProcessId)
+    if(-not $live -or $live.CreationDate -ne $previous.CreationDate -or $live.ExecutablePath -ne $path){return $true}
+    Start-Sleep -Milliseconds 100
+   }while($timer.ElapsedMilliseconds -lt 5000)
+   return $false
+  }
   $executable=Join-Path $installation 'tars-agent-desktop.exe'
   foreach($process in @(Get-CimInstance Win32_Process -Filter "Name='tars-agent-desktop.exe'" | Where-Object {$_.ExecutablePath -eq $executable})){
    $current=Get-CimInstance Win32_Process -Filter ("ProcessId="+$process.ProcessId)
    if($current -and $current.CreationDate -eq $process.CreationDate -and $current.ExecutablePath -eq $executable){
-    $result=Invoke-CimMethod -InputObject $current -MethodName Terminate
+    try{$result=Invoke-CimMethod -InputObject $current -MethodName Terminate}
+    catch{
+     # Closing Electron's main process also reaps renderer children. A child can
+     # vanish after the identity check but before Terminate reaches WMI. Accept
+     # that outcome only after verifying this exact process no longer exists.
+     if(-not(Wait-OwnedProcessExit $current $executable)){throw}
+     continue
+    }
     if($result.ReturnValue -ne 0){
-     $remaining=Get-CimInstance Win32_Process -Filter ("ProcessId="+$current.ProcessId)
-     if($remaining -and $remaining.CreationDate -eq $current.CreationDate -and $remaining.ExecutablePath -eq $executable){
+     if(-not(Wait-OwnedProcessExit $current $executable)){
       throw ('Unable to close the installed HkAagent application (process '+$current.ProcessId+', Windows code '+$result.ReturnValue+')')
      }
     }
