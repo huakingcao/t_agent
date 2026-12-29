@@ -53,7 +53,7 @@ try {
  for($attempt=0;$attempt -lt 2;$attempt++){
   try{& (Join-Path $installation 'resources/tars-install/windows-services.ps1') @arguments;break}
   catch{
-   $notFound=$_.Exception.Message -match '^(Not found|找不到指定的文件|系统找不到指定的文件)[.。]?$' -or $_.Exception.HResult -eq -2147024894
+   $notFound=$_.Exception.Message -match '^(Not found|\u627e\u4e0d\u5230\u6307\u5b9a\u7684\u6587\u4ef6|\u7cfb\u7edf\u627e\u4e0d\u5230\u6307\u5b9a\u7684\u6587\u4ef6)[.\u3002]?$' -or $_.Exception.HResult -eq -2147024894
    if($Action -ne 'Uninstall' -or $attempt -ne 0 -or -not $notFound){throw}
    Write-Output 'An old service finished removal concurrently; checking uninstall once more.'
    Start-Sleep -Milliseconds 500
