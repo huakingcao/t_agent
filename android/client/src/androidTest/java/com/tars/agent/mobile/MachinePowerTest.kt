@@ -33,7 +33,7 @@ class MachinePowerTest{
   compose.activityRule.scenario.onActivity{it.setContent{
    val density=LocalDensity.current.density
    CompositionLocalProvider(LocalDensity provides Density(density,font)){AgentTheme{
-    Column(Modifier.width(width.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+    Column(Modifier.width(width.dp).fillMaxHeight().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
      MachinePowerPanel(host,"自有验收电脑")
     }
    }}
