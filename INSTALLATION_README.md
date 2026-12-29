@@ -1,6 +1,6 @@
 # HkAagent：Android + Ubuntu / Windows 安装与使用
 
-1.0 正在最终验收，尚未正式发布。当前正式发布为 [0.4.0](https://github.com/huakingcao/t_agent/releases/tag/v0.4.0)；旧 ZIP 和旧 APK 不具备新版安装流程。
+本指南对应 [HkAagent 1.0](https://github.com/huakingcao/t_agent/releases/tag/v1.0.0)。旧 0.4.0 ZIP 不具有新版窗口式安装流程。
 
 新版本的唯一统一用户指南：[HkAagent 1.0 安装使用](docs/HkAagent-1.0-安装使用.md)。包含 Android 多电脑保存与切换、Ubuntu 首次安装、Windows 窗口式安装、内嵌组网、配对、全桌面键盘输入、画质/分辨率、未登录远程连接、开机自动运行、恢复及升级。
 

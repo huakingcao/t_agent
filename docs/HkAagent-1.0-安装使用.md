@@ -1,6 +1,6 @@
 # HkAagent 1.0：Android 手机 + Ubuntu / Windows 电脑
 
-本文件随 1.0 候选开发更新。正式发布前，以 `docs/usability-1.0-progress.md` 的验收状态为准；不把候选构建当作正式交付。旧 0.4.0 安装指南保留原发布文件名。
+本指南对应 [1.0 发布资产](https://github.com/huakingcao/t_agent/releases/tag/v1.0.0)，受测范围见 [1.0 验收记录](acceptance-1.0.0.md)。旧 0.4.0 安装指南保留原发布文件名。
 
 ## 三种用途
 
@@ -46,7 +46,7 @@ sudo env ELECTRON_RUN_AS_NODE=1 "$installation/tars-agent-desktop" \
 
 ## Windows：首次安装，仅远程桌面
 
-支持 x64 Windows。1.0 的正式用户入口是 **`HkAagent-1.0.0-windows-x64-Setup.exe` 安装向导**，无需解压 ZIP、安装 Node/Python、打开 PowerShell或手写账号/路径。安装器正在追加真实 Windows 验收；未发布前不要将旧 ZIP 当作此安装器。
+支持 x64 Windows。1.0 的正式用户入口是 **`HkAagent-1.0.0-windows-x64-Setup.exe` 安装向导**，无需解压 ZIP、安装 Node/Python、打开 PowerShell或手写账号/路径。旧 0.4.0 ZIP 不具备此图形安装流程。
 
 1. 用日常工作账号登录 Windows，下载同版本 `Setup.exe`，双击打开。
 2. Windows 询问是否允许修改设备时，确认管理员授权；这是注册开机服务所需的一次授权，不收集或保存管理员密码。
