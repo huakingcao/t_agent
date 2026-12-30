@@ -30,6 +30,12 @@ class NativeVideoInteractionTest {
         preferences.edit().putBoolean(key,false).commit()
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
         val stream=DesktopStream(host,scope,context)
+        var viewport:DesktopViewport?=null
+        fun locate(view:android.view.View):DesktopViewport? {
+            if(view is DesktopViewport)return view
+            if(view is android.view.ViewGroup)for(index in 0 until view.childCount){locate(view.getChildAt(index))?.let{return it}}
+            return null
+        }
         try{
             compose.activityRule.scenario.onActivity{activity->activity.setContent{AgentTheme{DesktopScreen(stream,true,{})}}}
             compose.waitUntil(45000){stream.inputReady&&stream.state.value.frames>=3}
@@ -37,6 +43,8 @@ class NativeVideoInteractionTest {
             val lease=stream.state.value.lease
             compose.runOnUiThread{stream.nativeMode(true)}
             compose.waitUntil(45000){stream.state.value.nativeVideo&&stream.state.value.frames>=12}
+            compose.activityRule.scenario.onActivity{viewport=locate(it.window.decorView)}
+            compose.waitUntil(15000){(viewport?.renderedVideoFrames ?: 0)>=3}
             assertEquals("Presentation change must retain the selected desktop",lease,stream.state.value.lease)
             assertTrue(stream.inputReady)
         }finally{
