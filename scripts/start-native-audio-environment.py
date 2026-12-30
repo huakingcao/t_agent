@@ -24,9 +24,18 @@ try:
   subprocess.run(['pactl','load-module','module-null-sink','sink_name='+sink,'rate=48000','channels=2'],env=env,check=True,stdout=subprocess.DEVNULL)
  subprocess.run(['pactl','set-default-sink','host_output'],env=env,check=True)
  fixture=start('isolated-desktop',['node','scripts/start-isolated-desktop.mjs'])
- emulatorenv={**env,'DISPLAY':':99','XDG_RUNTIME_DIR':'/tmp','ANDROID_HOME':'/home/tars/Android/Sdk','ANDROID_SDK_ROOT':'/home/tars/Android/Sdk','PULSE_SINK':'phone_output','LD_PRELOAD':str(root/'.state/usability-1.0/xinit.so'),'QEMU_AUDIO_DRV':'pa','SDL_AUDIODRIVER':'pulseaudio','QEMU_PA_SERVER':'unix:'+str(sock),'QEMU_PA_SINK':'phone_output','PATH':'/home/tars/Android/Sdk/platform-tools:'+os.environ['PATH']}
+ emulatorenv={**env,'DISPLAY':':99','XDG_RUNTIME_DIR':'/tmp','ANDROID_HOME':'/home/tars/Android/Sdk','ANDROID_SDK_ROOT':'/home/tars/Android/Sdk','PULSE_SINK':'phone_output','LD_PRELOAD':str(root/'.state/usability-1.0/xinit.so'),'QEMU_AUDIO_DRV':'pa','SDL_AUDIODRIVER':'pulseaudio','QEMU_PA_SERVER':'unix:'+str(sock),'QEMU_PA_SINK':'phone_output','__GL_MaxFramesAllowed':'1','PATH':'/home/tars/Android/Sdk/platform-tools:'+os.environ['PATH']}
  emulatorenv.pop('LD_LIBRARY_PATH',None)
- emulator=start('audio-emulator',[str(root/'.state/validation-sdk/emulator/emulator'),'-avd','Pixel_3a_API_36_extension_level_17_x86_64','-port','5556','-no-window','-no-snapshot','-gpu','host','-feature','-Vulkan','-audio','none','-grpc','8554','-grpc-use-token'],emulatorenv)
+ # Do not use '-audio none' for actual output acceptance. Route the emulator
+ # into a separate private sink so it cannot play through the user's speakers.
+ # -no-window selects a headless binary without PulseAudio. Keep the normal
+ # audio-capable binary, hiding its Qt window on the owned :99 display.
+ sdk_choice=os.environ.get('TARS_TEST_AUDIO_EMULATOR','validation-sdk')
+ if sdk_choice not in ('validation-sdk','installed-sdk'):raise RuntimeError('Unknown owned SDK emulator')
+ emulator_binary=root/'.state/validation-sdk/emulator/emulator' if sdk_choice=='validation-sdk' else pathlib.Path('/home/tars/Android/Sdk/emulator/emulator')
+ version=subprocess.check_output([str(emulator_binary),'-version'],text=True).splitlines()[0]
+ (state/'emulator-version.json').write_text(json.dumps({'binary':str(emulator_binary),'version':version,'scope':'owned audio environment comparison only'}))
+ emulator=start('audio-emulator',[str(emulator_binary),'-avd','Pixel_3a_API_36_extension_level_17_x86_64','-port','5556','-qt-hide-window','-no-snapshot','-gpu','host','-feature','-Vulkan','-audio','pa','-grpc','8554','-grpc-use-token'],emulatorenv)
  (state/'fixture-owned.json').write_text(json.dumps({'launcher':os.getpid(),'pulse':pulse.pid,'fixture':fixture.pid,'emulator':emulator.pid,'socket':str(sock)}))
  print('Owned private audio, isolated desktop and Android emulator started',flush=True)
  def stop(*args):raise KeyboardInterrupt

@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -101,13 +102,24 @@ internal fun readableError(message:String):String = when {
     val shade=motion.animateFloat(transitionSpec={tween(180)},label="sheet-scrim"){if(it)0.32f else 0f}
     var sheetHeight by remember{mutableIntStateOf(0)}
     BoxWithConstraints(Modifier.fillMaxSize().then(if(!visible)Modifier.clearAndSetSemantics{} else Modifier)){
-        if(motion.currentState||motion.targetState)Box(Modifier.fillMaxSize().drawBehind{drawRect(Color.Black.copy(alpha=shade.value))}
+        // The sheet and scrim have independent retained layers. Animate only
+        // the black scrim's opacity instead of recording its full-window draw.
+        if(motion.currentState||motion.targetState)Box(Modifier.fillMaxSize().graphicsLayer{
+            alpha=shade.value
+            compositingStrategy=androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+        }.background(Color.Black)
             .semantics{contentDescription="关闭操作面板"}.clickable(enabled=visible,onClick=onDismiss))
-        Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max=maxHeight*0.9f).imePadding().navigationBarsPadding()
+        // Keep translation and the rounded clip in one retained render layer.
+        // A nested Surface adds another clipping layer over the live video.
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max=maxHeight*0.9f).imePadding().navigationBarsPadding()
             .onSizeChanged{sheetHeight=it.height}.graphicsLayer{
                 translationY=offset.value*sheetHeight
                 alpha=if(motion.currentState||motion.targetState)1f else 0f
-            },color=Awr.surface,shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp),shadowElevation=Awr.sheetElevation){content()}
+                shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp)
+                clip=true
+            }.background(Awr.surface).semantics{isTraversalGroup=true}.pointerInput(Unit){}){
+            CompositionLocalProvider(LocalContentColor provides Awr.ink){content()}
+        }
     }
 }
 

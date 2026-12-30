@@ -15,8 +15,9 @@ if(process.env.TARS_TEST_EMULATOR_PID){
  if(!/^[1-9][0-9]*$/.test(pid))throw new Error('Invalid owned emulator PID');
  if(!(await fs.readFile('/proc/'+pid+'/comm','utf8')).startsWith('qemu-system'))throw new Error('Expected the owned QEMU emulator');
  const args=(await fs.readFile('/proc/'+pid+'/cmdline','utf8')).split('\0');
- if(!args.includes('Pixel_3a_API_36_extension_level_17_x86_64')||!args.includes('5556')||!args.includes('-no-window'))throw new Error('Refusing another desktop or emulator');
  const env=(await fs.readFile('/proc/'+pid+'/environ','utf8')).split('\0');
+ const ownedHiddenAudio=args.includes('-qt-hide-window')&&env.includes('DISPLAY=:99')&&env.includes('PULSE_SINK=phone_output')&&env.includes('PULSE_SERVER=unix:'+path.join(ROOT,'.state/audio-1.2/pulse/pulse.sock'));
+ if(!args.includes('Pixel_3a_API_36_extension_level_17_x86_64')||!args.includes('5556')||(!args.includes('-no-window')&&!ownedHiddenAudio))throw new Error('Refusing another desktop or emulator');
  hostPresentationEnvironment={pid:Number(pid)};
  for(const key of ['DISPLAY','__GL_MaxFramesAllowed'])hostPresentationEnvironment[key]=env.find(s=>s.startsWith(key+'='))?.slice(key.length+1)||null;
 }
@@ -119,6 +120,7 @@ try {
   await run(adb,['-s',device,'push',credentials,external]);await fs.unlink(credentials);
   const performance=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98',
    ...process.env.TARS_TEST_AUDIO_FIXTURE==='private-pulse'?['-e','ownedAudioFixture','private-pulse']:[],
+   ...process.env.TARS_TEST_TRACE_COMPOSITION==='true'?['-e','traceComposition','true']:[],
    ...privateNetwork?['-e','authorizedTemporaryNode','tars-agent-acceptance-android']:[],
    ...sustained?['-e','sustainedDurationMs',String(sustained)]:[],
    '-e','acceptanceRunId',runId,'-e','class','com.tars.agent.mobile.NativeVideoPerformanceTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:180000+sustained,maxBuffer:4*1024*1024});
@@ -133,7 +135,8 @@ try {
 
   const metrics=await readArtifact('product-native-video-performance.json').catch(()=>{throw new Error('Production interaction gate failed before metrics; inspect performance log')});
   if(JSON.parse(metrics.stdout).runId!==runId)throw new Error('Stale performance evidence rejected');
-  const verified={runId,buildIdentity,presentationEnvironment,hostPresentationEnvironment,buildMode:optimized?'non-debuggable optimized acceptance':'debug',performancePassed:performance.stdout.includes('OK (1 test)'),functional:JSON.parse(receipt.stdout),performance:JSON.parse(metrics.stdout),graphicsRenderer:graphics};
+  const diagnosticTrace=process.env.TARS_TEST_TRACE_COMPOSITION==='true';
+  const verified={runId,buildIdentity,presentationEnvironment,hostPresentationEnvironment,buildMode:optimized?'non-debuggable optimized acceptance':'debug',diagnosticTrace,performancePassed:!diagnosticTrace&&performance.stdout.includes('OK (1 test)'),functional:JSON.parse(receipt.stdout),performance:JSON.parse(metrics.stdout),graphicsRenderer:graphics};
   const timing=await readArtifact('product-native-video-gfx.txt');
   verified.graphicsPipeline=timing.stdout.split('\n').find(line=>line.startsWith('Pipeline='))||null;
   verified.hwuiRendererOverride=(await run(adb,['-s',device,'shell','getprop','debug.hwui.renderer'])).stdout.trim()||null;

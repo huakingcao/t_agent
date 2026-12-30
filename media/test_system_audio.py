@@ -59,6 +59,14 @@ class OutputLoopbackTest(unittest.IsolatedAsyncioTestCase):
         self.tracks.append(track)
         return track
 
+    def output_state(self):
+        """User-owned routing and gain must survive remote capture changes."""
+        return {
+            'default': self.pulse.server_info().default_sink_name,
+            'sinks': sorted((sink.name, sink.mute, tuple(sink.volume.values))
+                            for sink in self.pulse.sink_list()),
+        }
+
     async def tone(self, sink='hkaagent_output', seconds=8):
         player = await asyncio.create_subprocess_exec('pacat', '--playback', '--raw',
             '--rate=48000', '--channels=2', '--format=s16le', '--device=' + sink,
@@ -159,14 +167,19 @@ class OutputLoopbackTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_capture_toggle_is_independent_and_reordered_controls_are_ignored(self):
         ensure_linux_output()
+        output = self.pulse.get_sink_by_name('hkaagent_output')
+        self.pulse.volume_set_all_chans(output, .63)
+        baseline = self.output_state()
         track = self.track()
         await self.tone(seconds=20)
         await self.audible(track)
+        self.assertEqual(self.output_state(), baseline)
         process = track.process
         await track.set_enabled(False, 2)
         self.assertIsNotNone(process.returncode)
         self.assertEqual(track.status, 'disabled')
         self.assertIsNone(self.players[0].returncode)
+        self.assertEqual(self.output_state(), baseline)
         await track.set_enabled(True, 1)
         self.assertFalse(track.enabled)
         for _ in range(10):
@@ -175,6 +188,18 @@ class OutputLoopbackTest(unittest.IsolatedAsyncioTestCase):
         await track.set_enabled(True, 3)
         await self.audible(track)
         self.assertIsNone(self.players[0].returncode)
+        self.assertEqual(self.output_state(), baseline)
+        await track.aclose()
+        self.assertEqual(self.output_state(), baseline)
+        self.assertIsNone(self.players[0].returncode)
+        # A new phone connection captures the existing stream without moving,
+        # corking or changing the source application's output.
+        replacement = self.track()
+        await self.audible(replacement)
+        self.assertEqual(self.output_state(), baseline)
+        inputs = self.pulse.sink_input_list()
+        self.assertEqual(len(inputs), 1)
+        self.assertFalse(inputs[0].corked)
 
 
 if __name__ == '__main__':

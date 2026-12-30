@@ -232,7 +232,15 @@ import org.json.JSONObject
     onFullscreen:()->Unit,onFit:()->Unit,onHide:()->Unit,onAudio:()->Unit,onKeyboard:()->Unit,onScroll:()->Unit,onQuality:()->Unit,onResolution:()->Unit){
     var toolbarHeight by remember{mutableIntStateOf(0)}
     val motion=updateTransition(visible,label="desktop-toolbar")
-    val ready=visible&&!motion.isRunning
+    val ready=visible&&motion.currentState&&!motion.isRunning
+    // Visibility gates actions and accessibility, rather than repeatedly
+    // rebuilding eight Material buttons and changing their colors mid-slide.
+    val currentReady=rememberUpdatedState(ready)
+    val actions=remember(onKeyboard,onAudio,onQuality,onResolution,onFullscreen,onFit,onScroll,onHide){
+        listOf(onKeyboard,onAudio,onQuality,onResolution,onFullscreen,onFit,onScroll,onHide).map{action->
+            {if(currentReady.value)action()}
+        }
+    }
     val progress=motion.animateFloat(transitionSpec={tween(if(targetState)180 else 150)},label="toolbar-slide"){if(it)1f else 0f}
     Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.TopCenter){
         Box(Modifier.onSizeChanged{toolbarHeight=it.height}.graphicsLayer{translationY=-toolbarHeight*(1f-progress.value);alpha=progress.value;compositingStrategy=androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha}
@@ -240,16 +248,16 @@ import org.json.JSONObject
             CompositionLocalProvider(LocalContentColor provides Awr.ink){
             Column(Modifier.fillMaxWidth().background(Awr.surface,Awr.shape).padding(4.dp)){
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.SpaceEvenly){
-                    DesktopTool("键盘", "桌面键盘",Icons.Outlined.Keyboard,ready&&inputReady,onKeyboard,Modifier.weight(1f))
-                    DesktopTool("声音","电脑声音设置",Icons.Outlined.VolumeUp,ready,onAudio,Modifier.weight(1f))
-                    DesktopTool("清晰度", "画质与分辨率",Icons.Outlined.HighQuality,ready,onQuality,Modifier.weight(1f))
-                    DesktopTool("分辨率", "桌面分辨率设置",Icons.Outlined.SettingsOverscan,ready,onResolution,Modifier.weight(1f))
+                    DesktopTool("键盘", "桌面键盘",Icons.Outlined.Keyboard,inputReady,actions[0],Modifier.weight(1f))
+                    DesktopTool("声音","电脑声音设置",Icons.Outlined.VolumeUp,true,actions[1],Modifier.weight(1f))
+                    DesktopTool("清晰度", "画质与分辨率",Icons.Outlined.HighQuality,true,actions[2],Modifier.weight(1f))
+                    DesktopTool("分辨率", "桌面分辨率设置",Icons.Outlined.SettingsOverscan,true,actions[3],Modifier.weight(1f))
                 }
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.SpaceEvenly){
-                    DesktopTool(if(fullscreen)"退出全屏" else "全屏",if(fullscreen)"退出全屏" else "全屏操作",if(fullscreen)Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,ready,onFullscreen,Modifier.weight(1f))
-                    DesktopTool("适应屏幕","适应屏幕",Icons.Outlined.FitScreen,ready,onFit,Modifier.weight(1f))
-                    DesktopTool(if(scroll)"直接操作" else "滚动",if(scroll)"切换直接操作" else "切换滚动模式",Icons.Outlined.SwapVert,ready,onScroll,Modifier.weight(1f))
-                    DesktopTool("收起工具","收起工具栏",Icons.Outlined.KeyboardArrowUp,ready,onHide,Modifier.weight(1f))
+                    DesktopTool(if(fullscreen)"退出全屏" else "全屏",if(fullscreen)"退出全屏" else "全屏操作",if(fullscreen)Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,true,actions[4],Modifier.weight(1f))
+                    DesktopTool("适应屏幕","适应屏幕",Icons.Outlined.FitScreen,true,actions[5],Modifier.weight(1f))
+                    DesktopTool(if(scroll)"直接操作" else "滚动",if(scroll)"切换直接操作" else "切换滚动模式",Icons.Outlined.SwapVert,true,actions[6],Modifier.weight(1f))
+                    DesktopTool("收起工具","收起工具栏",Icons.Outlined.KeyboardArrowUp,true,actions[7],Modifier.weight(1f))
                 }
             }
             }

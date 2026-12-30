@@ -236,6 +236,7 @@ class NativeVideoPerformanceTest {
                 val sustainedFps=(stream.state.value.frames-startFrames)*1000.0/elapsed
                 val presentedFps=(desktopViewport!!.renderedVideoFrames-startPresented)*1000.0/elapsed
                 android.os.Debug.getMemoryInfo(info)
+                maximumPss=maxOf(maximumPss,info.totalPss)
                 File(context.filesDir,"product-native-sustained.json").writeText(JSONObject().put("runId",acceptanceRunId).put("durationMs",elapsed).put("decodedFps",sustainedFps)
                     .put("renderedFps",presentedFps).put("presentationStalls",presentationStalls).put("nativeLostSamples",nativeLost)
                     .put("samples",samples).put("stalledSamples",stalls).put("initialPssKb",initialPss).put("finalPssKb",info.totalPss).put("maximumPssKb",maximumPss).toString())
