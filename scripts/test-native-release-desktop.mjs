@@ -12,7 +12,7 @@ if(actualAvd!=='TarsAgentReleaseSmoke'){
 const decode=s=>s.replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>');
 async function nodes(){await command(['shell','uiautomator','dump','/sdcard/signed-online.xml']);const xml=await command(['shell','cat','/sdcard/signed-online.xml']);return [...xml.matchAll(/<node\b(?:[^>"']|"[^"]*"|'[^']*')*>/g)].map(m=>Object.fromEntries([...m[0].matchAll(/([\w-]+)="(.*?)"/gs)].map(a=>[a[1],decode(a[2])])))}
 async function find(label,timeout=30000){const deadline=Date.now()+timeout;while(Date.now()<deadline){const rows=await nodes();const hint=rows.find(r=>r.text==='Got it');if(hint){await tap(hint);continue;}const row=rows.find(r=>r.text===label||r['content-desc']===label);if(row)return row;await new Promise(r=>setTimeout(r,250));}throw Error('Missing control '+label)}
-async function tap(row){const b=row.bounds?.match(/\d+/g)?.map(Number);if(!b||b[3]===b[1])throw Error('Unplaced control');await command(['shell','input','tap',String(Math.round((b[0]+b[2])/2)),String(Math.round((b[1]+b[3])/2))]);}
+async function tap(row){const b=row.bounds?.match(/\d+/g)?.map(Number);if(!b||b[3]===b[1])throw Error('Unplaced control');await command(['shell','input','touchscreen','tap',String(Math.round((b[0]+b[2])/2)),String(Math.round((b[1]+b[3])/2))]);}
 const click=async label=>tap(await find(label));
 async function scrollClick(label){
  const size=(await command(['shell','wm','size'])).match(/(\d+)x(\d+)/);if(!size)throw Error('Missing disposable display size');
@@ -21,7 +21,7 @@ async function scrollClick(label){
   const row=(await nodes()).find(r=>r.text===label||r['content-desc']===label);
   const bounds=row?.bounds?.match(/\d+/g)?.map(Number);
   if(bounds&&bounds[3]>bounds[1]&&bounds[1]>=0&&bounds[3]<=height){await tap(row);return;}
-  await command(['shell','input','swipe',String(Math.round(width*.5)),String(Math.round(height*.8)),String(Math.round(width*.5)),String(Math.round(height*.35)),'300']);
+  await command(['shell','input','touchscreen','swipe',String(Math.round(width*.5)),String(Math.round(height*.8)),String(Math.round(width*.5)),String(Math.round(height*.35)),'300']);
  }
  throw Error('Unreachable signed release scroll control '+label);
 }
@@ -43,21 +43,42 @@ if((await command(['shell','sha256sum',location.slice(8)])).split(/\s/)[0]!==exp
 await click('桌面');
 console.log('Exact signed installed identity verified; opening owned desktop.');
 await find('远程桌面',60000);
-if(!(await nodes()).some(r=>r['content-desc']==='收起桌面工具'))await click('展开桌面工具');await click('全屏操作');await find('展开桌面工具',30000);await shot('signed-fullscreen-before');
+if(!(await nodes()).some(r=>r['content-desc']==='收起桌面工具'))await click('展开桌面工具');
+if(process.env.TARS_TEST_SIGNED_AUDIO_FIXTURE==='private-pulse'){
+ await click('画质与分辨率');await scrollClick('使用原生视频');
+ const deadline=Date.now()+30000;let ready=false;
+ while(Date.now()<deadline){if((await nodes()).some(r=>r.text?.startsWith('原生视频：'))){ready=true;break;}}
+ if(!ready)throw Error('Actual native video did not become ready before signed audio touch');
+ await scrollClick('收起面板');await click('展开桌面工具');
+}
+await click('全屏操作');await find('展开桌面工具',30000);await shot('signed-fullscreen-before');
 const point=JSON.parse((await run('python3',['-c',`from PIL import Image
 import json
-im=Image.open('.state/native-release-desktop/signed-fullscreen-before.png').convert('RGB');points=[]
+im=Image.open('.state/native-release-desktop/signed-fullscreen-before.png').convert('RGB');points=set()
 for y in range(0,im.height,2):
  for x in range(0,im.width,2):
   r,g,b=im.getpixel((x,y))
-  if max(abs(r-170),abs(g-102),abs(b-34))<18 or max(abs(r-34),abs(g-102),abs(b-170))<18:points.append((x,y))
-if len(points)<1500:raise RuntimeError('No actual isolated target pixels')
-xs,ys=zip(*points);print(json.dumps({'x':(min(xs)+max(xs))//2,'y':max(ys)-20}))
+  if max(abs(r-170),abs(g-102),abs(b-34))<18 or max(abs(r-34),abs(g-102),abs(b-170))<18:points.add((x,y))
+# The generated video can also contain target colors. Find the largest solid
+# connected target region rather than combining unrelated video pixels.
+regions=[]
+while points:
+ seed=points.pop();region=[seed];pending=[seed]
+ while pending:
+  x,y=pending.pop()
+  for neighbour in [(x-2,y),(x+2,y),(x,y-2),(x,y+2)]:
+   if neighbour in points:points.remove(neighbour);region.append(neighbour);pending.append(neighbour)
+ regions.append(region)
+region=max(regions,key=len) if regions else []
+if len(region)<1500:raise RuntimeError('No actual isolated target pixels')
+xs,ys=zip(*region);print(json.dumps({'x':(min(xs)+max(xs))//2,'y':max(ys)-20,'bounds':[min(xs),min(ys),max(xs)+1,max(ys)+1]}))
 `])).stdout);
-await command(['shell','input','tap',String(point.x),String(point.y)]);await new Promise(r=>setTimeout(r,1800));await shot('signed-fullscreen-after');
+await fs.writeFile(output+'/touch-target.json',JSON.stringify(point));console.log('Injecting owned target touch',point);await command(['shell','input','touchscreen','tap',String(point.x),String(point.y)]);await new Promise(r=>setTimeout(r,1800));console.log('Owned pointer after touch',(await run('xdotool',['getmouselocation'],{env:{...process.env,DISPLAY:':98'}})).stdout.trim());await shot('signed-fullscreen-after');
 const pixelResult=await run('python3',['-c',`from PIL import Image
 from pathlib import Path
+import json
 root=Path('.state/native-release-desktop');a=Image.open(root/'signed-fullscreen-before.png').convert('RGB');b=Image.open(root/'signed-fullscreen-after.png').convert('RGB')
+bounds=json.loads((root/'touch-target.json').read_text())['bounds'];a=a.crop(bounds);b=b.crop(bounds)
 def near(pixel,color):return max(abs(p-c) for p,c in zip(pixel,color))<18
 changes=sum((near(p,(170,102,34)) and near(q,(34,102,170))) or (near(p,(34,102,170)) and near(q,(170,102,34))) for p,q in zip(a.getdata(),b.getdata()))
 if changes<10000:raise RuntimeError('Direct touch did not change the actual remote target')

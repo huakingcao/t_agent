@@ -124,7 +124,7 @@ import org.json.JSONObject
             if(state.error!=null)Action("重新连接当前桌面"){stream.retry()}
         }}
         // A single reachable handle remains; controls never permanently cover the desktop.
-        if(panel==null)FilledIconButton(onClick={controls=!controls;interaction++},modifier=Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(8.dp)
+        if(panel==null)FilledIconButton(onClick={controls=!controls;interaction++},modifier=Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(bottom=if(fullscreen)48.dp else 0.dp).padding(8.dp)
             .offset{IntOffset(handleShift.x.toInt(),handleShift.y.toInt())}
             .pointerInput(viewportSize){detectDragGestures{change,delta->change.consume()
                 handleShift=androidx.compose.ui.geometry.Offset((handleShift.x+delta.x).coerceIn(-(viewportSize.width-64.dp.toPx()).coerceAtLeast(0f),0f),

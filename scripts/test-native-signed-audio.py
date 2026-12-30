@@ -41,7 +41,8 @@ task = None
 stages = {}
 source_file = state / 'desktop-player.json'
 baseline = json.loads(source_file.read_text())
-assert not baseline['paused'] and not baseline['ended'] and time.time() - source_file.stat().st_mtime < 2
+paused_source = os.environ.get('TARS_TEST_SIGNED_PAUSED_SOURCE') == 'true'
+assert baseline['paused'] == paused_source and not baseline['ended'] and time.time() - source_file.stat().st_mtime < 2
 source_stages = {}
 try:
     with (directory / 'ui.log').open('wb') as log:
@@ -66,18 +67,22 @@ try:
         results[name] = {'samples': len(data), 'rms': float(np.sqrt(np.mean(data * data))) if len(data) else 0}
     report = {'uiExitCode': task.returncode, 'sampler': 'private-pulse', 'stages': results, 'desktopPlayer': source_stages}
     (directory / 'result.json').write_text(json.dumps(report, indent=2))
-    print(json.dumps(report), flush=True)
+    print(json.dumps({'uiExitCode': task.returncode, 'pausedSource': paused_source, 'stages': results}), flush=True)
     assert task.returncode == 0, 'Exact signed UI gate failed'
     assert list(results) == ['signed-playing', 'signed-muted', 'signed-resumed',
                              'signed-background', 'signed-foreground', 'signed-closed']
     for source in source_stages.values():
-        assert not source['paused'] and not source['ended'], 'Phone operation changed desktop playback'
-        assert source['frames'] > baseline['frames'], 'Desktop video frames stopped advancing'
+        assert source['paused'] == paused_source and not source['ended'], 'Phone operation changed desktop playback'
+        if paused_source:
+            assert source['frames'] == baseline['frames'], 'Phone operation advanced paused desktop video'
+            assert source['currentTime'] == baseline['currentTime'], 'Phone operation changed paused desktop time'
+        else:
+            assert source['frames'] > baseline['frames'], 'Desktop video frames stopped advancing'
         assert all(source[key] == baseline[key] for key in ['volume', 'muted', 'playbackRate']), 'Phone operation changed desktop audio settings'
         assert not any(event['type'] in ['play', 'pause', 'ended', 'error', 'emptied', 'volumechange', 'ratechange'] for event in source['events'][len(baseline['events']):]), 'Phone lifecycle changed the desktop player'
     for name, value in results.items():
         assert value['samples'] > 96000, 'Incomplete independent speaker sample'
-        if name in ('signed-playing', 'signed-resumed', 'signed-foreground'):
+        if not paused_source and name in ('signed-playing', 'signed-resumed', 'signed-foreground'):
             assert value['rms'] > 100, (name, 'Actual signed speaker output absent')
         else: assert value['rms'] < 10, (name, 'Closed or muted speaker output leaked')
 finally:

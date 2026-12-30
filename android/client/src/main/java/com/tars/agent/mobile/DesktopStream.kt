@@ -67,7 +67,9 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
                 if (current != generation) { release(granted,seq); return@launch }
                 lease = granted
                 password = result.getString("password")
-                val media=if(context!=null&&allowNative)runCatching{host.json("api/remote/media?lease=${q(granted)}") as JSONObject}.getOrNull() else null
+                // Capabilities belong to the computer, not the saved presentation mode.
+                // A compatibility-only cold start must still be able to enable video/audio.
+                val media=if(context!=null)runCatching{host.json("api/remote/media?lease=${q(granted)}") as JSONObject}.getOrNull() else null
                 if(current!=generation)return@launch
                 nativeCapable=media?.optBoolean("enabled")==true
                 nativeAudioCapable=media?.optBoolean("audio")==true

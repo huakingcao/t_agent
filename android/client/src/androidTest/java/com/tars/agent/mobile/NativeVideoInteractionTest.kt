@@ -18,6 +18,32 @@ import java.io.File
 /** Exercises the real product gateway, receiver, compositor and remote input on the owned :98. */
 class NativeVideoInteractionTest {
     @get:Rule val compose=createAndroidComposeRule<AgentActivity>()
+    @Test fun compatibilityColdStartCanEnableNativeOnSameLease()=runBlocking{
+        require(InstrumentationRegistry.getArguments().getString("ownedDesktopFixture")==":98")
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val file=File(if(android.os.Build.VERSION.SDK_INT==30)context.filesDir else context.getExternalFilesDir(null),"product-media-credentials.json")
+        val config=JSONObject(file.readText());file.delete()
+        require(config.getString("endpoint")=="http://127.0.0.1:3106/")
+        val host=HostGateway(context,config.getString("endpoint"));host.pair(config.getString("token"))
+        val preferences=context.getSharedPreferences("desktop-preferences-v1",0)
+        val key="native:${host.endpoint}";val previous=preferences.all[key]
+        preferences.edit().putBoolean(key,false).commit()
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
+        val stream=DesktopStream(host,scope,context)
+        try{
+            compose.activityRule.scenario.onActivity{activity->activity.setContent{AgentTheme{DesktopScreen(stream,true,{})}}}
+            compose.waitUntil(45000){stream.inputReady&&stream.state.value.frames>=3}
+            assertFalse(stream.state.value.nativeVideo)
+            val lease=stream.state.value.lease
+            compose.runOnUiThread{stream.nativeMode(true)}
+            compose.waitUntil(45000){stream.state.value.nativeVideo&&stream.state.value.frames>=12}
+            assertEquals("Presentation change must retain the selected desktop",lease,stream.state.value.lease)
+            assertTrue(stream.inputReady)
+        }finally{
+            compose.runOnUiThread{stream.close()};scope.cancel()
+            preferences.edit().apply{if(previous is Boolean)putBoolean(key,previous)else remove(key)}.commit()
+        }
+    }
     private enum class RendererFault{CREATION,STALLED,TERMINATED}
     @Test fun failedRendererFallsBackWithPixelsAndInput()=rendererFailureRecovers(RendererFault.CREATION)
     @Test fun stalledRendererFallsBackWithPixelsAndInput()=rendererFailureRecovers(RendererFault.STALLED)
