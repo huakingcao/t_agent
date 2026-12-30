@@ -30,7 +30,7 @@ class NativeVideoPerformanceTest {
         val audioAcceptance=InstrumentationRegistry.getArguments().getString("ownedAudioFixture")=="private-pulse"
         val audioManager=context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
         val originalVolume=audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
-        val credentials=File(context.getExternalFilesDir(null),"product-media-credentials.json")
+        val credentials=File(if(android.os.Build.VERSION.SDK_INT==30)context.filesDir else context.getExternalFilesDir(null),"product-media-credentials.json")
         val config=JSONObject(credentials.readText());credentials.delete()
         val endpoint=config.getString("endpoint")
         val privateNetwork=InstrumentationRegistry.getArguments().getString("authorizedTemporaryNode")=="tars-agent-acceptance-android"

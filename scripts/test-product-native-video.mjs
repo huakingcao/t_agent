@@ -79,7 +79,17 @@ async function sudoServe(args){return new Promise((resolve,reject)=>{
 })}
 let served=false;
 const credentials=path.join(config.state,'product-media-credentials.json');
-const external='/sdcard/Android/data/com.tars.agentremote/files/product-media-credentials.json';
+const internalAudioFixture=process.env.TARS_TEST_AUDIO_AVD==='HkAagentAudioApi30';
+if(internalAudioFixture&&(!process.env.TARS_TEST_EMULATOR_PID||presentationEnvironment['ro.build.version.sdk']!=='30'))throw new Error('Private fixture staging requires the owned API30 emulator');
+const external=internalAudioFixture?'/data/user/0/com.tars.agentremote/files/product-media-credentials.json':'/sdcard/Android/data/com.tars.agentremote/files/product-media-credentials.json';
+async function stageCredential(){
+ await run(adb,['-s',device,'push',credentials,external]);
+ if(internalAudioFixture){
+  const uid=(await run(adb,['-s',device,'shell','cmd','package','list','packages','-U','com.tars.agentremote'])).stdout.split('\n')[0].split('uid:')[1]?.trim();
+  if(!/^[0-9]+$/.test(uid||''))throw new Error('Owned target UID required');
+  for(const args of [['chown',uid+':'+uid,external],['chmod','600',external],['restorecon',external]])await run(adb,['-s',device,'shell',...args]);
+ }
+}
 try {
  await fs.writeFile(animation,'');
  const deadline=Date.now()+10000;
@@ -94,7 +104,7 @@ try {
  }
  await fs.writeFile(credentials,JSON.stringify({endpoint:privateNetwork?'https://tars-system-product-name.tail83106a.ts.net:8443/':'http://127.0.0.1:3106/',token:config.token}),{mode:0o600});
  await run(adb,['-s',device,'shell','mkdir','-p',path.posix.dirname(external)]);
- await run(adb,['-s',device,'push',credentials,external]);
+ await stageCredential();
  await fs.unlink(credentials);
  const graphics=(await run(adb,['-s',device,'shell','dumpsys','SurfaceFlinger'])).stdout.split('\n').find(line=>line.startsWith('GLES:'));
  if(process.env.TARS_TEST_MEDIA_FAULT!=='fingerprint'&&(!graphics||/llvmpipe|swiftshader/i.test(graphics)))throw new Error('Native animation gate requires a real hardware GLES renderer');
@@ -120,7 +130,7 @@ try {
  if(!fault){
   const receipt=await readArtifact('product-native-video-result.json');
   await fs.writeFile(credentials,JSON.stringify({endpoint:privateNetwork?'https://tars-system-product-name.tail83106a.ts.net:8443/':'http://127.0.0.1:3106/',token:config.token}),{mode:0o600});
-  await run(adb,['-s',device,'push',credentials,external]);await fs.unlink(credentials);
+  await stageCredential();await fs.unlink(credentials);
   const performance=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98',
    ...process.env.TARS_TEST_AUDIO_FIXTURE==='private-pulse'?['-e','ownedAudioFixture','private-pulse']:[],
    ...process.env.TARS_TEST_TRACE_COMPOSITION==='true'?['-e','traceComposition','true']:[],
@@ -159,7 +169,7 @@ try {
    console.log('User-approved P95 exception applied to the same renderer; original strict failure remains recorded.');
   }
   if(qualityGate){
-   await fs.writeFile(credentials,JSON.stringify({endpoint:'http://127.0.0.1:3106/',token:config.token}),{mode:0o600});await run(adb,['-s',device,'push',credentials,external]);await fs.unlink(credentials);
+   await fs.writeFile(credentials,JSON.stringify({endpoint:'http://127.0.0.1:3106/',token:config.token}),{mode:0o600});await stageCredential();await fs.unlink(credentials);
    const quality=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98','-e','class','com.tars.agent.mobile.NativeVideoQualityTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:260000,maxBuffer:4*1024*1024});
    await fs.writeFile(path.join(config.state,'product-native-quality.log'),quality.stdout+quality.stderr);
    const measurements=await readArtifact('product-native-quality.json');await fs.writeFile(path.join(config.state,'product-native-quality.json'),measurements.stdout);

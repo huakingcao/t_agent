@@ -26,8 +26,16 @@ try:
  for port in ['3106','3101']:subprocess.run([adb,'-s','emulator-5556','reverse','tcp:'+port,'tcp:'+port],check=True)
  script="import {loadConfig} from './src/config.mjs';import fs from 'node:fs/promises';const c=await loadConfig();await fs.writeFile('.state/audio-1.2/credentials-private.json',JSON.stringify({endpoint:'http://127.0.0.1:3106/',token:c.token}),{mode:0o600});"
  subprocess.run(['node','--input-type=module','-e',script],check=True)
- subprocess.run([adb,'-s','emulator-5556','shell','mkdir','-p','/sdcard/Android/data/com.tars.agentremote/files'],check=True)
- subprocess.run([adb,'-s','emulator-5556','push',str(state/'credentials-private.json'),'/sdcard/Android/data/com.tars.agentremote/files/product-media-credentials.json'],stdout=subprocess.DEVNULL,check=True)
+ destination='/data/user/0/com.tars.agentremote/files/product-media-credentials.json' if owned.get('avd')=='HkAagentAudioApi30' else '/sdcard/Android/data/com.tars.agentremote/files/product-media-credentials.json'
+ subprocess.run([adb,'-s','emulator-5556','shell','mkdir','-p',str(Path(destination).parent)],check=True)
+ subprocess.run([adb,'-s','emulator-5556','push',str(state/'credentials-private.json'),destination],stdout=subprocess.DEVNULL,check=True)
+ if owned.get('avd')=='HkAagentAudioApi30':
+  # The owned API30 userdebug image restricts shell-created external files.
+  # Stage test credentials privately with the target UID and SELinux label.
+  uid=subprocess.check_output([adb,'-s','emulator-5556','shell','cmd','package','list','packages','-U','com.tars.agentremote'],text=True).splitlines()[0].split('uid:')[1].strip()
+  assert uid.isdigit()
+  for args in [['chown',uid+':'+uid,destination],['chmod','600',destination],['restorecon',destination]]:
+   subprocess.run([adb,'-s','emulator-5556','shell',*args],check=True)
  with open(attempt/'test.log','wb') as log:r=subprocess.run([str(root/'.state/media-python/bin/python'),'scripts/test-native-audio.py'],env=env,stdout=log,stderr=log,timeout=190)
  print('Current source continuity actual audio exit',r.returncode,flush=True)
  if r.returncode:raise RuntimeError('Inspect this source-continuity attempt test.log; preserve failure')
@@ -38,4 +46,5 @@ finally:
   try:p.wait(timeout=15)
   except subprocess.TimeoutExpired:p.kill();p.wait()
  for log in logs:log.close()
+ if 'destination' in locals():subprocess.run([adb,'-s','emulator-5556','shell','rm','-f',destination],check=False,stdout=subprocess.DEVNULL)
  (state/'credentials-private.json').unlink(missing_ok=True)

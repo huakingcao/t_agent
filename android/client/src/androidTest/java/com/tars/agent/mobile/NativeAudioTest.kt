@@ -19,7 +19,7 @@ class NativeAudioTest {
     @Test fun ownedPlatformOutputDuringVideoQuality()=runBlocking {
         require(InstrumentationRegistry.getArguments().getString("ownedAudioFixture")=="private-pulse")
         val context=InstrumentationRegistry.getInstrumentation().targetContext
-        val file=File(context.getExternalFilesDir(null),"product-media-credentials.json")
+        val file=File(if(android.os.Build.VERSION.SDK_INT==30)context.filesDir else context.getExternalFilesDir(null),"product-media-credentials.json")
         val config=JSONObject(file.readText());file.delete()
         require(config.getString("endpoint")=="http://127.0.0.1:3106/")
         val host=HostGateway(context,config.getString("endpoint"));host.pair(config.getString("token"))
@@ -106,7 +106,7 @@ class NativeAudioTest {
     @Test fun remoteCaptureNeverResumesPausedDesktopPlayer()=runBlocking {
         require(InstrumentationRegistry.getArguments().getString("ownedAudioFixture")=="private-pulse")
         val context=InstrumentationRegistry.getInstrumentation().targetContext
-        val credentials=File(context.getExternalFilesDir(null),"product-media-credentials.json")
+        val credentials=File(if(android.os.Build.VERSION.SDK_INT==30)context.filesDir else context.getExternalFilesDir(null),"product-media-credentials.json")
         val config=JSONObject(credentials.readText());credentials.delete()
         require(config.getString("endpoint")=="http://127.0.0.1:3106/")
         val host=HostGateway(context,config.getString("endpoint"));host.pair(config.getString("token"))
@@ -142,7 +142,7 @@ class NativeAudioTest {
     @Test fun systemOutputPlaybackVolumeMuteAndLifetime()=runBlocking {
         require(InstrumentationRegistry.getArguments().getString("ownedAudioFixture")=="private-pulse")
         val context=InstrumentationRegistry.getInstrumentation().targetContext
-        val credentials=File(context.getExternalFilesDir(null),"product-media-credentials.json")
+        val credentials=File(if(android.os.Build.VERSION.SDK_INT==30)context.filesDir else context.getExternalFilesDir(null),"product-media-credentials.json")
         val config=JSONObject(credentials.readText());credentials.delete()
         require(config.getString("endpoint")=="http://127.0.0.1:3106/")
         val host=HostGateway(context,config.getString("endpoint"));host.pair(config.getString("token"))
