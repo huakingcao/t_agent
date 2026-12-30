@@ -8,6 +8,7 @@ const realBrowser=new BrowserTools({...config,state:metadata.state+'/native-brow
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(value));};
 const server=http.createServer(async(req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1:3101');
+ if(url.pathname==='/__test/identity')return json(res,200,{isolatedPid:metadata.pid,state:metadata.state,display:metadata.display});
  if(url.pathname==='/__test/mode'){mode=url.searchParams.get('value')||'normal';approvalPending=true;creates=0;receipts.clear();return json(res,200,{ok:true});}
  if(url.pathname==='/__test/events'){let events=[];try{events=fs.readFileSync(metadata.state+'/animate.events','utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line));}catch(error){if(error.code!=='ENOENT')return json(res,500,{error:'Fixture event capture failed'});}return json(res,200,{events});}
  if(url.pathname==='/__test/stats')return json(res,200,{creates,receipts:receipts.size,lastPrompt});

@@ -58,7 +58,8 @@ await command(['shell','input','tap',String(point.x),String(point.y)]);await new
 const pixelResult=await run('python3',['-c',`from PIL import Image
 from pathlib import Path
 root=Path('.state/native-release-desktop');a=Image.open(root/'signed-fullscreen-before.png').convert('RGB');b=Image.open(root/'signed-fullscreen-after.png').convert('RGB')
-changes=sum(p!=q for p,q in zip(a.getdata(),b.getdata()))
+def near(pixel,color):return max(abs(p-c) for p,c in zip(pixel,color))<18
+changes=sum((near(p,(170,102,34)) and near(q,(34,102,170))) or (near(p,(34,102,170)) and near(q,(170,102,34))) for p,q in zip(a.getdata(),b.getdata()))
 if changes<10000:raise RuntimeError('Direct touch did not change the actual remote target')
 print('Actual remote target changed after signed-client touch:',changes)
 `]);

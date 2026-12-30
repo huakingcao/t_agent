@@ -8,6 +8,8 @@ if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Owned deskto
 const config=await loadConfig(),run=promisify(execFile),adb='/home/tars/Android/Sdk/platform-tools/adb',device='emulator-5556';
 const metadata=JSON.parse(await fs.readFile(path.join(config.state,'isolated-desktop-target.json')));
 if(metadata.display!==':98')throw new Error('Wrong desktop');process.kill(metadata.pid,0);
+const identity=await fetch('http://127.0.0.1:3101/__test/identity').then(r=>r.json());
+if(identity.isolatedPid!==metadata.pid||identity.state!==metadata.state||identity.display!==metadata.display)throw new Error('Native fixture is bound to an older isolated desktop; restart that owned fixture before testing input');
 const file=path.join(config.state,'desktop-interaction-credentials.json'),external='/sdcard/Android/data/com.tars.agentremote/files/desktop-interaction-credentials.json';
 const evidence=path.join(config.state,'native-interactions',randomUUID());
 await fs.mkdir(evidence,{recursive:true,mode:0o700});
