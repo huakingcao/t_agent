@@ -46,6 +46,17 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 6
         run: |
+          # The hosted Azure HTTP mirror can stall even after apt redirects its
+          # Release request. Keep Ubuntu signature verification and use HTTPS.
+          sudo python3 - <<'PY'
+          from pathlib import Path
+          for source in [Path('/etc/apt/sources.list'), *Path('/etc/apt/sources.list.d').glob('*.sources'), *Path('/etc/apt/sources.list.d').glob('*.list')]:
+              if source.is_file():
+                  old = source.read_text()
+                  new = old.replace('http://azure.archive.ubuntu.com/ubuntu', 'https://archive.ubuntu.com/ubuntu')
+                  if new != old:
+                      source.write_text(new)
+          PY
           sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
           sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y pulseaudio pulseaudio-utils
       - name: Verify audio negotiation, private loopback and recovery
