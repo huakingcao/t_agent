@@ -20,13 +20,13 @@ if(process.env.TARS_TEST_EMULATOR_PID){
  const env=(await fs.readFile('/proc/'+pid+'/environ','utf8')).split('\0');
  const ownedHiddenAudio=args.includes('-qt-hide-window')&&env.includes('DISPLAY=:99')&&env.includes('PULSE_SINK=phone_output')&&env.includes('PULSE_SERVER=unix:'+path.join(ROOT,'.state/audio-1.2/pulse/pulse.sock'));
  const expectedAvd=process.env.TARS_TEST_AUDIO_AVD||'Pixel_3a_API_36_extension_level_17_x86_64';
- if(!['Pixel_3a_API_36_extension_level_17_x86_64','HkAagentAudioApi35'].includes(expectedAvd)||!args.includes(expectedAvd)||!args.includes('5556')||(!args.includes('-no-window')&&!ownedHiddenAudio))throw new Error('Refusing another desktop or emulator');
+ if(!['Pixel_3a_API_36_extension_level_17_x86_64','HkAagentAudioApi35','HkAagentAudioApi30'].includes(expectedAvd)||!args.includes(expectedAvd)||!args.includes('5556')||(!args.includes('-no-window')&&!ownedHiddenAudio))throw new Error('Refusing another desktop or emulator');
  hostPresentationEnvironment={pid:Number(pid)};
  for(const key of ['DISPLAY','__GL_MaxFramesAllowed'])hostPresentationEnvironment[key]=env.find(s=>s.startsWith(key+'='))?.slice(key.length+1)||null;
 }
 // Only a fixed public graphics-property whitelist; never dump all device state.
 const presentationEnvironment={};
-for(const property of ['debug.sf.vsync_reactor_ignore_present_fences','ro.boot.qemu.vsync','debug.hwui.renderer']){
+for(const property of ['ro.build.version.sdk','debug.sf.vsync_reactor_ignore_present_fences','ro.boot.qemu.vsync','debug.hwui.renderer']){
  presentationEnvironment[property]=(await run(adb,['-s',device,'shell','getprop',property])).stdout.trim()||null;
 }
 const optimized=process.env.TARS_TEST_OPTIMIZED_NATIVE==='true';

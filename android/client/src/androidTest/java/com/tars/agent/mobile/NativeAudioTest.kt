@@ -73,10 +73,11 @@ class NativeAudioTest {
         val manager=context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val original=manager.getStreamVolume(AudioManager.STREAM_MUSIC)
         val matchReceiver=InstrumentationRegistry.getArguments().getString("ownedReceiverAudioFormat")=="true"
+        val continuous=InstrumentationRegistry.getArguments().getString("ownedContinuousAudio")=="true"
         val stage=File(context.getExternalFilesDir(null),"audio-stage.json")
         try {
             manager.setStreamVolume(AudioManager.STREAM_MUSIC,manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC),0)
-            repeat(3){iteration->
+            repeat(if(continuous)1 else 3){iteration->
                 val output=android.media.AudioTrack.Builder()
                     .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(if(matchReceiver)android.media.AudioAttributes.CONTENT_TYPE_MOVIE else android.media.AudioAttributes.CONTENT_TYPE_UNKNOWN).build())
                     .setAudioFormat(android.media.AudioFormat.Builder().setSampleRate(48000).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_STEREO).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).build())
@@ -86,7 +87,7 @@ class NativeAudioTest {
                     stage.writeText(JSONObject().put("stage","platform-$iteration").toString())
                     output.play()
                     val samples=if(matchReceiver)480 else 4800
-                    repeat(288000/samples){packet->
+                    repeat((if(continuous)2880000 else 288000)/samples){packet->
                         val pcm=ShortArray(samples*2){index->
                             val frame=packet*samples+index/2
                             (10000*kotlin.math.sin(2*Math.PI*(if(index%2==0)619 else 997)*frame/48000)).toInt().toShort()

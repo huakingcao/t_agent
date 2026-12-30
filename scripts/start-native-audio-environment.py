@@ -5,6 +5,8 @@ Run from repository root with the same Python used for media tests; terminate to
 import subprocess,os,pathlib,time,signal,json
 root=pathlib.Path.cwd();state=root/'.state/audio-1.2';state.mkdir(mode=0o700,exist_ok=True)
 record=state/'fixture-owned.json'
+if os.environ.get('TARS_TEST_AUDIO_BACKEND') not in (None,'pa'):
+ raise RuntimeError('This SDK acceptance requires the available private Pulse backend')
 if record.exists():
  previous=json.loads(record.read_text())
  if pathlib.Path('/proc/'+str(previous['launcher'])).exists():raise RuntimeError('Owned audio fixture is already running')
@@ -26,6 +28,10 @@ try:
  fixture=start('isolated-desktop',['node','scripts/start-isolated-desktop.mjs'])
  emulatorenv={**env,'DISPLAY':':99','XDG_RUNTIME_DIR':'/tmp','ANDROID_HOME':'/home/tars/Android/Sdk','ANDROID_SDK_ROOT':'/home/tars/Android/Sdk','PULSE_SINK':'phone_output','LD_PRELOAD':str(root/'.state/usability-1.0/xinit.so'),'QEMU_AUDIO_DRV':'pa','SDL_AUDIODRIVER':'pulseaudio','QEMU_PA_SERVER':'unix:'+str(sock),'QEMU_PA_SINK':'phone_output','__GL_MaxFramesAllowed':'1','PATH':'/home/tars/Android/Sdk/platform-tools:'+os.environ['PATH']}
  emulatorenv.pop('LD_LIBRARY_PATH',None)
+ samples=os.environ.get('TARS_TEST_AUDIO_PA_SAMPLES')
+ if samples is not None:
+  if samples not in ('4096','16384'):raise RuntimeError('Unknown owned Pulse buffer size')
+  emulatorenv['QEMU_PA_SAMPLES']=samples
  # Do not use '-audio none' for actual output acceptance. Route the emulator
  # into a separate private sink so it cannot play through the user's speakers.
  # -no-window selects a headless binary without PulseAudio. Keep the normal
@@ -36,8 +42,9 @@ try:
  version=subprocess.check_output([str(emulator_binary),'-version'],text=True).splitlines()[0]
  (state/'emulator-version.json').write_text(json.dumps({'binary':str(emulator_binary),'version':version,'scope':'owned audio environment comparison only'}))
  avd=os.environ.get('TARS_TEST_AUDIO_AVD','Pixel_3a_API_36_extension_level_17_x86_64')
- if avd not in ('Pixel_3a_API_36_extension_level_17_x86_64','HkAagentAudioApi35'):raise RuntimeError('Unknown owned audio AVD')
- emulator=start('audio-emulator',[str(emulator_binary),'-avd',avd,'-port','5556','-qt-hide-window','-no-snapshot','-gpu','host','-feature','-Vulkan','-audio','pa','-grpc','8554','-grpc-use-token'],emulatorenv)
+ if avd not in ('Pixel_3a_API_36_extension_level_17_x86_64','HkAagentAudioApi35','HkAagentAudioApi30'):raise RuntimeError('Unknown owned audio AVD')
+ features='-Vulkan,-VirtioSndCard' if avd=='HkAagentAudioApi30' else '-Vulkan'
+ emulator=start('audio-emulator',[str(emulator_binary),'-avd',avd,'-port','5556','-qt-hide-window','-no-snapshot','-gpu','host','-feature',features,'-audio','pa','-grpc','8554','-grpc-use-token'],emulatorenv)
  (state/'fixture-owned.json').write_text(json.dumps({'launcher':os.getpid(),'pulse':pulse.pid,'fixture':fixture.pid,'emulator':emulator.pid,'avd':avd,'socket':str(sock)}))
  print('Owned private audio, isolated desktop and Android emulator started',flush=True)
  def stop(*args):raise KeyboardInterrupt
