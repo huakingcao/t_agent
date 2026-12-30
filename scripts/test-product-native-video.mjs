@@ -118,6 +118,7 @@ try {
   await fs.writeFile(credentials,JSON.stringify({endpoint:privateNetwork?'https://tars-system-product-name.tail83106a.ts.net:8443/':'http://127.0.0.1:3106/',token:config.token}),{mode:0o600});
   await run(adb,['-s',device,'push',credentials,external]);await fs.unlink(credentials);
   const performance=await run(adb,['-s',device,'shell','am','instrument','-w','-r','-e','ownedDesktopFixture',':98',
+   ...process.env.TARS_TEST_AUDIO_FIXTURE==='private-pulse'?['-e','ownedAudioFixture','private-pulse']:[],
    ...privateNetwork?['-e','authorizedTemporaryNode','tars-agent-acceptance-android']:[],
    ...sustained?['-e','sustainedDurationMs',String(sustained)]:[],
    '-e','acceptanceRunId',runId,'-e','class','com.tars.agent.mobile.NativeVideoPerformanceTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],{timeout:180000+sustained,maxBuffer:4*1024*1024});

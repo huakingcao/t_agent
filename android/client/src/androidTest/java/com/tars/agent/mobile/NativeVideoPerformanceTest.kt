@@ -27,6 +27,9 @@ class NativeVideoPerformanceTest {
         })
         require(InstrumentationRegistry.getArguments().getString("ownedDesktopFixture")==":98")
         val context=instrumentation.targetContext
+        val audioAcceptance=InstrumentationRegistry.getArguments().getString("ownedAudioFixture")=="private-pulse"
+        val audioManager=context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        val originalVolume=audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
         val credentials=File(context.getExternalFilesDir(null),"product-media-credentials.json")
         val config=JSONObject(credentials.readText());credentials.delete()
         val endpoint=config.getString("endpoint")
@@ -142,8 +145,13 @@ class NativeVideoPerformanceTest {
             }
         }
         try {
+            if(audioAcceptance){
+                audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC),0)
+                stream.audio(true,1f)
+            }
             scenario.onActivity{it.setContent{AgentTheme{DesktopScreen(stream,true,{})}}}
             withTimeout(45000){while(!stream.state.value.nativeVideo||stream.state.value.frames<60)delay(50)}
+            if(audioAcceptance)withTimeout(30000){while(stream.state.value.audioStatus!="电脑声音已连接")delay(100)}
             gone("收起桌面工具");cycle()
             val viewport=Rect()
             var desktopViewport:DesktopViewport?=null
@@ -252,6 +260,7 @@ class NativeVideoPerformanceTest {
             File(context.filesDir,"native-physical-failure.png").outputStream().use{failure.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)};failure.recycle()
             throw error
         }finally{telemetry.cancelAndJoin();recording.set(false);scenario.onActivity{it.window.removeOnFrameMetricsAvailableListener(frameListener);stream.close()};frameThread.quitSafely();scenario.close();scope.cancel()
+            if(audioAcceptance)audioManager.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,originalVolume,0)
             if(traceComposition)androidx.compose.runtime.Composer.setTracer(null)
         }
     }

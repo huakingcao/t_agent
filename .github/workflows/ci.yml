@@ -44,9 +44,10 @@ jobs:
         run: node scripts/build-desktop-media-runtime.mjs
       - name: Install private hardware-free audio test server
         if: runner.os == 'Linux'
+        timeout-minutes: 6
         run: |
-          sudo apt-get update
-          sudo apt-get install -y pulseaudio pulseaudio-utils
+          sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+          sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y pulseaudio pulseaudio-utils
       - name: Verify audio negotiation, private loopback and recovery
         run: node scripts/test-media-audio.mjs
       - name: Build pinned standalone Chromium runtime

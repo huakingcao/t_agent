@@ -58,6 +58,10 @@ class NativeVideo(private val context:Context,private val host:HostGateway,priva
             PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).createInitializationOptions())
             val options=PeerConnectionFactory.Options().apply {disableNetworkMonitor=true}
             audioModule=JavaAudioDeviceModule.builder(context.applicationContext)
+                // Match the Opus media clock and preserve desktop stereo. In
+                // particular, do not inherit the emulator's 8 kHz voice default.
+                .setOutputSampleRate(48000)
+                .setUseStereoOutput(true)
                 .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE).build())
                 .createAudioDeviceModule().also{it.setMicrophoneMute(true)}
             factory=PeerConnectionFactory.builder().setOptions(options).setAudioDeviceModule(audioModule)
