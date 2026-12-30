@@ -389,7 +389,19 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
   val intent=Intent(context,com.tars.agent.mobile.network.NetworkLoginService::class.java)
   if(state.loginInProgress)context.startService(intent.setAction("cancel"))else context.startForegroundService(intent)
  }
- state.loginUrl?.let {url->Action("打开账号授权页面",Modifier.fillMaxWidth()){val parsed=android.net.Uri.parse(url);if(parsed.scheme=="https"&&(parsed.host=="login.tailscale.com"||parsed.host=="console.tailscale.com"))context.startActivity(Intent(Intent.ACTION_VIEW,parsed))else network.failure("登录URL不符合官方认证域名")}}
+ state.loginUrl?.let {url->
+  val parsed=android.net.Uri.parse(url)
+  val official=parsed.scheme=="https"&&(parsed.host=="login.tailscale.com"||parsed.host=="console.tailscale.com")
+  Action("打开账号授权页面",Modifier.fillMaxWidth()){
+   if(!official)network.failure("登录URL不符合官方认证域名")
+   else runCatching{context.startActivity(Intent(Intent.ACTION_VIEW,parsed))}.onFailure{network.failure("未找到可用浏览器，请复制授权链接到浏览器打开")}
+  }
+  Action("复制账号授权链接",Modifier.fillMaxWidth()){
+   if(!official)network.failure("登录URL不符合官方认证域名")
+   else (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+    .setPrimaryClip(android.content.ClipData.newPlainText("HkAagent 网络授权",url))
+  }
+ }
  Action(if(state.vpnActive)"断开应用内VPN" else "连接应用内VPN",Modifier.fillMaxWidth()) {
   if(state.vpnActive)context.startService(Intent(context,EmbeddedVpnService::class.java).setAction("stop"))
   else {val intent=VpnService.prepare(context);if(intent==null)context.startForegroundService(Intent(context,EmbeddedVpnService::class.java))else consent.launch(intent)}
