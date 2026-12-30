@@ -1,0 +1,44 @@
+"""Owned hardware-free audio environment. Never uses the user's desktop or audio server.
+Requires PulseAudio utilities, the pinned SDK emulator and existing owned :99 GPU Xorg.
+Run from repository root with the same Python used for media tests; terminate to clean up.
+"""
+import subprocess,os,pathlib,time,signal,json
+root=pathlib.Path.cwd();state=root/'.state/audio-1.2';state.mkdir(mode=0o700,exist_ok=True)
+record=state/'fixture-owned.json'
+if record.exists():
+ previous=json.loads(record.read_text())
+ if pathlib.Path('/proc/'+str(previous['launcher'])).exists():raise RuntimeError('Owned audio fixture is already running')
+runtime=state/'pulse';runtime.mkdir(mode=0o700,exist_ok=True)
+sock=runtime/'pulse.sock';env={**os.environ,'PULSE_SERVER':'unix:'+str(sock)}
+children=[];logs=[]
+def start(name,args,environment=env):
+ log=open(state/(name+'.log'),'wb');logs.append(log)
+ process=subprocess.Popen(args,env=environment,stdout=log,stderr=log);children.append(process);return process
+try:
+ pulse=start('private-pulse',['pulseaudio','-n','--daemonize=no','--use-pid-file=no','--exit-idle-time=-1','--disable-shm=yes','--load=module-native-protocol-unix socket='+str(sock)+' auth-anonymous=1'])
+ for _ in range(100):
+  if sock.exists():break
+  time.sleep(.05)
+ else:raise RuntimeError('Pulse not ready')
+ for sink in ['host_output','phone_output']:
+  subprocess.run(['pactl','load-module','module-null-sink','sink_name='+sink,'rate=48000','channels=2'],env=env,check=True,stdout=subprocess.DEVNULL)
+ subprocess.run(['pactl','set-default-sink','host_output'],env=env,check=True)
+ fixture=start('isolated-desktop',['node','scripts/start-isolated-desktop.mjs'])
+ emulatorenv={**env,'DISPLAY':':99','XDG_RUNTIME_DIR':'/tmp','ANDROID_HOME':'/home/tars/Android/Sdk','ANDROID_SDK_ROOT':'/home/tars/Android/Sdk','PULSE_SINK':'phone_output','LD_PRELOAD':str(root/'.state/usability-1.0/xinit.so'),'QEMU_AUDIO_DRV':'pa','SDL_AUDIODRIVER':'pulseaudio','QEMU_PA_SERVER':'unix:'+str(sock),'QEMU_PA_SINK':'phone_output','PATH':'/home/tars/Android/Sdk/platform-tools:'+os.environ['PATH']}
+ emulatorenv.pop('LD_LIBRARY_PATH',None)
+ emulator=start('audio-emulator',[str(root/'.state/validation-sdk/emulator/emulator'),'-avd','Pixel_3a_API_36_extension_level_17_x86_64','-port','5556','-no-window','-no-snapshot','-gpu','host','-feature','-Vulkan','-audio','none','-grpc','8554','-grpc-use-token'],emulatorenv)
+ (state/'fixture-owned.json').write_text(json.dumps({'launcher':os.getpid(),'pulse':pulse.pid,'fixture':fixture.pid,'emulator':emulator.pid,'socket':str(sock)}))
+ print('Owned private audio, isolated desktop and Android emulator started',flush=True)
+ def stop(*args):raise KeyboardInterrupt
+ signal.signal(signal.SIGTERM,stop)
+ signal.signal(signal.SIGINT,stop)
+ while all(p.poll() is None for p in children):time.sleep(1)
+ raise RuntimeError('Owned child exited: '+str([(p.pid,p.poll()) for p in children]))
+except KeyboardInterrupt:pass
+finally:
+ for p in reversed(children):
+  if p.poll() is None:p.terminate()
+ for p in reversed(children):
+  try:p.wait(timeout=15)
+  except subprocess.TimeoutExpired:p.kill();p.wait()
+ for log in logs:log.close()

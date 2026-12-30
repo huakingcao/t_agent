@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -131,7 +133,7 @@ import org.json.JSONObject
             Icon(if(controls)Icons.Outlined.Close else Icons.Outlined.Tune,if(controls)"收起桌面工具" else "展开桌面工具")}
         DesktopToolbar(controls&&panel==null,fullscreen,stream.inputReady,scroll,
             onFullscreen={onFullscreen(!fullscreen);interaction++},onFit={viewport?.fit();interaction++},
-            onKeyboard={openPanel("keyboard")},onScroll={scroll=!scroll;interaction++},onQuality={openPanel("quality")},onResolution={openPanel("resolution")})
+            onHide={controls=false;interaction++},onAudio={openPanel("audio")},onKeyboard={openPanel("keyboard")},onScroll={scroll=!scroll;interaction++},onQuality={openPanel("quality")},onResolution={openPanel("resolution")})
         AwrSheet(panel!=null,{panel=null;controls=false},retainContent=true){
             val activePanel=panel ?: retainedPanel
             key(activePanel){
@@ -173,6 +175,18 @@ import org.json.JSONObject
                     Action("填入电脑当前焦点",Modifier.fillMaxWidth(),keyboardText.isNotBlank()&&stream.inputReady){stream.paste(keyboardText)}
                     }else RemoteKeyboard(stream.inputReady){code,modifiers->stream.chord(modifiers,code)}
                     Notice(state.error)
+                }else if(activePanel=="audio"){
+                    Text("电脑声音",style=MaterialTheme.typography.titleLarge)
+                    Text("接收电脑应用播放的系统声音，不使用电脑或手机麦克风。设置按电脑保存；手机媒体音量也会影响播放。")
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Text("播放电脑声音",Modifier.weight(1f))
+                        Switch(state.audioEnabled,{stream.audio(it)},Modifier.semantics{contentDescription="播放电脑声音"})
+                    }
+                    Text(if(!state.audioEnabled)"电脑声音已关闭" else if(state.systemDesktop)"登录电脑后可接收用户会话的声音" else if(!state.nativeVideo)"声音需要原生媒体连接；可在清晰度中启用原生视频" else state.audioStatus.ifBlank{"电脑声音连接中"})
+                    Text("播放音量：${(state.audioVolume*100).toInt()}%")
+                    var volume by remember(state.audioVolume){mutableFloatStateOf(state.audioVolume)}
+                    Slider(volume,{volume=it},onValueChangeFinished={stream.audio(state.audioEnabled,volume)},enabled=state.audioEnabled,modifier=Modifier.fillMaxWidth().padding(horizontal=12.dp).semantics{contentDescription="电脑声音播放音量"})
+                    Text("声音开关只影响手机播放，不会暂停、开始或停止电脑上的视频。电脑需要可用的系统音频输出，支持虚拟输出。")
                 }else if(activePanel=="quality"||activePanel=="resolution"){
                     Text(if(activePanel=="resolution")"桌面分辨率" else "清晰度与传输",style=MaterialTheme.typography.titleLarge)
                     Text("${if(state.nativeVideo)"原生视频" else "兼容画面"}：${state.width} × ${state.height}")
@@ -215,7 +229,7 @@ import org.json.JSONObject
 
 /** Animation readiness belongs to the toolbar, so it cannot recompose the live desktop tree. */
 @Composable private fun DesktopToolbar(visible:Boolean,fullscreen:Boolean,inputReady:Boolean,scroll:Boolean,
-    onFullscreen:()->Unit,onFit:()->Unit,onKeyboard:()->Unit,onScroll:()->Unit,onQuality:()->Unit,onResolution:()->Unit){
+    onFullscreen:()->Unit,onFit:()->Unit,onHide:()->Unit,onAudio:()->Unit,onKeyboard:()->Unit,onScroll:()->Unit,onQuality:()->Unit,onResolution:()->Unit){
     var toolbarHeight by remember{mutableIntStateOf(0)}
     val motion=updateTransition(visible,label="desktop-toolbar")
     val ready=visible&&!motion.isRunning
@@ -225,15 +239,17 @@ import org.json.JSONObject
             .then(if(!ready)Modifier.clearAndSetSemantics{} else Modifier).statusBarsPadding().padding(8.dp).fillMaxWidth()){
             CompositionLocalProvider(LocalContentColor provides Awr.ink){
             Column(Modifier.fillMaxWidth().background(Awr.surface,Awr.shape).padding(4.dp)){
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.SpaceEvenly){
                     DesktopTool("键盘", "桌面键盘",Icons.Outlined.Keyboard,ready&&inputReady,onKeyboard,Modifier.weight(1f))
+                    DesktopTool("声音","电脑声音设置",Icons.Outlined.VolumeUp,ready,onAudio,Modifier.weight(1f))
                     DesktopTool("清晰度", "画质与分辨率",Icons.Outlined.HighQuality,ready,onQuality,Modifier.weight(1f))
                     DesktopTool("分辨率", "桌面分辨率设置",Icons.Outlined.SettingsOverscan,ready,onResolution,Modifier.weight(1f))
                 }
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),horizontalArrangement=Arrangement.SpaceEvenly){
                     DesktopTool(if(fullscreen)"退出全屏" else "全屏",if(fullscreen)"退出全屏" else "全屏操作",if(fullscreen)Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,ready,onFullscreen,Modifier.weight(1f))
                     DesktopTool("适应屏幕","适应屏幕",Icons.Outlined.FitScreen,ready,onFit,Modifier.weight(1f))
                     DesktopTool(if(scroll)"直接操作" else "滚动",if(scroll)"切换直接操作" else "切换滚动模式",Icons.Outlined.SwapVert,ready,onScroll,Modifier.weight(1f))
+                    DesktopTool("收起工具","收起工具栏",Icons.Outlined.KeyboardArrowUp,ready,onHide,Modifier.weight(1f))
                 }
             }
             }
@@ -242,7 +258,13 @@ import org.json.JSONObject
 }
 
 @Composable private fun DesktopTool(label:String,description:String,icon:androidx.compose.ui.graphics.vector.ImageVector,enabled:Boolean,onClick:()->Unit,modifier:Modifier){
-    TextButton(enabled=enabled,onClick=onClick,modifier=modifier.heightIn(min=56.dp),contentPadding=PaddingValues(4.dp)){
-        Column(horizontalAlignment=Alignment.CenterHorizontally){Icon(icon,description,Modifier.size(22.dp));Text(label,style=MaterialTheme.typography.labelMedium)}
+    TextButton(enabled=enabled,onClick=onClick,modifier=modifier.fillMaxHeight().heightIn(min=56.dp),contentPadding=PaddingValues(4.dp)){
+        Column(horizontalAlignment=Alignment.CenterHorizontally){
+            Icon(icon,description,Modifier.size(22.dp))
+            val labelHeight=with(androidx.compose.ui.platform.LocalDensity.current){MaterialTheme.typography.labelMedium.lineHeight.toDp()*2}
+            Box(Modifier.heightIn(min=labelHeight),contentAlignment=Alignment.Center){
+                Text(label,modifier=Modifier.fillMaxWidth(),style=MaterialTheme.typography.labelMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
     }
 }

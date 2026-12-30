@@ -2,6 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {MediaHost} from '../src/media-host.mjs';
 const valid={type:'offer',sdp:'test-sdp',candidates:[]};
+test('audio controls require their own peer lease and cannot affect another computer',async()=>{
+ const media=new MediaHost({});media.peers.set('owned','lease-a');media.peers.set('foreign','lease-b');
+ const calls=[];media.request=async(route,body)=>{calls.push({route,body});return {enabled:body.enabled,sequence:body.sequence}};
+ await assert.rejects(media.audio('foreign','lease-a',false,1),/失效/);
+ await assert.rejects(media.audio('owned','lease-a','false',1),/无效/);
+ await assert.rejects(media.audio('owned','lease-a',false,-1),/无效/);
+ assert.equal(calls.length,0);
+ assert.deepEqual(await media.audio('owned','lease-a',false,2),{enabled:false,sequence:2});
+ assert.deepEqual(calls,[{route:'/audio',body:{peerId:'owned',enabled:false,sequence:2}}]);
+ await media.close();
+});
 test('media statistics are restricted to the current lease and omit internal peer identities',async()=>{
  const media=new MediaHost({});media.peers.set('owned','lease-a');media.peers.set('foreign','lease-b');
  media.request=async()=>({streams:[{peerId:'owned',preset:[1280,720,24]},{peerId:'foreign',preset:[1920,1080,30]}]});

@@ -17,13 +17,13 @@ import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
 data class DesktopState(val phase: String = "尚未连接", val width: Int = 0, val height: Int = 0,
-    val systemDesktop:Boolean=false, val frames: Long = 0, val nativeVideo:Boolean = false, val videoWidth:Int=0, val videoHeight:Int=0, val mediaFallback:Boolean=false, val mediaError:String?=null, val error: String? = null, val lastDisconnect:String?=null, val quality: Int = 0, val lease: String? = null)
+    val audioEnabled:Boolean=true,val audioVolume:Float=1f,val audioStatus:String="",val systemDesktop:Boolean=false, val frames: Long = 0, val nativeVideo:Boolean = false, val videoWidth:Int=0, val videoHeight:Int=0, val mediaFallback:Boolean=false, val mediaError:String?=null, val error: String? = null, val lastDisconnect:String?=null, val quality: Int = 0, val lease: String? = null)
 
 /** Lease owner: reconnects the same desktop, never silently opens a previously selected chat. */
 class DesktopStream(private val host: HostGateway, private val scope: CoroutineScope, private val context:android.content.Context?=null) {
     private val settings=context?.getSharedPreferences("desktop-preferences-v1",0)
     private val preferenceKey=host.endpoint
-    private val mutable = MutableStateFlow(DesktopState(quality=(settings?.getInt("quality:$preferenceKey",0) ?: 0).coerceIn(0,3)))
+    private val mutable = MutableStateFlow(DesktopState(audioEnabled=settings?.getBoolean("audio:$preferenceKey",true) ?: true,audioVolume=settings?.getFloat("audio-volume:$preferenceKey",1f) ?: 1f,quality=(settings?.getInt("quality:$preferenceKey",0) ?: 0).coerceIn(0,3)))
     val state = mutable.asStateFlow()
     private val connections=kotlinx.coroutines.sync.Mutex()
     private var generation = 0
@@ -56,7 +56,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
         val seq=++selectionSeq
         requestedSeq=seq
         attempt = scope.launch {
-            mutable.value = DesktopState(phase = "连接工作机…", quality = state.value.quality)
+            mutable.value = state.value.copy(phase = "连接工作机…",frames=0,width=0,height=0,error=null,quality = state.value.quality)
             try {
                 val result = host.json("api/remote/open", JSONObject().put("id", id).put("controllerId", controllerId).put("seq", seq)) as JSONObject
                 require(result.getString("threadId") == id) { "远程桌面目标不一致" }
@@ -110,7 +110,9 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
             try {
                 withTimeout(30000){state.first {it.width>0&&it.height>0}}
                 if(!ownsReceiver())return@launch
-                val next=NativeVideo(app,host,key,state.value.quality,::ownsReceiver) {
+                val next=NativeVideo(app,host,key,state.value.quality,::ownsReceiver,state.value.audioEnabled,state.value.audioVolume,{status->
+                    if(ownsReceiver())mutable.update{it.copy(audioStatus=status)}
+                }) {
                     if(ownsReceiver()){
                         rfb.pauseUpdates(true);videoFrames++
                         val now=android.os.SystemClock.elapsedRealtime()
@@ -146,6 +148,14 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
         onFrame?.invoke()
     }
     private fun stopVideo(){videoSerial.incrementAndGet();videoFrames=0;videoUpdateAt=0;videoJob?.cancel();videoJob=null;video?.close();video=null;mutable.update{it.copy(nativeVideo=false,videoWidth=0,videoHeight=0,mediaFallback=false,mediaError=null)}}
+    fun audio(enabled:Boolean,volume:Float=state.value.audioVolume){
+        require(volume.isFinite()&&volume in 0f..1f)
+        val changed=enabled!=state.value.audioEnabled
+        if(changed)video?.setAudioEnabled(enabled)
+        video?.audioVolume(volume)
+        settings?.edit()?.putBoolean("audio:$preferenceKey",enabled)?.putFloat("audio-volume:$preferenceKey",volume)?.apply()
+        mutable.update{it.copy(audioEnabled=enabled,audioVolume=volume,audioStatus=if(!enabled)"电脑声音已关闭" else if(changed)"电脑声音连接中" else it.audioStatus)}
+    }
     fun quality(value: Int) {
         require(value in 0..3)
         settings?.edit()?.putInt("quality:$preferenceKey",value)?.apply()

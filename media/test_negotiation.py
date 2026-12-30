@@ -12,7 +12,7 @@ import host
 
 class NegotiationTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.client = TestClient(TestServer(host.app))
+        self.client = TestClient(TestServer(host.create_app()))
         await self.client.start_server()
         self.peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
 
@@ -52,6 +52,46 @@ class NegotiationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(host.peers, {})
         self.assertEqual(host.tracks, {})
         self.assertEqual(host.tasks, {})
+
+    async def test_audio_is_explicit_receive_only_and_cleaned_with_its_peer(self):
+        for enabled in (False, True):
+            body = await self.offer('VP8')
+            if enabled:
+                self.peer.addTransceiver('audio', direction='recvonly')
+                body['sdp'] = (await self.peer.createOffer()).sdp
+            body['audio'] = enabled
+            response = await self.client.post('/offer', json=body,
+                headers={'Authorization': 'Bearer ' + host.TOKEN})
+            self.assertEqual(response.status, 200, await response.text())
+            answer = await response.json()
+            self.assertIs(answer['audio'], enabled)
+            parsed = SessionDescription.parse(answer['sdp'])
+            audio = [section for section in parsed.media if section.kind == 'audio']
+            self.assertEqual(len(audio), int(enabled))
+            if enabled:
+                self.assertEqual(audio[0].direction, 'sendonly')
+                self.assertIn('audio/opus', [c.mimeType.lower() for c in audio[0].rtp.codecs])
+                track = host.audio_tracks[answer['peerId']]
+                self.assertIsNone(track.process)
+                control = await self.client.post('/audio', json={
+                    'peerId': answer['peerId'], 'enabled': False, 'sequence': 3},
+                    headers={'Authorization': 'Bearer ' + host.TOKEN})
+                self.assertEqual(await control.json(), {'enabled': False, 'sequence': 3})
+                control = await self.client.post('/audio', json={
+                    'peerId': answer['peerId'], 'enabled': True, 'sequence': 2},
+                    headers={'Authorization': 'Bearer ' + host.TOKEN})
+                self.assertEqual(await control.json(), {'enabled': False, 'sequence': 3})
+            await host.close_peer(answer['peerId'])
+            self.assertEqual(host.audio_tracks, {})
+            await self.peer.close()
+            self.peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+
+        body = await self.offer('VP8')
+        body['audio'] = 'true'
+        response = await self.client.post('/offer', json=body,
+            headers={'Authorization': 'Bearer ' + host.TOKEN})
+        self.assertEqual(response.status, 400)
+        self.assertEqual(host.peers, {})
 
 
 if __name__ == '__main__':

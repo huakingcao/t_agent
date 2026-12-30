@@ -42,6 +42,13 @@ jobs:
         run: node scripts/test-platform-core-poc.mjs
       - name: Build standalone bundled media runtime
         run: node scripts/build-desktop-media-runtime.mjs
+      - name: Install private hardware-free audio test server
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pulseaudio pulseaudio-utils
+      - name: Verify audio negotiation, private loopback and recovery
+        run: node scripts/test-media-audio.mjs
       - name: Build pinned standalone Chromium runtime
         run: node scripts/build-desktop-browser-runtime.mjs
       - name: Build product-owned Windows capture runtime

@@ -115,6 +115,7 @@ export async function createApp(config) {
           const value=await body(req);const lease=remote.check(value.lease);
           return send(res,200,await media.offer(lease.key,value,()=>{try{return remote.check(lease.key)===lease}catch{return false}}));
         }
+        if(url.pathname==='/api/remote/media/audio'&&req.method==='POST'){const value=await body(req);remote.check(value.lease);const result=await media.audio(value.peerId,value.lease,value.enabled,value.sequence);remote.check(value.lease);return send(res,200,result);}
         if(url.pathname==='/api/remote/media/close'&&req.method==='POST'){const value=await body(req);remote.check(value.lease);return send(res,200,await media.closePeer(value.peerId,value.lease));}
         if(url.pathname==='/api/remote/media/stats'&&req.method==='GET'){const lease=url.searchParams.get('lease');remote.check(lease);const result=await media.statistics(lease);remote.check(lease);return send(res,200,result);}
         if(url.pathname==='/api/status'&&req.method==='GET')return send(res,200,await capabilities());

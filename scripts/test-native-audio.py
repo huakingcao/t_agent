@@ -1,0 +1,101 @@
+"""End-to-end Android system audio, with independent emulator output capture.
+
+Requires the owned private-pulse/Xvfb/emulator fixture. Never records user audio.
+Use generated test tones only. grpcio-tools and numpy are test dependencies.
+"""
+import pathlib,sys,subprocess,os,json,time,threading,hashlib,uuid
+import numpy as np
+import grpc
+sys.path.insert(0,str(pathlib.Path('.state/audio-1.2').resolve()))
+import emulator_controller_pb2 as pb,emulator_controller_pb2_grpc as rpc
+root=pathlib.Path.cwd();state=root/'.state/audio-1.2';attempt=state/('android-audio-'+str(uuid.uuid4()));attempt.mkdir(mode=0o700);adb='/home/tars/Android/Sdk/platform-tools/adb'
+for package,apk in [('com.tars.agentremote',root/'android/client/build/outputs/apk/debug/client-debug.apk'),('com.tars.agentremote.test',root/'android/client/build/outputs/apk/androidTest/debug/client-debug-androidTest.apk')]:
+ location=subprocess.check_output([adb,'-s','emulator-5556','shell','pm','path',package],text=True).strip()
+ assert location.startswith('package:/data/app/') and '\n' not in location,'Owned installed package required'
+ installed=subprocess.check_output([adb,'-s','emulator-5556','shell','sha256sum',location[8:]],text=True).split()[0]
+ assert installed==hashlib.sha256(apk.read_bytes()).hexdigest(),'Installed audio acceptance artifact mismatch'
+owned=json.loads((state/'fixture-owned.json').read_text());discovery=pathlib.Path('/tmp/avd/running/pid_'+str(owned['emulator'])+'.ini').read_text();metadata=dict(l.split('=',1) for l in discovery.splitlines() if '=' in l)
+channel=grpc.insecure_channel('127.0.0.1:8554');stub=rpc.EmulatorControllerStub(channel)
+call=stub.streamAudio(pb.AudioFormat(samplingRate=48000,channels=pb.AudioFormat.Stereo,format=pb.AudioFormat.AUD_FMT_S16),metadata=[('authorization','Bearer '+metadata['grpc.token'])],timeout=180)
+packets=[];lock=threading.Lock();errors=[]
+def listen():
+ try:
+  for packet in call:
+   if packet.audio:
+    with lock:packets.append((time.monotonic(),packet.audio))
+ except grpc.RpcError as e:
+  if e.code()!=grpc.StatusCode.CANCELLED:errors.append(e.code().name)
+thread=threading.Thread(target=listen,daemon=True);thread.start()
+env={**os.environ,'PULSE_SERVER':'unix:'+owned['socket']}
+player=subprocess.Popen(['pacat','--playback','--raw','--rate=48000','--channels=2','--format=s16le','--device=host_output'],env=env,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+stop=threading.Event();written=[0]
+video_source=os.environ.get('TARS_AUDIO_VIDEO_SOURCE')=='true'
+baseline=json.loads((state/'desktop-player.json').read_text()) if video_source else None
+def tone():
+ offset=0
+ try:
+  while not stop.is_set():
+   t=(np.arange(4800)+offset)/48000
+   data=(np.column_stack([np.sin(2*np.pi*619*t),np.sin(2*np.pi*997*t)])*10000).astype('<i2').tobytes()
+   player.stdin.write(data);player.stdin.flush();written[0]+=len(data);offset+=4800
+ except (BrokenPipeError,OSError):pass
+feeder=threading.Thread(target=tone,daemon=True)
+if video_source:
+ player.terminate();player.wait()
+else:feeder.start()
+log=open(attempt/'instrumentation.log','wb')
+subprocess.run([adb,'-s','emulator-5556','shell','rm','-f','/sdcard/Android/data/com.tars.agentremote/files/audio-stage.json'],check=True)
+test=subprocess.Popen([adb,'-s','emulator-5556','shell','am','instrument','-w','-r','-e','ownedAudioFixture','private-pulse','-e','class','com.tars.agent.mobile.NativeAudioTest','com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],stdout=log,stderr=log)
+stages={};last='';deadline=time.monotonic()+170
+try:
+ while test.poll() is None and time.monotonic()<deadline:
+  result=subprocess.run([adb,'-s','emulator-5556','shell','cat','/sdcard/Android/data/com.tars.agentremote/files/audio-stage.json'],capture_output=True)
+  try:name=json.loads(result.stdout).get('stage')
+  except (ValueError,UnicodeError):name=None
+  if name and name!=last:
+   now=time.monotonic()
+   source=json.loads((state/'desktop-player.json').read_text()) if video_source else None
+   stages[name]={'time':now,'sourceBytes':source['frames'] if source else written[0],
+    'sourceAlive':not source['paused'] and not source['ended'] and time.time()-(state/'desktop-player.json').stat().st_mtime<2 if source else player.poll() is None,
+    'sourceState':source}
+   last=name
+   print('Android playout stage:',name,flush=True)
+  time.sleep(.25)
+ if test.poll() is None:test.terminate();raise RuntimeError('Audio test deadline')
+ log.close()
+ results={}
+ for name,stage in stages.items():
+  if name=='complete':continue
+  start=stage['time']+1.5;end=stage['time']+4.5
+  with lock:chunks=[data for stamp,data in packets if start<=stamp<=end]
+  samples=np.frombuffer(b''.join(chunks),dtype='<i2')
+  rms=float(np.sqrt(np.mean(samples.astype(float)**2))) if len(samples) else 0
+  peaks=[]
+  if len(samples):
+   mono=samples.reshape(-1,2).mean(axis=1);fft=abs(np.fft.rfft(mono));frequencies=np.fft.rfftfreq(len(mono),1/48000)
+   for hz in [619,997]:
+    mask=abs(frequencies-hz)<8;peaks.append(float(fft[mask].max(initial=0)/max(1,fft.max())))
+  results[name]={'rms':rms,'samples':len(samples),'tonePeaks':peaks,'sourceAlive':stage['sourceAlive'],'sourceBytes':stage['sourceBytes'],'desktopPlayer':stage['sourceState']}
+ report={'apkSha256':hashlib.sha256((root/'android/client/build/outputs/apk/debug/client-debug.apk').read_bytes()).hexdigest(),'stages':results,'packets':len(packets),'grpcErrors':errors,'testPassed':'OK (1 test)' in (attempt/'instrumentation.log').read_text()}
+ (attempt/'result.json').write_text(json.dumps(report,indent=2))
+ print(json.dumps(report,indent=2),flush=True)
+ assert report['testPassed'],'Android functional test failed'
+ assert not errors,'Emulator playout capture failed'
+ for name in ['playing','quiet','resumed','foreground']:
+  assert results[name]['rms']>100 and min(results[name]['tonePeaks'])>.15,(name,'missing actual tone')
+ for name in ['muted','suspended','closed']:
+  assert results[name]['rms']<10,(name,'audio leaked')
+ ratio=results['quiet']['rms']/results['playing']['rms'];assert .12<ratio<.28,('volume ratio',ratio)
+ if video_source:
+  end=json.loads((state/'desktop-player.json').read_text())
+  assert not any(e['type'] in ['pause','ended','error','emptied'] and e['time']>=baseline['time'] for e in end['events']), 'Desktop video received playback interruption'
+ assert all(s['sourceAlive'] for s in results.values()),'Desktop playback stopped'
+ ordered=list(results.values());assert all(b['sourceBytes']>a['sourceBytes'] for a,b in zip(ordered,ordered[1:])),'Desktop playback stalled'
+ print('PASS: real Android media output, gain, mute, lifetime and uninterrupted source playback',flush=True)
+finally:
+ if test.poll() is None:test.terminate();test.wait(timeout=5)
+ call.cancel();channel.close();thread.join(timeout=5);stop.set();player.terminate() if player.poll() is None else None;player.wait(timeout=5)
+ if feeder.ident is not None:feeder.join(timeout=3)
+ if not log.closed:log.close()
+ (state/'credentials-private.json').unlink(missing_ok=True)
+ subprocess.run([adb,'-s','emulator-5556','shell','rm','-f','/sdcard/Android/data/com.tars.agentremote/files/product-media-credentials.json'],stdout=subprocess.DEVNULL)

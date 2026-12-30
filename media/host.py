@@ -17,6 +17,7 @@ from dtls_compat import install
 from quality import QualityPolicy
 from frame_source import LatestFrameSource
 from codec_policy import receiver_preferences
+from system_audio import DesktopAudio
 
 install()
 aiortc.codecs.h264.PACKET_MAX = 1100
@@ -35,6 +36,7 @@ if private_ip:
 peers = {}
 tasks = {}
 tracks = {}
+audio_tracks = {}
 
 @web.middleware
 async def authentication(request, handler):
@@ -57,12 +59,12 @@ def capture(max_width, max_height):
     return frame.reformat(width=width, height=height, format="yuv420p")
 
 class DesktopVideo(VideoStreamTrack):
-    def __init__(self, quality):
+    def __init__(self, quality, epoch=None):
         super().__init__()
         self.policy = QualityPolicy(quality, time.monotonic())
         self.sender = None
         self.feedback_at = 0
-        self.start = None
+        self.start = epoch
         async def next_capture(width, height):
             return await asyncio.to_thread(capture, width, height)
         self.source = LatestFrameSource(next_capture, lambda: self.policy.preset)
@@ -94,6 +96,9 @@ class DesktopVideo(VideoStreamTrack):
         super().stop()
 
 async def close_peer(peer_id):
+    audio = audio_tracks.pop(peer_id, None)
+    if audio:
+        await audio.aclose()
     track = tracks.pop(peer_id, None)
     if track:
         track.stop()
@@ -108,6 +113,10 @@ async def offer(request):
     try:
         body = await request.json()
         if not isinstance(body, dict) or body.get("type") != "offer" or not isinstance(body.get("sdp"), str) or not 1 <= len(body["sdp"]) <= 200000:
+            raise ValueError()
+        audio_requested = body.get("audio", False)
+        audio_enabled = body.get("audioEnabled", True)
+        if type(audio_requested) is not bool or type(audio_enabled) is not bool:
             raise ValueError()
         quality = body.get("quality", 0)
         if type(quality) is not int or quality not in range(4):
@@ -128,11 +137,16 @@ async def offer(request):
             await close_peer(peer_id)
     try:
         async with asyncio.timeout(20):
-            track = DesktopVideo(quality)
+            epoch = time.monotonic()
+            track = DesktopVideo(quality, epoch)
             tracks[peer_id] = track
             sender = peer.addTrack(track)
             track.sender = sender
             remote = ParsedSdp.parse(body["sdp"])
+            if audio_requested and any(section.kind == "audio" and section.port != 0 and section.direction in ("recvonly", "sendrecv") for section in remote.media):
+                audio = DesktopAudio(epoch, enabled=audio_enabled)
+                audio_tracks[peer_id] = audio
+                peer.addTrack(audio)
             offered = [codec for section in remote.media if section.kind == "video" and section.port != 0
                        for codec in section.rtp.codecs]
             codecs = receiver_preferences(RTCRtpSender.getCapabilities("video").codecs, offered)
@@ -160,7 +174,7 @@ async def offer(request):
         task = asyncio.create_task(expire())
         tasks[peer_id] = task
         task.add_done_callback(lambda done: tasks.pop(peer_id, None) if tasks.get(peer_id) is done else None)
-        return web.json_response({"peerId": peer_id, "type": "answer", "sdp": peer.localDescription.sdp})
+        return web.json_response({"peerId": peer_id, "type": "answer", "sdp": peer.localDescription.sdp, "audio": peer_id in audio_tracks})
     except (Exception, asyncio.CancelledError) as error:
         await close_peer(peer_id)
         if isinstance(error, asyncio.CancelledError):
@@ -175,11 +189,27 @@ async def close(request):
     except (ValueError, TypeError, AttributeError):
         return web.json_response({"error": "Invalid close request"}, status=400)
 
+async def audio_control(request):
+    try:
+        value = await request.json()
+        if (not isinstance(value, dict) or not isinstance(value.get('peerId'), str)
+                or type(value.get('enabled')) is not bool or type(value.get('sequence')) is not int
+                or not 1 <= value['sequence'] <= 2147483647):
+            raise ValueError()
+        track = audio_tracks.get(value['peerId'])
+        if track is None or track.closed:
+            return web.json_response({'error': 'Audio peer unavailable'}, status=404)
+        await track.set_enabled(value['enabled'], value['sequence'])
+        return web.json_response({'enabled': track.enabled, 'sequence': track.sequence})
+    except (ValueError, TypeError):
+        return web.json_response({'error': 'Invalid audio control'}, status=400)
+
 async def health(request):
     return web.json_response({"ok": True, "peers": len(peers), "codecs": ["H264", "VP8"], "streams": [
         {"peerId": key, "codec": track.codec, "preset": track.policy.preset, "level": track.policy.level,
          "quality": track.policy.quality, "feedbackCount": track.feedback_count,
          "feedback": track.feedback, "frames": track.frames,
+         "audio": {"status": audio_tracks[key].status, "frames": audio_tracks[key].frames, "dropped": audio_tracks[key].dropped, "restarts": audio_tracks[key].restarts} if key in audio_tracks else {"status": "disabled"},
          "captureFrames": track.source.captured, "replacedFrames": track.source.replaced}
         for key, track in tracks.items()]})
 
@@ -191,10 +221,15 @@ async def shutdown(app):
     tasks.clear()
     await asyncio.gather(*(close_peer(key) for key in list(peers)))
 
-app = web.Application(client_max_size=256000, middlewares=[authentication])
-app.router.add_get("/health", health)
-app.router.add_post("/offer", offer)
-app.router.add_post("/close", close)
-app.on_shutdown.append(shutdown)
+def create_app():
+    app = web.Application(client_max_size=256000, middlewares=[authentication])
+    app.router.add_get("/health", health)
+    app.router.add_post("/offer", offer)
+    app.router.add_post("/close", close)
+    app.router.add_post("/audio", audio_control)
+    app.on_shutdown.append(shutdown)
+    return app
+
+app = create_app()
 if __name__ == "__main__":
     web.run_app(app, host="127.0.0.1", port=int(os.environ["TARS_MEDIA_PORT"]), access_log=None, print=None)

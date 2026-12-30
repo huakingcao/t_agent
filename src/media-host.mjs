@@ -97,7 +97,7 @@ export class MediaHost {
 
   async offer(lease, body, isCurrent) {
     if (!body || body.type !== 'offer' || typeof body.sdp !== 'string' || !body.sdp.length || body.sdp.length > 200000 ||
-        (body.quality!==undefined&&(!Number.isInteger(body.quality)||body.quality<0||body.quality>3)) || !Array.isArray(body.candidates) || body.candidates.length > 32 || body.candidates.some(c =>
+        (body.audio!==undefined&&typeof body.audio!=='boolean') || (body.audioEnabled!==undefined&&typeof body.audioEnabled!=='boolean') || (body.quality!==undefined&&(!Number.isInteger(body.quality)||body.quality<0||body.quality>3)) || !Array.isArray(body.candidates) || body.candidates.length > 32 || body.candidates.some(c =>
           !c || typeof c.candidate !== 'string' || c.candidate.length > 2048 ||
           typeof c.sdpMid !== 'string' || c.sdpMid.length > 64 || !Number.isInteger(c.sdpMLineIndex) || c.sdpMLineIndex < 0 || c.sdpMLineIndex > 16))
       throw new Error('视频协商参数无效');
@@ -118,6 +118,13 @@ export class MediaHost {
       throw new Error('媒体服务返回了无效的协商结果');
     this.peers.set(result.peerId, lease);
     return result;
+  }
+
+  async audio(peerId, lease, enabled, sequence) {
+    if (typeof enabled !== 'boolean' || !Number.isInteger(sequence) || sequence < 1 || sequence > 2147483647)
+      throw new Error('声音开关参数无效');
+    if (this.closed || this.peers.get(peerId) !== lease) throw new Error('声音连接已失效');
+    return this.request('/audio', {peerId, enabled, sequence});
   }
 
   async closePeer(peerId, lease) {
