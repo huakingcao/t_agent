@@ -17,7 +17,7 @@ class NativeVideoQualityTest {
   fun shell(command:String)=instrumentation.uiAutomation.executeShellCommand(command).use{android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().readText()}
   require(shell("getprop ro.kernel.qemu").trim()=="1")
   val context=instrumentation.targetContext
-  val file=File(context.getExternalFilesDir(null),"product-media-credentials.json")
+  val file=File(if(android.os.Build.VERSION.SDK_INT==30)context.filesDir else context.getExternalFilesDir(null),"product-media-credentials.json")
   val config=JSONObject(file.readText());file.delete()
   require(config.getString("endpoint")=="http://127.0.0.1:3106/")
   val host=HostGateway(context,config.getString("endpoint"));host.pair(config.getString("token"))

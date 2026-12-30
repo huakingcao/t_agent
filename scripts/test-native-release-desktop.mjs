@@ -1,9 +1,14 @@
 // Exact signed native desktop acceptance; prepare fresh startup and isolated HTTPS pairing first.
-import fs from 'node:fs/promises';import {execFile} from 'node:child_process';import {promisify} from 'node:util';import {loadConfig} from '../src/config.mjs';
+import fs from 'node:fs/promises';import path from 'node:path';import {execFile} from 'node:child_process';import {promisify} from 'node:util';import {loadConfig} from '../src/config.mjs';
 if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true'||process.env.TARS_TEST_FRESH_NATIVE_EMULATOR!=='emulator-5558')throw Error('Explicit isolated desktop and disposable emulator required');
 const run=promisify(execFile),adb='/home/tars/Android/Sdk/platform-tools/adb',device='emulator-5558',config=await loadConfig();
 const command=async args=>(await run(adb,['-s',device,...args],{timeout:45000,maxBuffer:8*1024*1024})).stdout;
-if((await command(['emu','avd','name'])).split('\n')[0].trim()!=='TarsAgentReleaseSmoke')throw Error('Owned emulator required');
+const actualAvd=(await command(['emu','avd','name'])).split('\n')[0].trim();
+if(actualAvd!=='TarsAgentReleaseSmoke'){
+ if(process.env.TARS_TEST_SIGNED_AUDIO_FIXTURE!=='private-pulse'||actualAvd!=='HkAagentSignedAudioApi30')throw Error('Owned release emulator required');
+ const owned=JSON.parse(await fs.readFile('.state/audio-1.2/fixture-owned.json','utf8'));
+ if(owned.avd!==actualAvd||owned.port!=='5558'||!(await fs.readFile('/proc/'+owned.emulator+'/comm','utf8')).startsWith('qemu-system')||(await command(['shell','getprop','ro.build.version.sdk'])).trim()!=='30')throw Error('Exact owned signed audio emulator required');
+}
 const decode=s=>s.replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>');
 async function nodes(){await command(['shell','uiautomator','dump','/sdcard/signed-online.xml']);const xml=await command(['shell','cat','/sdcard/signed-online.xml']);return [...xml.matchAll(/<node\b(?:[^>"']|"[^"]*"|'[^']*')*>/g)].map(m=>Object.fromEntries([...m[0].matchAll(/([\w-]+)="(.*?)"/gs)].map(a=>[a[1],decode(a[2])])))}
 async function find(label,timeout=30000){const deadline=Date.now()+timeout;while(Date.now()<deadline){const rows=await nodes();const hint=rows.find(r=>r.text==='Got it');if(hint){await tap(hint);continue;}const row=rows.find(r=>r.text===label||r['content-desc']===label);if(row)return row;await new Promise(r=>setTimeout(r,250));}throw Error('Missing control '+label)}
@@ -58,6 +63,23 @@ if changes<10000:raise RuntimeError('Direct touch did not change the actual remo
 print('Actual remote target changed after signed-client touch:',changes)
 `]);
 console.log(pixelResult.stdout.trim());
+if(process.env.TARS_TEST_SIGNED_AUDIO_FIXTURE==='private-pulse'){
+ const owned=JSON.parse(await fs.readFile('.state/audio-1.2/fixture-owned.json','utf8'));
+ if(owned.avd!=='HkAagentSignedAudioApi30'||owned.port!=='5558'||process.env.PULSE_SERVER!=='unix:'+owned.socket)throw Error('Exact private signed audio fixture required');
+ const stageFile=process.env.TARS_TEST_SIGNED_AUDIO_STAGE;
+ if(!stageFile||!path.resolve(stageFile).startsWith(path.resolve('.state/audio-1.2/')+path.sep))throw Error('Private audio evidence path required');
+ async function stage(name){await fs.writeFile(stageFile,JSON.stringify({stage:name,time:Date.now()}));await new Promise(r=>setTimeout(r,6500));}
+ async function toggleAudio(){const row=(await nodes()).find(r=>r['content-desc']==='播放电脑声音');if(!row)throw Error('Signed audio switch unavailable');await tap(row);}
+ await click('展开桌面工具');await click('画质与分辨率');await scrollClick('使用原生视频');await scrollClick('收起面板');
+ await click('展开桌面工具');await click('电脑声音设置');await find('电脑声音已连接',30000);await stage('signed-playing');
+ await toggleAudio();await find('电脑声音已关闭');await stage('signed-muted');
+ await toggleAudio();await find('电脑声音已连接',30000);await stage('signed-resumed');
+ await scrollClick('收起面板');await command(['shell','input','keyevent','3']);await stage('signed-background');
+ await command(['shell','am','start','-W','-n','com.tars.agentremote/com.tars.agent.mobile.AgentActivity']);await find('展开桌面工具',30000);await stage('signed-foreground');
+ await click('展开桌面工具');await click('退出全屏');await click('开发机');await stage('signed-closed');await click('桌面');await find('远程桌面',60000);
+ if(!(await nodes()).some(r=>r['content-desc']==='收起桌面工具'))await click('展开桌面工具');await click('全屏操作');await find('展开桌面工具');
+ await fs.writeFile(stageFile,JSON.stringify({stage:'complete',time:Date.now()}));
+}
 await click('展开桌面工具');await click('桌面键盘');await find('电脑原始输入');await shot('signed-fullscreen-keyboard');await scrollClick('收起面板');await find('展开桌面工具');await click('展开桌面工具');await click('退出全屏');await find('连接与设置');console.log('Exact signed release direct touch changed the isolated remote target; fullscreen enter/exit passed.');
 
 const sourceCommit=(await run('git',['rev-parse','HEAD'])).stdout.trim();

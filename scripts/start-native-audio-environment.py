@@ -42,10 +42,13 @@ try:
  version=subprocess.check_output([str(emulator_binary),'-version'],text=True).splitlines()[0]
  (state/'emulator-version.json').write_text(json.dumps({'binary':str(emulator_binary),'version':version,'scope':'owned audio environment comparison only'}))
  avd=os.environ.get('TARS_TEST_AUDIO_AVD','Pixel_3a_API_36_extension_level_17_x86_64')
- if avd not in ('Pixel_3a_API_36_extension_level_17_x86_64','HkAagentAudioApi35','HkAagentAudioApi30'):raise RuntimeError('Unknown owned audio AVD')
- features='-Vulkan,-VirtioSndCard' if avd=='HkAagentAudioApi30' else '-Vulkan'
- emulator=start('audio-emulator',[str(emulator_binary),'-avd',avd,'-port','5556','-qt-hide-window','-no-snapshot','-gpu','host','-feature',features,'-audio','pa','-grpc','8554','-grpc-use-token'],emulatorenv)
- (state/'fixture-owned.json').write_text(json.dumps({'launcher':os.getpid(),'pulse':pulse.pid,'fixture':fixture.pid,'emulator':emulator.pid,'avd':avd,'socket':str(sock)}))
+ if avd not in ('Pixel_3a_API_36_extension_level_17_x86_64','HkAagentAudioApi35','HkAagentAudioApi30','HkAagentSignedAudioApi30'):raise RuntimeError('Unknown owned audio AVD')
+ port='5558' if avd=='HkAagentSignedAudioApi30' else '5556'
+ legacy_sound=os.environ.get('TARS_TEST_AUDIO_LEGACY_SOUND','false')
+ if legacy_sound not in ('true','false'):raise RuntimeError('Unknown owned audio hardware comparison')
+ features='-Vulkan,-VirtioSndCard' if avd in ('HkAagentAudioApi30','HkAagentSignedAudioApi30') or legacy_sound=='true' else '-Vulkan'
+ emulator=start('audio-emulator',[str(emulator_binary),'-avd',avd,'-port',port,'-qt-hide-window','-no-snapshot','-gpu','host','-feature',features,'-audio','pa','-grpc','8554','-grpc-use-token'],emulatorenv)
+ (state/'fixture-owned.json').write_text(json.dumps({'launcher':os.getpid(),'pulse':pulse.pid,'fixture':fixture.pid,'emulator':emulator.pid,'avd':avd,'port':port,'legacySound':legacy_sound,'socket':str(sock)}))
  print('Owned private audio, isolated desktop and Android emulator started',flush=True)
  def stop(*args):raise KeyboardInterrupt
  signal.signal(signal.SIGTERM,stop)

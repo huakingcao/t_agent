@@ -67,6 +67,7 @@ class NativeVideoPerformanceTest {
         scenario.onActivity{it.window.addOnFrameMetricsAvailableListener(frameListener,android.os.Handler(frameThread.looper))}
         fun find(node:AccessibilityNodeInfo?,name:String):Rect? {
             if(node==null)return null
+            if(android.os.Build.VERSION.SDK_INT<33&&!node.refresh())return null
             if(node.contentDescription?.toString()==name||node.text?.toString()==name){
                 val bounds=Rect();node.getBoundsInScreen(bounds)
                 if(node.isVisibleToUser&&!bounds.isEmpty)return bounds
@@ -74,7 +75,7 @@ class NativeVideoPerformanceTest {
             for(i in 0 until node.childCount){val child=node.getChild(i);try{find(child,name)?.let{return it}}finally{child?.recycle()}}
             return null
         }
-        fun bounds(name:String):Rect? {instrumentation.uiAutomation.clearCache();val root=instrumentation.uiAutomation.rootInActiveWindow;try{return find(root,name)}finally{root?.recycle()}}
+        fun bounds(name:String):Rect? {if(android.os.Build.VERSION.SDK_INT>=33)instrumentation.uiAutomation.clearCache();val root=instrumentation.uiAutomation.rootInActiveWindow;try{return find(root,name)}finally{root?.recycle()}}
         suspend fun visible(name:String):Rect=try{withTimeout(5000){var result:Rect?=null;while(result==null){result=bounds(name);if(result==null)delay(100)};result}}catch(error:TimeoutCancellationException){throw AssertionError("Visible control not found: $name",error)}
         suspend fun gone(name:String)=try{withTimeout(5000){while(bounds(name)!=null)delay(100)}}catch(error:TimeoutCancellationException){throw AssertionError("Hidden control is still exposed: $name",error)}
         suspend fun tap(name:String){val area=visible(name);val now=android.os.SystemClock.uptimeMillis()

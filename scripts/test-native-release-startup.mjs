@@ -23,7 +23,12 @@ await fs.access(apk);
 const manifest=(await run(path.join(sdk,'build-tools/36.1.0/aapt2'),['dump','xmltree',apk,'--file','AndroidManifest.xml'])).stdout;
 if(!manifest.includes('com.tars.agent.mobile.AgentActivity')||/MainActivity|LegacyActivity|MediaSurfacePocActivity|E: profileable|android:debuggable[^\n]*=true/.test(manifest))throw new Error('A fully optimized native release artifact is required');
 await run('java',['-jar',path.join(sdk,'build-tools/36.1.0/lib/apksigner.jar'),'verify',apk]);
-const avdName=await command(['emu','avd','name']);if(avdName.split('\n')[0].trim()!=='TarsAgentReleaseSmoke')throw new Error('Fresh startup requires the dedicated TarsAgentReleaseSmoke AVD');
+const actualAvd=(await command(['emu','avd','name'])).split('\n')[0].trim();
+if(actualAvd!=='TarsAgentReleaseSmoke'){
+ if(process.env.TARS_TEST_SIGNED_AUDIO_FIXTURE!=='private-pulse'||actualAvd!=='HkAagentSignedAudioApi30')throw Error('Owned release emulator required');
+ const owned=JSON.parse(await fs.readFile('.state/audio-1.2/fixture-owned.json','utf8'));
+ if(owned.avd!==actualAvd||owned.port!=='5558'||!(await fs.readFile('/proc/'+owned.emulator+'/comm','utf8')).startsWith('qemu-system')||(await command(['shell','getprop','ro.build.version.sdk'])).trim()!=='30')throw Error('Exact owned signed audio emulator required');
+}
 const exists=await command(['shell','pm','list','packages','com.tars.agentremote']);if(exists.includes('package:com.tars.agentremote'))await command(['uninstall','com.tars.agentremote']);
 const installedWebView=await command(['shell','pm','list','packages','com.google.android.webview']);
 const wasDisabled=(await command(['shell','pm','list','packages','-d'])).includes('package:com.google.android.webview');

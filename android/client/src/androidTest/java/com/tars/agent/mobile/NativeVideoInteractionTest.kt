@@ -25,7 +25,7 @@ class NativeVideoInteractionTest {
     private fun rendererFailureRecovers(fault:RendererFault)=runBlocking{
         require(InstrumentationRegistry.getArguments().getString("ownedDesktopFixture")==":98")
         val instrumentation=InstrumentationRegistry.getInstrumentation();val context=instrumentation.targetContext
-        val credentials=File(context.getExternalFilesDir(null),"product-media-credentials.json")
+        val credentials=File(if(android.os.Build.VERSION.SDK_INT==30)context.filesDir else context.getExternalFilesDir(null),"product-media-credentials.json")
         val config=JSONObject(credentials.readText());credentials.delete()
         require(config.getString("endpoint")=="http://127.0.0.1:3106/")
         val host=HostGateway(context,config.getString("endpoint"));host.pair(config.getString("token"))
@@ -90,7 +90,7 @@ class NativeVideoInteractionTest {
     @Test fun wrongFingerprintFallsBackWithoutNativePixels()=runBlocking {
         require(InstrumentationRegistry.getArguments().getString("ownedDesktopFixture")==":98")
         val context=InstrumentationRegistry.getInstrumentation().targetContext
-        val file=File(context.getExternalFilesDir(null),"product-media-credentials.json")
+        val file=File(if(android.os.Build.VERSION.SDK_INT==30)context.filesDir else context.getExternalFilesDir(null),"product-media-credentials.json")
         val config=JSONObject(file.readText());file.delete()
         require(config.getString("endpoint")=="http://127.0.0.1:3106/")
         val host=HostGateway(context,config.getString("endpoint"));host.pair(config.getString("token"))
@@ -109,7 +109,7 @@ class NativeVideoInteractionTest {
         require(arguments.getString("ownedDesktopFixture")==if(windows)"windows-console" else ":98")
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
-        val file=File(context.getExternalFilesDir(null),"product-media-credentials.json")
+        val file=File(if(android.os.Build.VERSION.SDK_INT==30)context.filesDir else context.getExternalFilesDir(null),"product-media-credentials.json")
         val config=JSONObject(file.readText());file.delete()
         val endpoint=config.getString("endpoint")
         val privateNetwork=InstrumentationRegistry.getArguments().getString("authorizedTemporaryNode")=="tars-agent-acceptance-android"
@@ -173,13 +173,16 @@ class NativeVideoInteractionTest {
             val before=shot.getPixel(sample.x,sample.y);shot.recycle()
             assertTrue("Compositor must show source window pixels",android.graphics.Color.red(before)>20)
             val tap=point(500,400);val now=android.os.SystemClock.uptimeMillis()
+            println("PRODUCT_POINTER_DIAGNOSTIC bounds=$bounds tap=$tap inputReady=${stream.inputReady} phase=${stream.state.value.phase} error=${stream.state.value.error}")
             for(action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)){
                 if(action==MotionEvent.ACTION_UP)Thread.sleep(70)
                 val event=MotionEvent.obtain(now,android.os.SystemClock.uptimeMillis(),action,tap.x.toFloat(),tap.y.toFloat(),0)
+                event.source=android.view.InputDevice.SOURCE_TOUCHSCREEN
                 assertTrue(instrumentation.uiAutomation.injectInputEvent(event,true));event.recycle()
             }
             var changed=false;val deadline=System.currentTimeMillis()+5000
             while(!changed&&System.currentTimeMillis()<deadline){delay(100);val current=instrumentation.uiAutomation.takeScreenshot();changed=current.getPixel(sample.x,sample.y)!=before;current.recycle()}
+            println("PRODUCT_POINTER_AFTER source=${viewport!!.sourceAt((tap.x-bounds.left).toFloat(),(tap.y-bounds.top).toFloat())} inputReady=${stream.inputReady} error=${stream.state.value.error}")
             assertTrue("Native video input must change actual source pixels",changed)
             compose.activityRule.scenario.onActivity{stream.nativeMode(false)}
             compose.waitUntil(10000){!stream.state.value.nativeVideo&&stream.state.value.frames>=2&&stream.state.value.phase.startsWith("实时连接")}
