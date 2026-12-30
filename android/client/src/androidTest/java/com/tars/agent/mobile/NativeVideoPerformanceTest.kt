@@ -124,6 +124,30 @@ class NativeVideoPerformanceTest {
                     row.put("sourceStats",stats?:JSONObject.NULL)
                     // Acceptance-only introspection: no production sampling loop or payload logging.
                     val receiver=stream.video
+                    if(audioAcceptance&&receiver!=null){
+                        // Owned generated tone only; retain aggregate levels, never PCM.
+                        val policy=NativeVideo::class.java.getDeclaredField("audioOutput").apply{isAccessible=true}.get(receiver)
+                        val policyState=JSONObject()
+                        synchronized(policy){
+                            for(name in listOf("focused","muted","closed","volume"))policyState.put(name,policy.javaClass.getDeclaredField(name).apply{isAccessible=true}.get(policy))
+                            val received=policy.javaClass.getDeclaredField("track").apply{isAccessible=true}.get(policy) as? org.webrtc.AudioTrack
+                            policyState.put("trackEnabled",received?.enabled())
+                        }
+                        row.put("phoneAudioPolicy",policyState)
+                        val module=NativeVideo::class.java.getDeclaredField("audioModule").apply{isAccessible=true}.get(receiver)
+                        if(module!=null){
+                            val output=module.javaClass.getDeclaredField("audioOutput").apply{isAccessible=true}.get(module)
+                            val buffer=output.javaClass.getDeclaredField("byteBuffer").apply{isAccessible=true}.get(output) as? java.nio.ByteBuffer
+                            val track=output.javaClass.getDeclaredField("audioTrack").apply{isAccessible=true}.get(output) as? android.media.AudioTrack
+                            val mute=output.javaClass.getDeclaredField("speakerMute").apply{isAccessible=true}.getBoolean(output)
+                            val sample=buffer?.asReadOnlyBuffer()?.order(java.nio.ByteOrder.LITTLE_ENDIAN)?.apply{clear()}
+                            var energy=0.0;var count=0
+                            if(sample!=null)while(sample.remaining()>=2){val value=sample.short.toDouble();energy+=value*value;count++}
+                            row.put("phonePlayout",JSONObject().put("speakerMute",mute).put("bufferRms",kotlin.math.sqrt(energy/maxOf(1,count)))
+                                .put("sampleRate",track?.sampleRate).put("playState",track?.playState).put("headFrames",track?.playbackHeadPosition)
+                                .put("underruns",track?.underrunCount).put("bufferFrames",track?.bufferSizeInFrames))
+                        }
+                    }
                     val peer=receiver?.let{org.webrtc.PeerConnection::class.java.cast(
                         NativeVideo::class.java.getDeclaredField("peer").apply{isAccessible=true}.get(it))}
                     val receiveStats=peer?.let{connection->withTimeoutOrNull(1500){suspendCancellableCoroutine<org.json.JSONArray>{continuation->
@@ -131,7 +155,7 @@ class NativeVideoPerformanceTest {
                             val accepted=report.statsMap.values.filter{it.type in listOf("inbound-rtp","candidate-pair","transport")}
                             val safe=accepted.map{stat->
                                 val fields=JSONObject().put("type",stat.type)
-                                for(name in listOf("packetsReceived","packetsLost","jitter","bytesReceived","framesDecoded","framesDropped","totalDecodeTime","currentRoundTripTime","availableIncomingBitrate","state","nominated"))
+                                for(name in listOf("kind","mediaType","packetsReceived","packetsLost","jitter","bytesReceived","framesDecoded","framesDropped","totalDecodeTime","totalAudioEnergy","totalSamplesDuration","totalSamplesReceived","concealedSamples","silentConcealedSamples","jitterBufferDelay","jitterBufferEmittedCount","currentRoundTripTime","availableIncomingBitrate","state","nominated"))
                                     stat.members[name]?.let{fields.put(name,it)}
                                 fields
                             }

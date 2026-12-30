@@ -7,6 +7,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -103,6 +104,8 @@ class OutputLoopbackTest(unittest.IsolatedAsyncioTestCase):
         return data
 
     async def test_no_hardware_creates_output_and_captures_stereo_not_microphone(self):
+        # Provisioning belongs to workstation startup, never phone capture.
+        ensure_linux_output()
         track = self.track()
         await track.recv()
         for _ in range(100):
@@ -126,6 +129,63 @@ class OutputLoopbackTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.players[0].returncode)
         with self.assertRaises(MediaStreamError):
             await track.recv()
+
+    async def test_remote_capture_never_provisions_or_removes_output(self):
+        track = self.track()
+        for _ in range(60):
+            await track.recv()
+        self.assertEqual(self.pulse.sink_list(), [])
+        self.assertEqual(track.status, 'output-unavailable')
+        keeper = await asyncio.create_subprocess_exec(sys.executable,
+            str(pathlib.Path(__file__).with_name('system_audio.py')), '--prepare-output',
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL)
+        self.players.append(keeper)
+        for _ in range(100):
+            if self.pulse.sink_list():
+                break
+            await asyncio.sleep(.05)
+        self.assertEqual([s.name for s in self.pulse.sink_list()], ['hkaagent_output'])
+        await self.tone()
+        await self.audible(track)
+        await track.aclose()
+        keeper.terminate()
+        await keeper.wait()
+        self.assertEqual([s.name for s in self.pulse.sink_list()], ['hkaagent_output'])
+        self.assertIsNone(self.players[-1].returncode)
+
+    async def test_workstation_output_recovers_after_audio_server_restart(self):
+        keeper = await asyncio.create_subprocess_exec(sys.executable,
+            str(pathlib.Path(__file__).with_name('system_audio.py')), '--prepare-output',
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL)
+        self.players.append(keeper)
+        for _ in range(100):
+            if self.pulse.sink_list():
+                break
+            await asyncio.sleep(.05)
+        self.assertEqual([s.name for s in self.pulse.sink_list()], ['hkaagent_output'])
+        self.pulse.close()
+        self.daemon.terminate()
+        await asyncio.to_thread(self.daemon.wait, 5)
+        self.daemon = subprocess.Popen(['pulseaudio', '-n', '--daemonize=no',
+            '--use-pid-file=no', '--exit-idle-time=-1', '--disable-shm=yes',
+            '--load=module-native-protocol-unix socket=' + self.socket + ' auth-anonymous=1'],
+            stdout=self.log, stderr=self.log)
+        for _ in range(100):
+            if pathlib.Path(self.socket).exists():
+                break
+            await asyncio.sleep(.05)
+        from pulsectl import Pulse
+        self.pulse = Pulse('HkAagent-recovery-test')
+        for _ in range(140):
+            if self.pulse.sink_list():
+                break
+            await asyncio.sleep(.05)
+        self.assertEqual([s.name for s in self.pulse.sink_list()], ['hkaagent_output'])
+        self.assertIsNone(keeper.returncode)
+        await self.tone()
+        await self.audible(self.track())
 
     async def test_existing_output_unchanged_switch_and_capture_crash_recover(self):
         self.pulse.module_load('module-null-sink', 'sink_name=existing rate=48000 channels=2')

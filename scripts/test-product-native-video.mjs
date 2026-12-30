@@ -8,6 +8,8 @@ import {acceptsVideoP95Exception} from './video-performance-exception.mjs';
 import {observePerformanceEnvironment} from './performance-environment.mjs';
 if(process.env.TARS_TEST_ISOLATED_DESKTOP!=='true')throw new Error('Owned display required');
 const config=await loadConfig(),adb=path.join(process.env.ANDROID_HOME||'/home/tars/Android/Sdk','platform-tools/adb');
+if(process.env.TARS_TEST_AUDIO_FIXTURE==='private-pulse'&&process.env.PULSE_SERVER!=='unix:'+path.join(ROOT,'.state/audio-1.2/pulse/pulse.sock'))
+ throw new Error('Owned audio acceptance requires its explicit private Pulse server');
 const run=promisify(execFile),device='emulator-5556';
 let hostPresentationEnvironment=null;
 if(process.env.TARS_TEST_EMULATOR_PID){
@@ -17,7 +19,8 @@ if(process.env.TARS_TEST_EMULATOR_PID){
  const args=(await fs.readFile('/proc/'+pid+'/cmdline','utf8')).split('\0');
  const env=(await fs.readFile('/proc/'+pid+'/environ','utf8')).split('\0');
  const ownedHiddenAudio=args.includes('-qt-hide-window')&&env.includes('DISPLAY=:99')&&env.includes('PULSE_SINK=phone_output')&&env.includes('PULSE_SERVER=unix:'+path.join(ROOT,'.state/audio-1.2/pulse/pulse.sock'));
- if(!args.includes('Pixel_3a_API_36_extension_level_17_x86_64')||!args.includes('5556')||(!args.includes('-no-window')&&!ownedHiddenAudio))throw new Error('Refusing another desktop or emulator');
+ const expectedAvd=process.env.TARS_TEST_AUDIO_AVD||'Pixel_3a_API_36_extension_level_17_x86_64';
+ if(!['Pixel_3a_API_36_extension_level_17_x86_64','HkAagentAudioApi35'].includes(expectedAvd)||!args.includes(expectedAvd)||!args.includes('5556')||(!args.includes('-no-window')&&!ownedHiddenAudio))throw new Error('Refusing another desktop or emulator');
  hostPresentationEnvironment={pid:Number(pid)};
  for(const key of ['DISPLAY','__GL_MaxFramesAllowed'])hostPresentationEnvironment[key]=env.find(s=>s.startsWith(key+'='))?.slice(key.length+1)||null;
 }

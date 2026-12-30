@@ -67,18 +67,20 @@ class DesktopVideo(VideoStreamTrack):
         self.start = epoch
         async def next_capture(width, height):
             return await asyncio.to_thread(capture, width, height)
-        self.source = LatestFrameSource(next_capture, lambda: self.policy.preset)
+        self.presentation_paused = False
+        self.source = LatestFrameSource(next_capture, lambda: (*self.policy.preset[:2], 2) if self.presentation_paused else self.policy.preset)
         self.feedback = None
         self.feedback_count = 0
         self.frames = 0
         self.codec = None
+        self.quality_sequence = 0
 
     async def recv(self):
         loop = asyncio.get_running_loop()
         stamp = loop.time()
         if self.start is None:
             self.start = stamp
-        if self.sender and not self.policy.quality and stamp - self.feedback_at >= 2:
+        if self.sender and not self.presentation_paused and not self.policy.quality and stamp - self.feedback_at >= 2:
             self.feedback_at = stamp
             stats = await self.sender.getStats()
             for report in stats.values():
@@ -174,7 +176,7 @@ async def offer(request):
         task = asyncio.create_task(expire())
         tasks[peer_id] = task
         task.add_done_callback(lambda done: tasks.pop(peer_id, None) if tasks.get(peer_id) is done else None)
-        return web.json_response({"peerId": peer_id, "type": "answer", "sdp": peer.localDescription.sdp, "audio": peer_id in audio_tracks})
+        return web.json_response({"peerId": peer_id, "type": "answer", "sdp": peer.localDescription.sdp, "audio": peer_id in audio_tracks, "qualityControl": True})
     except (Exception, asyncio.CancelledError) as error:
         await close_peer(peer_id)
         if isinstance(error, asyncio.CancelledError):
@@ -204,6 +206,26 @@ async def audio_control(request):
     except (ValueError, TypeError):
         return web.json_response({'error': 'Invalid audio control'}, status=400)
 
+async def quality_control(request):
+    try:
+        value = await request.json()
+        if (not isinstance(value, dict) or not isinstance(value.get('peerId'), str)
+                or type(value.get('quality')) is not int or value['quality'] not in range(4)
+                or type(value.get('paused', False)) is not bool
+                or type(value.get('sequence')) is not int or not 1 <= value['sequence'] <= 2147483647):
+            raise ValueError()
+        track = tracks.get(value['peerId'])
+        if track is None or track.readyState != 'live':
+            return web.json_response({'error': 'Video peer unavailable'}, status=404)
+        if value['sequence'] > track.quality_sequence:
+            if track.policy.quality != value['quality']:
+                track.policy = QualityPolicy(value['quality'], time.monotonic())
+            track.presentation_paused = value.get('paused', False)
+            track.quality_sequence = value['sequence']
+        return web.json_response({'quality': track.policy.quality, 'sequence': track.quality_sequence, 'paused': track.presentation_paused})
+    except (ValueError, TypeError):
+        return web.json_response({'error': 'Invalid quality control'}, status=400)
+
 async def health(request):
     return web.json_response({"ok": True, "peers": len(peers), "codecs": ["H264", "VP8"], "streams": [
         {"peerId": key, "codec": track.codec, "preset": track.policy.preset, "level": track.policy.level,
@@ -227,6 +249,7 @@ def create_app():
     app.router.add_post("/offer", offer)
     app.router.add_post("/close", close)
     app.router.add_post("/audio", audio_control)
+    app.router.add_post("/quality", quality_control)
     app.on_shutdown.append(shutdown)
     return app
 

@@ -116,6 +116,7 @@ export async function createApp(config) {
           return send(res,200,await media.offer(lease.key,value,()=>{try{return remote.check(lease.key)===lease}catch{return false}}));
         }
         if(url.pathname==='/api/remote/media/audio'&&req.method==='POST'){const value=await body(req);remote.check(value.lease);const result=await media.audio(value.peerId,value.lease,value.enabled,value.sequence);remote.check(value.lease);return send(res,200,result);}
+        if(url.pathname==='/api/remote/media/quality'&&req.method==='POST'){const value=await body(req);remote.check(value.lease);const result=await media.quality(value.peerId,value.lease,value.quality,value.sequence,value.paused);remote.check(value.lease);return send(res,200,result);}
         if(url.pathname==='/api/remote/media/close'&&req.method==='POST'){const value=await body(req);remote.check(value.lease);return send(res,200,await media.closePeer(value.peerId,value.lease));}
         if(url.pathname==='/api/remote/media/stats'&&req.method==='GET'){const lease=url.searchParams.get('lease');remote.check(lease);const result=await media.statistics(lease);remote.check(lease);return send(res,200,result);}
         if(url.pathname==='/api/status'&&req.method==='GET')return send(res,200,await capabilities());
@@ -171,6 +172,8 @@ export async function createApp(config) {
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)) {
   const config=await loadConfig();const app=await createApp(config);
+  // Prepare hardware-free audio at workstation startup, independently of phones.
+  app.media.prepareOutput().catch(() => {});
   await new Promise((resolve,reject)=>{app.server.once('error',reject);app.server.listen(config.port,config.host,resolve);});
   const localUrl=`http://127.0.0.1:${config.port}`;
   await fs.writeFile(path.join(config.state,'server.json'),JSON.stringify({pid:process.pid,localUrl,time:Date.now()}),{mode:0o600});

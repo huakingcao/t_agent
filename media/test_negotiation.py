@@ -86,6 +86,42 @@ class NegotiationTest(unittest.IsolatedAsyncioTestCase):
             await self.peer.close()
             self.peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
 
+    async def test_quality_controls_preserve_peer_audio_and_ignore_stale_sequences(self):
+        body = await self.offer('VP8')
+        self.peer.addTransceiver('audio', direction='recvonly')
+        body.update(sdp=(await self.peer.createOffer()).sdp, audio=True)
+        headers = {'Authorization': 'Bearer ' + host.TOKEN}
+        response = await self.client.post('/offer', json=body, headers=headers)
+        self.assertEqual(response.status, 200)
+        answer = await response.json()
+        self.assertTrue(answer['qualityControl'])
+        key = answer['peerId']
+        peer, audio = host.peers[key], host.audio_tracks[key]
+        for quality, sequence, expected in [(3, 3, 3), (1, 2, 3), (0, 4, 0)]:
+            response = await self.client.post('/quality', json={'peerId': key, 'quality': quality, 'sequence': sequence}, headers=headers)
+            self.assertEqual(response.status, 200)
+            self.assertEqual((await response.json())['quality'], expected)
+            self.assertIs(host.peers[key], peer)
+            self.assertIs(host.audio_tracks[key], audio)
+        for quality, sequence in [(True, 5), (4, 5), (1, 0), (1, 1.5)]:
+            response = await self.client.post('/quality', json={'peerId': key, 'quality': quality, 'sequence': sequence}, headers=headers)
+            self.assertEqual(response.status, 400)
+        video = host.tracks[key]
+        policy, epoch = video.policy, video.start
+        for paused, sequence, expected in [(True, 5, True), (False, 4, True), (False, 6, False)]:
+            response = await self.client.post('/quality', json={'peerId': key, 'quality': 0, 'sequence': sequence, 'paused': paused}, headers=headers)
+            self.assertEqual(response.status, 200)
+            self.assertEqual((await response.json())['paused'], expected)
+            self.assertIs(video.policy, policy)
+            self.assertEqual(video.start, epoch)
+            self.assertEqual(video.source.preset()[2], 2 if expected else policy.preset[2])
+            self.assertIs(host.audio_tracks[key], audio)
+        response = await self.client.post('/quality', json={'peerId': key, 'quality': 0, 'sequence': 7, 'paused': 'false'}, headers=headers)
+        self.assertEqual(response.status, 400)
+        response = await self.client.post('/quality', json={'peerId': 'unknown', 'quality': 1, 'sequence': 1}, headers=headers)
+        self.assertEqual(response.status, 404)
+        await host.close_peer(key)
+
         body = await self.offer('VP8')
         body['audio'] = 'true'
         response = await self.client.post('/offer', json=body,

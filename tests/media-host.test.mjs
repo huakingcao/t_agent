@@ -1,7 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {EventEmitter} from 'node:events';
 import {MediaHost} from '../src/media-host.mjs';
 const valid={type:'offer',sdp:'test-sdp',candidates:[]};
+test('workstation output preparation is independent of desktop lease lifetime',async()=>{
+ const children=[];
+ const media=new MediaHost({mediaPython:process.execPath,root:'/owned'}, {spawnProcess:(executable,args,options)=>{
+  const child=new EventEmitter();child.exitCode=null;child.signalCode=null;
+  child.kill=()=>{child.signalCode='SIGTERM';child.emit('exit',null,'SIGTERM');return true};
+  children.push({child,executable,args,options});return child;
+ }});
+ if(process.platform!=='linux'){await media.prepareOutput();assert.equal(children.length,0);return;}
+ await Promise.all([media.prepareOutput(),media.prepareOutput()]);
+ assert.equal(children.length,1);assert.deepEqual(children[0].args,['/owned/media/system_audio.py','--prepare-output']);
+ assert.equal(children[0].options.stdio,'ignore');
+ media.peers.set('peer','lease');media.request=async()=>({ok:true});
+ await media.closePeer('peer','lease');media.revoke('lease');
+ assert.equal(children[0].child.signalCode,null);
+ children[0].child.emit('error',new Error('owned fixture termination'));
+ assert.ok(media.outputRetry);await media.close();assert.equal(media.outputRetry,null);
+ await media.prepareOutput();assert.equal(children.length,1);
+});
+test('quality controls cannot cross computers or create peers',async()=>{
+ const media=new MediaHost({});media.peers.set('owned','lease-a');const calls=[];
+ media.request=async(route,body)=>{calls.push({route,body});return {quality:body.quality,sequence:body.sequence}};
+ await assert.rejects(media.quality('owned','lease-b',1,1),/失效/);
+ for(const [mode,seq] of [[true,1],[-1,1],[4,1],[1,0],[1,1.5]])await assert.rejects(media.quality('owned','lease-a',mode,seq),/无效/);
+ assert.deepEqual(calls,[]);
+ assert.deepEqual(await media.quality('owned','lease-a',3,2),{quality:3,sequence:2});
+ assert.deepEqual(calls,[{route:'/quality',body:{peerId:'owned',quality:3,sequence:2,paused:false}}]);
+ await assert.rejects(media.quality('owned','lease-a',1,3,'true'),/无效/);
+ assert.equal(media.peers.get('owned'),'lease-a');await media.close();
+});
 test('audio controls require their own peer lease and cannot affect another computer',async()=>{
  const media=new MediaHost({});media.peers.set('owned','lease-a');media.peers.set('foreign','lease-b');
  const calls=[];media.request=async(route,body)=>{calls.push({route,body});return {enabled:body.enabled,sequence:body.sequence}};

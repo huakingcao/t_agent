@@ -12,6 +12,13 @@ const state=await fs.mkdtemp(path.join(config.state,'product-media-'));
 const app=await createApp({...config,state,desktopDisplay:':98',desktopXauthority:null,vncPort:5909,
  ...(process.env.TARS_TEST_PRODUCT_PRIVATE==='true'?{mediaPrivateIp:'100.100.168.73'}:{}),
  mediaPython:path.join(ROOT,'.state/media-python/bin/python'),mediaTestIsolated:true});
+// Isolating desktop pixels does not authorize capturing the user's audio.
+// Video-only fixtures explicitly decline audio unless the private server is set.
+const audioServer='unix:'+path.join(ROOT,'.state/audio-1.2/pulse/pulse.sock');
+if(process.env.PULSE_SERVER!==audioServer){
+ const videoOnlyOffer=app.media.offer.bind(app.media);
+ app.media.offer=(lease,body,current)=>videoOnlyOffer(lease,{...body,audio:false,audioEnabled:false},current);
+}
 if(process.env.TARS_TEST_MEDIA_FAULT==='fingerprint'){
  const offer=app.media.offer.bind(app.media);
  app.media.offer=async(...args)=>{const result=await offer(...args);return {...result,sdp:result.sdp.replace(/^(a=fingerprint:[^ ]+ )([A-Fa-f0-9:]+)$/gm,(_,prefix,value)=>prefix+value.replace(/[A-Fa-f0-9]/g,'0'))}}

@@ -37,6 +37,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
     private var decoder: RfbDecoder? = null
     @Volatile var video:NativeVideo?=null;private set
     private var videoJob:Job?=null
+    private var qualityJob:Job?=null
     private val videoSerial=java.util.concurrent.atomic.AtomicLong(0)
     private var suspended=false
     private var allowNative=settings?.getBoolean("native:$preferenceKey",true) ?: true
@@ -80,7 +81,8 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
         for ((index, pause) in pauses.withIndex()) {
             delay(pause)
             if (current != generation||suspended) return
-            stopVideo();decoder?.close()
+            if(video?.canRetain!=true)stopVideo()
+            decoder?.close()
             mutable.update { it.copy(phase = if (index == 0) "加载实时画面…" else "正在重连（$index/5）", error = null, lease = lease,frames=0,width=0,height=0) }
             val next = RfbDecoder(host, lease!!, password, state.value.quality,nativeCapable&&allowNative) { frame ->
                 if (current == generation) {
@@ -101,6 +103,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
     }
     private fun startVideo(current:Int,rfb:RfbDecoder){
         if(!allowNative||!nativeCapable||suspended)return
+        if(video?.canRetain==true)return
         val app=context ?: return
         val key=lease ?: return
         val serial=videoSerial.incrementAndGet()
@@ -113,8 +116,8 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
                 val next=NativeVideo(app,host,key,state.value.quality,::ownsReceiver,state.value.audioEnabled,state.value.audioVolume,{status->
                     if(ownsReceiver())mutable.update{it.copy(audioStatus=status)}
                 }) {
-                    if(ownsReceiver()){
-                        rfb.pauseUpdates(true);videoFrames++
+                    if(ownsReceiver()&&allowNative){
+                        decoder?.pauseUpdates(true);videoFrames++
                         val now=android.os.SystemClock.elapsedRealtime()
                         if(!state.value.nativeVideo||now-videoUpdateAt>=250){videoUpdateAt=now;mutable.update{it.copy(nativeVideo=true,frames=videoFrames,videoWidth=receiver?.width ?: 0,videoHeight=receiver?.height ?: 0,phase="原生视频 · $task",mediaFallback=false,mediaError=null,error=null)};onFrame?.invoke()}
                     }
@@ -122,7 +125,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
                 receiver=next;video=next;onFrame?.invoke()
                 withContext(Dispatchers.IO){next.run()}
             }catch(e:CancellationException){throw e}
-            catch(e:Exception){if(ownsReceiver()){mutable.update{it.copy(nativeVideo=false,mediaFallback=true,mediaError=e.message,phase="兼容画面 · $task")};rfb.pauseUpdates(false);onFrame?.invoke()}}
+            catch(e:Exception){if(ownsReceiver()){mutable.update{it.copy(nativeVideo=false,mediaFallback=true,mediaError=e.message,phase="兼容画面 · $task")};decoder?.pauseUpdates(false);onFrame?.invoke()}}
             finally {
                 receiver?.close()
                 if(ownsReceiver()&&video===receiver){video=null;onFrame?.invoke()}
@@ -143,11 +146,23 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
     }
     fun nativeMode(enabled:Boolean){
         settings?.edit()?.putBoolean("native:$preferenceKey",enabled)?.apply()
-        allowNative=enabled;stopVideo();decoder?.pauseUpdates(false)
+        allowNative=enabled
+        val retained=video?.takeIf{it.canRetain}
+        if(retained!=null){
+            qualityJob?.cancel();qualityJob=null;videoFrames=0;videoUpdateAt=0
+            mutable.update{it.copy(nativeVideo=false,frames=if(enabled)0 else decoder?.frames ?: 0,phase=if(enabled)"准备原生视频…" else "实时连接 · $task")}
+            retained.setQuality(state.value.quality);retained.setPresentation(enabled)
+            decoder?.pauseUpdates(false)
+            if(!enabled&&decoder?.quality!=state.value.quality&&lease!=null){
+                val current=generation;attempt?.cancel();decoder?.close();attempt=scope.launch{connect(current)}
+            }
+            onFrame?.invoke();return
+        }
+        stopVideo();decoder?.pauseUpdates(false)
         if(enabled)decoder?.let{startVideo(generation,it)}
         onFrame?.invoke()
     }
-    private fun stopVideo(){videoSerial.incrementAndGet();videoFrames=0;videoUpdateAt=0;videoJob?.cancel();videoJob=null;video?.close();video=null;mutable.update{it.copy(nativeVideo=false,videoWidth=0,videoHeight=0,mediaFallback=false,mediaError=null)}}
+    private fun stopVideo(){qualityJob?.cancel();qualityJob=null;videoSerial.incrementAndGet();videoFrames=0;videoUpdateAt=0;videoJob?.cancel();videoJob=null;video?.close();video=null;mutable.update{it.copy(nativeVideo=false,videoWidth=0,videoHeight=0,mediaFallback=false,mediaError=null)}}
     fun audio(enabled:Boolean,volume:Float=state.value.audioVolume){
         require(volume.isFinite()&&volume in 0f..1f)
         val changed=enabled!=state.value.audioEnabled
@@ -160,9 +175,29 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
         require(value in 0..3)
         settings?.edit()?.putInt("quality:$preferenceKey",value)?.apply()
         mutable.update { it.copy(quality = value) }
-        val current = ++generation
-        attempt?.cancel(); stopVideo();decoder?.close()
-        if (lease != null) attempt = scope.launch { connect(current) }
+        qualityJob?.cancel()
+        val selected=generation
+        qualityJob=scope.launch {
+            if(!allowNative&&video?.setQuality(value)==true){
+                // Compatibility image transport may reconnect; the parked
+                // native media/audio device remains owned by this desktop.
+                attempt?.cancel();decoder?.close()
+                if(lease!=null)attempt=scope.launch{connect(selected)}
+                return@launch
+            }
+            // Wait for the current offer if it is still negotiating. Updating
+            // capture dimensions does not tear down the Opus track or decoder.
+            if(allowNative&&nativeCapable&&!suspended){
+                withTimeoutOrNull(30000){state.first{it.nativeVideo||it.mediaFallback||it.error!=null}}
+                if(selected!=generation||suspended)return@launch
+                if(video?.setQuality(value)==true)return@launch
+            }
+            if(selected!=generation||suspended)return@launch
+            // Older workstations and compatibility RFB keep their existing path.
+            val current=++generation
+            attempt?.cancel();stopVideo();decoder?.close()
+            if(lease!=null)attempt=scope.launch{connect(current)}
+        }
     }
     fun pointer(x:Int,y:Int,mask:Int){if(decoder?.authenticated==true&&(mask==0||inputReady))decoder?.pointer(x,y,mask)}
     fun key(code:Int,down:Boolean){if(decoder?.authenticated!=true||down&&!inputReady){if(down)mutable.update{it.copy(error="请等待桌面画面连接完成")};return};decoder?.key(code,down)}
@@ -199,7 +234,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
 
 /** Streaming binary RFB implementation; no screenshot HTTP loop, no old client dependency. */
 internal class RfbDecoder(private val host: HostGateway, private val lease: String, private val password: String,
-    private val quality: Int, initiallyInputOnly:Boolean=false, private val notifyFrame: (RfbDecoder) -> Unit) : AutoCloseable {
+    val quality: Int, initiallyInputOnly:Boolean=false, private val notifyFrame: (RfbDecoder) -> Unit) : AutoCloseable {
     private val incoming = ArrayBlockingQueue<ByteArray>(1024)
     private val incomingBytes=java.util.concurrent.atomic.AtomicLong(0)
     private val ended = AtomicBoolean(false)

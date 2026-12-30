@@ -25,8 +25,6 @@ def ensure_linux_output(pulse_factory=None):
 
 
 def capture_worker():
-    if sys.platform.startswith('linux'):
-        ensure_linux_output()
     import soundcard as sc
     import numpy as np
     speaker = sc.default_speaker()
@@ -55,7 +53,19 @@ def capture_worker():
 
 # Optional import path keeps worker startup independent of WebRTC initialization.
 if __name__ == '__main__':
-    capture_worker()
+    if sys.argv[1:] == ['--prepare-output']:
+        # Workstation lifetime, independent of remote sessions. Retain the
+        # endpoint after disconnect and recover it after the audio server restarts.
+        while sys.platform.startswith('linux'):
+            try:
+                ensure_linux_output()
+            except Exception:
+                pass
+            time.sleep(5)
+    elif not sys.argv[1:]:
+        capture_worker()
+    else:
+        raise SystemExit('Unknown system audio mode')
 else:
     from aiortc import AudioStreamTrack
     from aiortc.mediastreams import MediaStreamError

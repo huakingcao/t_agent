@@ -16,6 +16,38 @@ export class MediaHost {
     this.secret = randomBytes(32).toString('hex');
     this.peers = new Map();
     this.epochs = new Map();
+    this.outputProcess = null;
+    this.outputReady = null;
+    this.outputRetry = null;
+  }
+
+  prepareOutput() {
+    if (process.platform !== 'linux' || this.closed || !this.config.mediaPython) return Promise.resolve();
+    if (this.outputReady) return this.outputReady;
+    const pending = (async () => {
+      if (!path.isAbsolute(this.config.mediaPython)) throw new Error('Invalid audio runtime');
+      await fs.access(this.config.mediaPython);
+      if (this.closed) return;
+      const child = this.spawnProcess(this.config.mediaPython,
+        [path.join(this.config.mediaDirectory || path.join(this.config.root || process.cwd(), 'media'), 'system_audio.py'), '--prepare-output'],
+        {env: {...process.env}, stdio: 'ignore', windowsHide: true});
+      this.outputProcess = child;
+      let ended = false;
+      const restart = () => {
+        if (ended) return;
+        ended = true;
+        if (this.outputProcess === child) this.outputProcess = null;
+        this.outputReady = null;
+        if (!this.closed) {
+          this.outputRetry = setTimeout(() => { this.outputRetry = null; this.prepareOutput().catch(() => {}); }, 5000);
+          this.outputRetry.unref();
+        }
+      };
+      child.once('error', restart); child.once('exit', restart);
+    })();
+    this.outputReady = pending;
+    pending.catch(() => { if (this.outputReady === pending) this.outputReady = null; });
+    return pending;
   }
 
   async start() {
@@ -120,6 +152,13 @@ export class MediaHost {
     return result;
   }
 
+  async quality(peerId, lease, quality, sequence, paused=false) {
+    if (!Number.isInteger(quality)||quality<0||quality>3||!Number.isInteger(sequence)||sequence<1||sequence>2147483647||typeof paused!=='boolean')
+      throw new Error('画质设置参数无效');
+    if (this.closed||this.peers.get(peerId)!==lease)throw new Error('画质连接已失效');
+    return this.request('/quality', {peerId, quality, sequence, paused});
+  }
+
   async audio(peerId, lease, enabled, sequence) {
     if (typeof enabled !== 'boolean' || !Number.isInteger(sequence) || sequence < 1 || sequence > 2147483647)
       throw new Error('声音开关参数无效');
@@ -159,6 +198,9 @@ export class MediaHost {
 
   async close() {
     this.closed = true;
+    clearTimeout(this.outputRetry); this.outputRetry = null;
+    const output = this.outputProcess; this.outputProcess = null;
+    if (output) await this.stopChild(output);
     this.peers.clear();this.epochs.clear();
     const child = this.process;
     this.process = null;

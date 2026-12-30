@@ -37,10 +37,33 @@ class NativeVideo(private val context:Context,private val host:HostGateway,priva
     @Volatile private var desiredAudio=audioEnabled
     private val audioSequence=java.util.concurrent.atomic.AtomicInteger()
     private val audioChanges=Channel<Pair<Int,Boolean>>(Channel.CONFLATED)
+    @Volatile private var supportsQualityControl=false
+    private val qualitySequence=java.util.concurrent.atomic.AtomicInteger()
+    private data class Presentation(val sequence:Int,val quality:Int,val paused:Boolean)
+    private val qualityChanges=Channel<Presentation>(Channel.CONFLATED)
+    @Volatile private var desiredQuality=quality
+    @Volatile private var presenting=true
+    val canRetain get()=!closed.get()&&supportsQualityControl&&current()
+    fun setQuality(value:Int):Boolean{
+        require(value in 0..3)
+        if(closed.get()||!supportsQualityControl)return false
+        desiredQuality=value
+        qualityChanges.trySend(Presentation(qualitySequence.incrementAndGet(),value,!presenting))
+        return true
+    }
+    fun setPresentation(enabled:Boolean):Boolean{
+        if(!canRetain)return false
+        presenting=enabled
+        audioOutput.enabled(enabled&&desiredAudio)
+        audioStatus(if(!enabled)"兼容画面不播放电脑声音" else if(desiredAudio)"电脑声音连接中" else "电脑声音已关闭")
+        audioChanges.trySend(audioSequence.incrementAndGet() to (enabled&&desiredAudio))
+        qualityChanges.trySend(Presentation(qualitySequence.incrementAndGet(),desiredQuality,!enabled))
+        return true
+    }
     fun setAudioEnabled(enabled:Boolean){
         if(closed.get())return
-        desiredAudio=enabled;audioOutput.enabled(enabled)
-        audioChanges.trySend(audioSequence.incrementAndGet() to enabled)
+        desiredAudio=enabled;audioOutput.enabled(enabled&&presenting)
+        audioChanges.trySend(audioSequence.incrementAndGet() to (enabled&&presenting))
     }
     fun silenceAudio(){audioOutput.silence()}
     fun audioVolume(value:Float){audioOutput.volume(value)}
@@ -123,6 +146,7 @@ class NativeVideo(private val context:Context,private val host:HostGateway,priva
             val answer=host.json("api/remote/media/offer",JSONObject().put("lease",lease).put("quality",quality).put("audio",true).put("audioEnabled",desiredAudio).put("type","offer").put("sdp",sdp)
                 .put("candidates",JSONArray(exported.map {JSONObject().put("candidate",it.sdp).put("sdpMid",it.sdpMid).put("sdpMLineIndex",it.sdpMLineIndex)}))) as JSONObject
             peerId=answer.getString("peerId")
+            supportsQualityControl=answer.optBoolean("qualityControl")
             audioStatus(if(answer.optBoolean("audio"))"电脑声音连接中" else "电脑端尚未支持声音，请更新电脑端")
             requireCurrent()
             require(answer.getString("type")=="answer"){"视频协商结果无效"}
@@ -131,8 +155,18 @@ class NativeVideo(private val context:Context,private val host:HostGateway,priva
                 firstFrame.onAwait{Unit};terminal.onReceive{throw IOException(it)}
             }}
             coroutineScope {
+                val qualityController=if(supportsQualityControl)launch {
+                    for((sequence,value,paused) in qualityChanges){
+                        while(isActive&&sequence==qualitySequence.get()){
+                            try{
+                                host.json("api/remote/media/quality",JSONObject().put("lease",lease).put("peerId",peerId).put("sequence",sequence).put("quality",value).put("paused",paused))
+                                break
+                            }catch(e:CancellationException){throw e}catch(_:Exception){delay(1000)}
+                        }
+                    }
+                }else null
                 val controller=if(answer.optBoolean("audio"))launch {
-                    audioChanges.trySend(audioSequence.incrementAndGet() to desiredAudio)
+                    audioChanges.trySend(audioSequence.incrementAndGet() to (desiredAudio&&presenting))
                     for((sequence,enabled) in audioChanges){
                         while(isActive&&sequence==audioSequence.get()){
                             try{
@@ -151,11 +185,11 @@ class NativeVideo(private val context:Context,private val host:HostGateway,priva
                         try{
                             val stats=host.json("api/remote/media/stats?lease=${q(lease)}") as JSONObject
                             val status=stats.optJSONArray("streams")?.optJSONObject(0)?.optJSONObject("audio")?.optString("status")
-                            if(current()&&!closed.get())audioStatus(when(status){"disabled"->"电脑声音已关闭";"streaming"->"电脑声音已连接";"output-unavailable"->"电脑音频输出不可用，正在重试";else->"电脑声音连接中"})
+                            if(current()&&!closed.get())audioStatus(if(!presenting)"兼容画面不播放电脑声音" else when(status){"disabled"->"电脑声音已关闭";"streaming"->"电脑声音已连接";"output-unavailable"->"电脑音频输出不可用，正在重试";else->"电脑声音连接中"})
                         }catch(e:CancellationException){throw e}catch(_:Exception){}
                     }
                 } else null
-                try{throw IOException(terminal.receive())}finally{monitor?.cancel();controller?.cancel()}
+                try{throw IOException(terminal.receive())}finally{monitor?.cancel();controller?.cancel();qualityController?.cancel()}
             }
         }catch(e:TimeoutCancellationException){throw IOException("原生视频协商超时，可使用兼容画面")}
         finally{close()}
@@ -177,7 +211,7 @@ class NativeVideo(private val context:Context,private val host:HostGateway,priva
     }
     override fun close(){
         if(!closed.compareAndSet(false,true))return
-        audioChanges.close();audioOutput.close()
+        audioChanges.close();qualityChanges.close();audioOutput.close()
         synchronized(sinkLock){sinks.clear()}
         track?.removeSink(relay)
         terminal.close()

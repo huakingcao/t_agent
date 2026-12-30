@@ -65,8 +65,9 @@ if video_source:
 else:feeder.start()
 log=open(attempt/'instrumentation.log','wb')
 subprocess.run([adb,'-s','emulator-5556','shell','rm','-f','/sdcard/Android/data/com.tars.agentremote/files/audio-stage.json'],check=True)
-method='remoteCaptureNeverResumesPausedDesktopPlayer' if paused_source else 'systemOutputPlaybackVolumeMuteAndLifetime'
-test=subprocess.Popen([adb,'-s','emulator-5556','shell','am','instrument','-w','-r','-e','ownedAudioFixture','private-pulse','-e','class','com.tars.agent.mobile.NativeAudioTest#'+method,'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],stdout=log,stderr=log)
+platform_video=os.environ.get('TARS_TEST_AUDIO_PLATFORM_VIDEO')=='true'
+method='ownedPlatformOutputDuringVideoQuality' if platform_video else 'remoteCaptureNeverResumesPausedDesktopPlayer' if paused_source else 'systemOutputPlaybackVolumeMuteAndLifetime'
+test=subprocess.Popen([adb,'-s','emulator-5556','shell','am','instrument','-w','-r','-e','ownedAudioFixture','private-pulse',*(['-e','ownedFullscreenAudio','true'] if os.environ.get('TARS_TEST_AUDIO_FULLSCREEN')=='true' else []),*(['-e','ownedRepeatedMedia','true'] if os.environ.get('TARS_TEST_AUDIO_REPEATED_MEDIA')=='true' else []),*(['-e','ownedRapidMedia','true'] if os.environ.get('TARS_TEST_AUDIO_RAPID_MEDIA')=='true' else []),'-e','class','com.tars.agent.mobile.NativeAudioTest#'+method,'com.tars.agentremote.test/androidx.test.runner.AndroidJUnitRunner'],stdout=log,stderr=log)
 stages={};last='';deadline=time.monotonic()+170
 try:
  while test.poll() is None and time.monotonic()<deadline:
@@ -102,15 +103,23 @@ try:
  print(json.dumps(report,indent=2),flush=True)
  assert report['testPassed'],'Android functional test failed'
  assert not errors,'Emulator playout capture failed'
- if paused_source:
+ if platform_video:
+  expected=['platform-before','platform-quality-1','platform-quality-2','platform-quality-3','platform-compatibility','platform-reopened','platform-closed']
+  assert list(results)==expected,'Incomplete platform/video stages'
+  for name in expected[:-1]:assert results[name]['rms']>100 and min(results[name]['tonePeaks'])>.15,(name,'platform output missing')
+  assert results['platform-closed']['rms']<10,'Closed platform output leaked'
+ elif paused_source:
   expected=['paused-connected','paused-muted','paused-enabled','paused-suspended','paused-reconnected','paused-closed']
   assert list(results)==expected,'Incomplete paused desktop lifecycle stages'
   assert all(results[name]['rms']<10 for name in expected),'Paused source unexpectedly became audible'
  else:
-  for name in ['playing','quiet','resumed','foreground']:
+  required=['playing','quiet','resumed','foreground']
+  if os.environ.get('TARS_TEST_AUDIO_REPEATED_MEDIA')=='true' and os.environ.get('TARS_TEST_AUDIO_RAPID_MEDIA')!='true':required+=['before-recreation','quality-1','quality-2','quality-3','reopened']
+  for name in required:
    assert results[name]['rms']>100 and min(results[name]['tonePeaks'])>.15,(name,'missing actual tone')
   for name in ['muted','suspended','closed']:
    assert results[name]['rms']<10,(name,'audio leaked')
+  if os.environ.get('TARS_TEST_AUDIO_REPEATED_MEDIA')=='true' and os.environ.get('TARS_TEST_AUDIO_RAPID_MEDIA')!='true':assert results['compatibility']['rms']<10,'Compatibility mode leaked audio'
   ratio=results['quiet']['rms']/results['playing']['rms'];assert .12<ratio<.28,('volume ratio',ratio)
  if video_source:
   end=json.loads((state/'desktop-player.json').read_text())
