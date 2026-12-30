@@ -16,7 +16,7 @@ import kotlin.coroutines.resumeWithException
 
 /** A receiver belongs to one desktop lease, with no credentials or target shared across computers. */
 class NativeVideo(private val context:Context,private val host:HostGateway,private val lease:String,private val quality:Int,
-    private val current:()->Boolean,private val audioEnabled:Boolean=false,private val audioVolume:Float=1f,private val audioStatus:(String)->Unit={},private val frameReady:()->Unit):AutoCloseable {
+    private val current:()->Boolean,private val audioEnabled:Boolean=false,private val audioVolume:Float=1f,private val audioStatus:(String)->Unit={},private val audioSupported:Boolean=false,private val frameReady:()->Unit):AutoCloseable {
     companion object { private val sharedEgl by lazy {EglBase.create()} }
     val egl get()=sharedEgl
     private val sinkLock=Any()
@@ -33,7 +33,7 @@ class NativeVideo(private val context:Context,private val host:HostGateway,priva
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private var factory:PeerConnectionFactory?=null
     private var audioModule:JavaAudioDeviceModule?=null
-    private val audioOutput=RemoteAudioOutput(context,audioVolume,audioEnabled)
+    private val audioOutput=RemoteAudioOutput(context,audioVolume,audioEnabled&&audioSupported)
     @Volatile private var desiredAudio=audioEnabled
     private val audioSequence=java.util.concurrent.atomic.AtomicInteger()
     private val audioChanges=Channel<Pair<Int,Boolean>>(Channel.CONFLATED)
@@ -54,15 +54,15 @@ class NativeVideo(private val context:Context,private val host:HostGateway,priva
     fun setPresentation(enabled:Boolean):Boolean{
         if(!canRetain)return false
         presenting=enabled
-        audioOutput.enabled(enabled&&desiredAudio)
-        audioStatus(if(!enabled)"兼容画面不播放电脑声音" else if(desiredAudio)"电脑声音连接中" else "电脑声音已关闭")
+        audioOutput.enabled(enabled&&desiredAudio&&audioSupported)
+        audioStatus(if(!audioSupported)"电脑端尚未支持声音，请更新电脑端" else if(!enabled)"兼容画面不播放电脑声音" else if(desiredAudio)"电脑声音连接中" else "电脑声音已关闭")
         audioChanges.trySend(audioSequence.incrementAndGet() to (enabled&&desiredAudio))
         qualityChanges.trySend(Presentation(qualitySequence.incrementAndGet(),desiredQuality,!enabled))
         return true
     }
     fun setAudioEnabled(enabled:Boolean){
         if(closed.get())return
-        desiredAudio=enabled;audioOutput.enabled(enabled&&presenting)
+        desiredAudio=enabled;audioOutput.enabled(enabled&&presenting&&audioSupported)
         audioChanges.trySend(audioSequence.incrementAndGet() to (enabled&&presenting))
     }
     fun silenceAudio(){audioOutput.silence()}
@@ -78,6 +78,7 @@ class NativeVideo(private val context:Context,private val host:HostGateway,priva
     suspend fun run(){
         try {
             requireCurrent()
+            if(!audioSupported)audioStatus("电脑端尚未支持声音，请更新电脑端")
             PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context.applicationContext).createInitializationOptions())
             val options=PeerConnectionFactory.Options().apply {disableNetworkMonitor=true}
             audioModule=JavaAudioDeviceModule.builder(context.applicationContext)
@@ -105,7 +106,7 @@ class NativeVideo(private val context:Context,private val host:HostGateway,priva
                 override fun onAddTrack(receiver:RtpReceiver,streams:Array<out MediaStream>){
                     val received=receiver.track()
                     if(received is AudioTrack){
-                        if(!closed.get()&&current())audioOutput.attach(received) else received.setEnabled(false)
+                        if(audioSupported&&!closed.get()&&current())audioOutput.attach(received) else received.setEnabled(false)
                         return
                     }
                     val video=received as? VideoTrack ?: return
@@ -117,7 +118,7 @@ class NativeVideo(private val context:Context,private val host:HostGateway,priva
             }) ?: throw IOException("手机无法创建原生视频连接")
             val transceiver=peer!!.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY))
                 ?: throw IOException("手机无法创建视频接收通道")
-            peer!!.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY))
+            if(audioSupported)peer!!.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY))
                 ?: throw IOException("手机无法创建声音接收通道")
             val hardware=HardwareVideoDecoderFactory(egl.eglBaseContext).supportedCodecs.map{it.name.uppercase(java.util.Locale.ROOT)}.toSet()
             val supported=factory!!.getRtpReceiverCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO).codecs
@@ -143,7 +144,7 @@ class NativeVideo(private val context:Context,private val host:HostGateway,priva
             val exported=candidates.filter {accepted(it.sdp)}
             if(exported.isEmpty())throw IOException("当前网络没有可用的视频地址")
             val sdp=peer!!.localDescription.description.lineSequence().filter {!it.startsWith("a=candidate:")||accepted(it.removePrefix("a=candidate:"))}.joinToString("\r\n")+"\r\n"
-            val answer=host.json("api/remote/media/offer",JSONObject().put("lease",lease).put("quality",quality).put("audio",true).put("audioEnabled",desiredAudio).put("type","offer").put("sdp",sdp)
+            val answer=host.json("api/remote/media/offer",JSONObject().put("lease",lease).put("quality",quality).put("audio",audioSupported).put("audioEnabled",desiredAudio&&audioSupported).put("type","offer").put("sdp",sdp)
                 .put("candidates",JSONArray(exported.map {JSONObject().put("candidate",it.sdp).put("sdpMid",it.sdpMid).put("sdpMLineIndex",it.sdpMLineIndex)}))) as JSONObject
             peerId=answer.getString("peerId")
             supportsQualityControl=answer.optBoolean("qualityControl")

@@ -22,7 +22,7 @@ export class MediaHost {
   }
 
   prepareOutput() {
-    if (process.platform !== 'linux' || this.closed || !this.config.mediaPython) return Promise.resolve();
+    if (process.platform !== 'linux' || this.closed || !this.config.mediaPython || this.config.mediaAudioEnabled === false) return Promise.resolve();
     if (this.outputReady) return this.outputReady;
     const pending = (async () => {
       if (!path.isAbsolute(this.config.mediaPython)) throw new Error('Invalid audio runtime');

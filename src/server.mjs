@@ -110,10 +110,11 @@ export async function createApp(config) {
         if(url.pathname==='/api/remote/open'&&req.method==='POST')return send(res,200,await remote.open(await body(req)));
         if(url.pathname==='/api/remote/text'&&req.method==='POST')return send(res,200,await remote.text(await body(req)));
         if(url.pathname==='/api/remote/close'&&req.method==='POST')return send(res,200,remote.cancel(await body(req)));
-        if(url.pathname==='/api/remote/media'&&req.method==='GET'){remote.check(url.searchParams.get('lease'));return send(res,200,{enabled:!!config.mediaPython,codecs:['H264','VP8'],maximumWidth:1920,input:'current RFB lease'});}
+        if(url.pathname==='/api/remote/media'&&req.method==='GET'){remote.check(url.searchParams.get('lease'));return send(res,200,{enabled:!!config.mediaPython,audio:!!config.mediaPython&&config.mediaAudioEnabled!==false,codecs:['H264','VP8'],maximumWidth:1920,input:'current RFB lease'});}
         if(url.pathname==='/api/remote/media/offer'&&req.method==='POST'){
           const value=await body(req);const lease=remote.check(value.lease);
-          return send(res,200,await media.offer(lease.key,value,()=>{try{return remote.check(lease.key)===lease}catch{return false}}));
+          const offer=config.mediaAudioEnabled===false?{...value,audio:false,audioEnabled:false}:value;
+          return send(res,200,await media.offer(lease.key,offer,()=>{try{return remote.check(lease.key)===lease}catch{return false}}));
         }
         if(url.pathname==='/api/remote/media/audio'&&req.method==='POST'){const value=await body(req);remote.check(value.lease);const result=await media.audio(value.peerId,value.lease,value.enabled,value.sequence);remote.check(value.lease);return send(res,200,result);}
         if(url.pathname==='/api/remote/media/quality'&&req.method==='POST'){const value=await body(req);remote.check(value.lease);const result=await media.quality(value.peerId,value.lease,value.quality,value.sequence,value.paused);remote.check(value.lease);return send(res,200,result);}

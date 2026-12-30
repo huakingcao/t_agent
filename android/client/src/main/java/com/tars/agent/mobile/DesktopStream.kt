@@ -42,6 +42,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
     private var suspended=false
     private var allowNative=settings?.getBoolean("native:$preferenceKey",true) ?: true
     private var nativeCapable=false
+    private var nativeAudioCapable=false
     @Volatile private var videoFrames=0L
     @Volatile private var videoUpdateAt=0L
     var onFrame: (() -> Unit)? = null
@@ -66,7 +67,10 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
                 if (current != generation) { release(granted,seq); return@launch }
                 lease = granted
                 password = result.getString("password")
-                nativeCapable=context!=null&&allowNative&&runCatching{(host.json("api/remote/media?lease=${q(granted)}") as JSONObject).optBoolean("enabled")}.getOrDefault(false)
+                val media=if(context!=null&&allowNative)runCatching{host.json("api/remote/media?lease=${q(granted)}") as JSONObject}.getOrNull() else null
+                if(current!=generation)return@launch
+                nativeCapable=media?.optBoolean("enabled")==true
+                nativeAudioCapable=media?.optBoolean("audio")==true
                 if(current==generation&&!suspended)connect(current)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { if(current==generation)mutable.update { it.copy(phase = "连接失败", error = e.message) } }
@@ -115,7 +119,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
                 if(!ownsReceiver())return@launch
                 val next=NativeVideo(app,host,key,state.value.quality,::ownsReceiver,state.value.audioEnabled,state.value.audioVolume,{status->
                     if(ownsReceiver())mutable.update{it.copy(audioStatus=status)}
-                }) {
+                },nativeAudioCapable) {
                     if(ownsReceiver()&&allowNative){
                         decoder?.pauseUpdates(true);videoFrames++
                         val now=android.os.SystemClock.elapsedRealtime()
@@ -169,7 +173,7 @@ class DesktopStream(private val host: HostGateway, private val scope: CoroutineS
         if(changed)video?.setAudioEnabled(enabled)
         video?.audioVolume(volume)
         settings?.edit()?.putBoolean("audio:$preferenceKey",enabled)?.putFloat("audio-volume:$preferenceKey",volume)?.apply()
-        mutable.update{it.copy(audioEnabled=enabled,audioVolume=volume,audioStatus=if(!enabled)"电脑声音已关闭" else if(changed)"电脑声音连接中" else it.audioStatus)}
+        mutable.update{it.copy(audioEnabled=enabled,audioVolume=volume,audioStatus=if(!enabled)"电脑声音已关闭" else if(nativeCapable&&!nativeAudioCapable)"电脑端尚未支持声音，请更新电脑端" else if(changed)"电脑声音连接中" else it.audioStatus)}
     }
     fun quality(value: Int) {
         require(value in 0..3)

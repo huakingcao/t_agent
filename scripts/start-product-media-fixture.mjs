@@ -11,7 +11,7 @@ process.kill(fixture.pid,0);
 const state=await fs.mkdtemp(path.join(config.state,'product-media-'));
 const app=await createApp({...config,state,desktopDisplay:':98',desktopXauthority:null,vncPort:5909,
  ...(process.env.TARS_TEST_PRODUCT_PRIVATE==='true'?{mediaPrivateIp:'100.100.168.73'}:{}),
- mediaPython:path.join(ROOT,'.state/media-python/bin/python'),mediaTestIsolated:true});
+ mediaPython:path.join(ROOT,'.state/media-python/bin/python'),mediaAudioEnabled:process.env.PULSE_SERVER==='unix:'+path.join(ROOT,'.state/audio-1.2/pulse/pulse.sock'),mediaTestIsolated:true});
 // Isolating desktop pixels does not authorize capturing the user's audio.
 // Video-only fixtures explicitly decline audio unless the private server is set.
 const audioServer='unix:'+path.join(ROOT,'.state/audio-1.2/pulse/pulse.sock');

@@ -140,6 +140,15 @@ class NativeVideoInteractionTest {
             }
             assertEquals("Verify owned source geometry before mapping compositor pixels",sourceWidth,stream.state.value.width)
             assertEquals("Verify owned source geometry before mapping compositor pixels",sourceHeight,stream.state.value.height)
+            val media=host.json("api/remote/media?lease=${java.net.URLEncoder.encode(stream.state.value.lease,"UTF-8")}") as JSONObject
+            if(!media.optBoolean("audio")){
+                val receiver=requireNotNull(stream.video)
+                val peer=NativeVideo::class.java.getDeclaredField("peer").apply{isAccessible=true}.get(receiver) as org.webrtc.PeerConnection
+                assertFalse("Video-only computer must not create an audio receiver",peer.transceivers.any{it.mediaType==org.webrtc.MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO})
+                compose.activityRule.scenario.onActivity{stream.audio(true,1f)}
+                assertEquals("电脑端尚未支持声音，请更新电脑端",stream.state.value.audioStatus)
+                assertTrue("Enabling unavailable audio must preserve desktop video",stream.state.value.nativeVideo)
+            }
             val bounds=Rect()
             compose.activityRule.scenario.onActivity{activity->
                 fun find(view:android.view.View):DesktopViewport? {
@@ -160,6 +169,9 @@ class NativeVideoInteractionTest {
                 if(first.getPixel(pixel.x,pixel.y)!=second.getPixel(pixel.x,pixel.y))changing++}
             first.recycle();second.recycle();assertTrue("Actual compositor desktop pixels must change",changing>30)
             println("PRODUCT_VIDEO_SUSTAINED decodedFps=$fps changingCompositorPixels=$changing")
+            // Media elapsed time above is real. Advance only Compose's test clock
+            // so the five-second toolbar timer also completes on fast receivers.
+            compose.mainClock.advanceTimeBy(5100);compose.waitForIdle()
             compose.onNodeWithContentDescription("展开桌面工具").performClick()
             compose.waitUntil(5000){compose.onAllNodesWithContentDescription("桌面键盘").fetchSemanticsNodes().isNotEmpty()}
             compose.onNodeWithContentDescription("桌面键盘").performClick()
