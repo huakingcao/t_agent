@@ -5,7 +5,7 @@ import {promisify} from 'node:util';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 const moduleRoot=path.basename(path.dirname(fileURLToPath(import.meta.url)))==='install'?'../src/':'../tars-service/';
 const {linuxServicePlan}=await import(new URL(moduleRoot+'linux-service-plan.mjs',import.meta.url));
-const {enableGdmXorg}=await import(new URL(moduleRoot+'gdm-xorg.mjs',import.meta.url));
+const {assertGdmXorgUpdate}=await import(new URL(moduleRoot+'gdm-xorg.mjs',import.meta.url));
 const {installedRuntime}=await import(new URL(moduleRoot+'runtime.mjs',import.meta.url));
 const run=promisify(execFile);
 const [action,installation,owner,ownerHome,display,xauthority,userState,readiness]=process.argv.slice(2);
@@ -61,6 +61,11 @@ if(action==='uninstall'){
  await fs.rm(registration,{force:true});
  console.log('Removed product service registration; pairing, task receipts and original Codex data preserved.');
 }else{
+ // Reject a conflicting login configuration before enabling or changing services.
+ try{
+  const item=await fs.lstat(gdmFile);if(!item.isFile()||item.isSymbolicLink()||item.uid!==0||(item.mode&0o022))throw new Error('GDM configuration must be root protected');
+  assertGdmXorgUpdate(await fs.readFile(gdmFile,'utf8'),await fs.access(gdmRecord).then(()=>true,()=>false));
+ }catch(error){if(error.code!=='ENOENT')throw error}
  const runtime=await installedRuntime(path.join(installation,'resources/tars-runtime'));
  const storeUrl=pathToFileURL(path.join(runtime.root,'src/durable-state.mjs'));
  const {writeDurable}=await import(storeUrl);
@@ -109,7 +114,7 @@ if(action==='uninstall'){
   }
   try{
    const stat=await fs.lstat(gdmFile);if(!stat.isFile()||stat.isSymbolicLink()||stat.uid!==0||(stat.mode&0o022))throw new Error('GDM configuration must be root protected');
-   const original=await fs.readFile(gdmFile,'utf8'),applied=enableGdmXorg(original);
+   const original=await fs.readFile(gdmFile,'utf8'),applied=assertGdmXorgUpdate(original,await fs.access(gdmRecord).then(()=>true,()=>false));
    if(original!==applied){
     await fs.mkdir(systemState,{recursive:true,mode:0o700});
     if(await fs.access(gdmRecord).then(()=>true,()=>false))throw new Error('Existing GDM backup differs; refusing to replace it');

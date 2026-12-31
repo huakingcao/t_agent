@@ -200,6 +200,13 @@ async function update(args,signedRelease=null){
  if(args.length!==8||!path.isAbsolute(archive||'')||!/^[a-f0-9]{64}$/i.test(archiveHash||''))throw new Error('Explicit managed update archive and checksum required');
  const profile=validateProfile({schema:1,transaction:randomBytes(16).toString('hex'),phase:'staging',installation,owner:Number(owner),ownerHome,display,xauthority,state,identityHash:await hashFile(path.join(state,'access-token'))});
  await assertProtected(installation);await identityPreserved(profile);
+ // A user-edited GDM setting must fail before the current services are stopped.
+ try{
+  const file='/etc/gdm3/custom.conf',item=await fs.lstat(file);
+  if(!item.isFile()||item.isSymbolicLink()||item.uid!==0||(item.mode&0o022))throw new Error('GDM configuration must be root protected');
+  const {assertGdmXorgUpdate}=await import(new URL(moduleRoot+'gdm-xorg.mjs',import.meta.url));
+  assertGdmXorgUpdate(await readBounded(file,256*1024),await exists('/var/lib/tars-agent-desktop/gdm-configuration.json'));
+ }catch(error){if(error.code!=='ENOENT')throw error}
  const incoming=incomingFor(profile),backup=backupFor(profile),snapshot=archiveFor(profile);
  let touched=false,initialized=false;
  try{

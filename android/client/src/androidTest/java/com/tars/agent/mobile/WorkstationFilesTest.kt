@@ -29,10 +29,24 @@ class WorkstationFilesTest {
   compose.onNodeWithText("保存所选文件到手机").performScrollTo().assertIsEnabled()
   compose.onNodeWithText("保存所选文件到手机").performClick()
   val automation=InstrumentationRegistry.getInstrumentation().uiAutomation
+  fun appHasText(text:String):Boolean{
+   if(automation.rootInActiveWindow?.packageName?.toString()!=compose.activity.packageName)return false
+   return try{compose.onAllNodesWithText(text).fetchSemanticsNodes().size==1}
+   catch(error:IllegalStateException){if(error.message?.startsWith("No compose hierarchies found")==true)false else throw error}
+  }
   compose.waitUntil(5000){automation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true}
   // Actual Android picker cancellation, not a fabricated activity-result callback.
   automation.executeShellCommand("input keyevent KEYCODE_BACK").use{android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()}
-  compose.waitUntil(5000){compose.onAllNodesWithText("已取消保存，工作机文件保留").fetchSemanticsNodes().size==1}
+  val cancellationStarted=android.os.SystemClock.uptimeMillis();var dismissedPickerKeyboard=false
+  compose.waitUntil(5000){
+   // The system picker can consume Back to hide its keyboard before cancelling.
+   if(!dismissedPickerKeyboard&&android.os.SystemClock.uptimeMillis()-cancellationStarted>=600&&
+    automation.rootInActiveWindow?.packageName?.toString()?.contains("documentsui")==true){
+    automation.executeShellCommand("input keyevent KEYCODE_BACK").use{android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()}
+    dismissedPickerKeyboard=true
+   }
+   appHasText("已取消保存，工作机文件保留")
+  }
   compose.onNodeWithText("保存所选文件到手机").performScrollTo().assertIsEnabled()
   // Save through the real system provider, then inspect the bytes it wrote.
   val exportName="tars-owned-export-${System.currentTimeMillis()}.txt"
@@ -54,7 +68,7 @@ class WorkstationFilesTest {
    event.source=android.view.InputDevice.SOURCE_TOUCHSCREEN
    assertTrue(automation.injectInputEvent(event,true));event.recycle()
   }
-  compose.waitUntil(10000){compose.onAllNodesWithText("所选工作机文件已保存到手机").fetchSemanticsNodes().size==1}
+  compose.waitUntil(10000){appHasText("所选工作机文件已保存到手机")}
   val exported=automation.executeShellCommand("cat /sdcard/Download/$exportName").use{android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes().toString(Charsets.UTF_8)}
   try{assertEquals("WORKSTATION_FILE_ONLY",exported)}finally{
    automation.executeShellCommand("rm -f /sdcard/Download/$exportName").use{android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()}
