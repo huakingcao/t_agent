@@ -33,14 +33,16 @@
     "coreStartupTest": "x86_64 only; no joined network"
   },
   "releaseAcceptance": {
-    "version": "0.4.0",
-    "binaryBuildSourceCommit": "6ee34226ca5118aa8e0bf6638793534a769cb12c",
-    "ciRun": 51775801517,
-    "report": "docs/acceptance-0.4.0.md",
+    "version": "1.2.0",
+    "binaryBuildSourceCommit": "6c1932fa6e2518e61927b5fae44646d70fa8e5b5",
+    "ciRun": 52874406521,
+    "report": "docs/acceptance-1.2.0.md",
     "testedPlatforms": [
-      "Android GPU emulator",
-      "Ubuntu Xorg VM",
+      "Android 11 GPU emulator with independent speaker capture",
+      "Android 16 GPU emulator video/layout; original audio HAL failures retained",
+      "Ubuntu Xorg VM and local Ubuntu installation",
       "Windows Server 2025 VM"
-    ]
+    ],
+    "metadataOnly": true
   }
 }
